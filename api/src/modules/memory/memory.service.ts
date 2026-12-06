@@ -1,365 +1,316 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { MEMORY_PAGE_SIZE, type MemoryPage } from '@ismou-workspace/artemis-contracts';
-import type { Logger } from '@ismou-workspace/server-kit';
+import { posix } from 'node:path';
+import {
+  MAX_MEMORY_FILE_LENGTH,
+  type MemoryFile,
+  type MemoryFileContent,
+} from '@ismou-workspace/artemis-contracts';
 import { HTTPException } from 'hono/http-exception';
-import type { TurnRegistry } from '../chat/turn-registry';
-import type {
-  ConversationRecord,
-  ConversationRepository,
-} from '../conversations/conversation.repository';
-import type { MessageRepository } from '../conversations/message.repository';
-import { createMessageTree } from '../conversations/message-tree';
-import { transcriptOf } from '../conversations/transcript';
+import { z } from 'zod';
 import type { PreferencesService } from '../preferences/preferences.service';
-import type { ProjectRepository } from '../projects/project.repository';
-import type { ServiceSettingsService } from '../settings/service-settings.service';
-import type { ActiveConversationRepository } from './active-conversation.repository';
-import type { HindsightClient, HindsightServer } from './hindsight.client';
-import { bankTemplate, CONVERSATION_STRATEGY } from './memory-bank';
+import type { MemoryFileRecord, MemoryFileRepository } from './memory-file.repository';
 
-/** How long the conversation an account holds stays quiet before memory learns from it. */
-export const MEMORIZE_AFTER_IDLE_MS = 60 * 60 * 1000;
+/** The folder of the assistant's memory: every path it uses lies there. */
+export const MEMORY_ROOT = '/memories';
 
-/** The hour (server time) memory consolidates every bank, once a night. */
-export const CONSOLIDATION_HOUR = 5;
+/** The most files the assistant keeps in one account's memory. */
+export const MAX_MEMORY_FILES = 100;
 
-const BANK_PREFIX = 'artemis-';
+/** How deep a folder's view goes. */
+const VIEW_DEPTH = 2;
 
-/** The memory bank of an account: one each, never shared. */
-export function memoryBankOf(accountId: string): string {
-  return `${BANK_PREFIX}${accountId}`;
+const MemoryPathSchema = z.string().min(1).max(500);
+
+/** The commands of Claude's memory tool (`memory_20250818`), as Claude calls them. */
+export const MemoryCommandSchema = z.discriminatedUnion('command', [
+  z.object({
+    command: z.literal('view'),
+    path: MemoryPathSchema,
+    view_range: z.tuple([z.number().int(), z.number().int()]).optional(),
+  }),
+  z.object({
+    command: z.literal('create'),
+    path: MemoryPathSchema,
+    file_text: z.string(),
+  }),
+  z.object({
+    command: z.literal('str_replace'),
+    path: MemoryPathSchema,
+    old_str: z.string().min(1),
+    new_str: z.string().optional(),
+  }),
+  z.object({
+    command: z.literal('insert'),
+    path: MemoryPathSchema,
+    insert_line: z.number().int(),
+    insert_text: z.string(),
+  }),
+  z.object({ command: z.literal('delete'), path: MemoryPathSchema }),
+  z.object({
+    command: z.literal('rename'),
+    old_path: MemoryPathSchema,
+    new_path: MemoryPathSchema,
+  }),
+]);
+
+export type MemoryCommand = z.output<typeof MemoryCommandSchema>;
+
+/** What a command of the memory tool did, as Claude is told it. */
+export interface MemoryOutcome {
+  text: string;
+  isError: boolean;
 }
 
-/** The document memory keeps of a conversation, added to as the conversation goes on. */
-export function memoryDocumentOf(conversationId: string): string {
-  return `conversation:${conversationId}`;
+const done = (text: string): MemoryOutcome => ({ text, isError: false });
+
+const refused = (text: string): MemoryOutcome => ({ text, isError: true });
+
+const notFound = () => new HTTPException(404, { message: 'Memory file not found.' });
+
+/** A path of memory, normalized; `undefined` when it lies outside `/memories`. */
+export function memoryPathOf(path: string): string | undefined {
+  if (!path.startsWith('/')) return undefined;
+  const normalized = posix.normalize(path).replace(/\/+$/, '');
+  return normalized === MEMORY_ROOT || normalized.startsWith(`${MEMORY_ROOT}/`)
+    ? normalized
+    : undefined;
 }
 
-/** A UUID derived from `seed`: the same messages sent twice are one operation for Hindsight. */
-function operationIdOf(seed: string): string {
-  const hex = createHash('sha256').update(seed).digest('hex');
-  const variant = ((Number.parseInt(hex.charAt(16), 16) & 0x3) | 0x8).toString(16);
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+/** A size as `du -h` writes it: `512`, `1.5K`, `2.0M`. */
+function humanSize(characters: number): string {
+  if (characters < 1024) return String(characters);
+  if (characters < 1024 * 1024) return `${(characters / 1024).toFixed(1)}K`;
+  return `${(characters / (1024 * 1024)).toFixed(1)}M`;
 }
 
-/** What memory is told about a conversation it learns from. */
-function contextOf(conversation: ConversationRecord, projectName: string | undefined): string {
-  const named = conversation.title ? `, in the conversation “${conversation.title}”` : '';
-  const project = projectName ? `, in their project “${projectName}”` : '';
-  return `A private conversation between a person and Artemis, their assistant${named}${project}.`;
+/** Lines of a file numbered as Claude's tools number them: six columns, then a tab. */
+function numbered(lines: readonly string[], first: number): string {
+  return lines.map((line, index) => `${String(first + index).padStart(6)}\t${line}`).join('\n');
 }
 
-/** The hour and the day it is in `timeZone`. */
-function clockOf(now: Date, timeZone: string): { hour: number; day: string } {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(now);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((found) => found.type === type)?.value ?? '';
+function toMemoryFile(record: MemoryFileRecord): MemoryFile {
   return {
-    hour: Number(part('hour')),
-    day: `${part('year')}-${part('month')}-${part('day')}`,
+    id: record.id,
+    path: record.path,
+    size: record.content.length,
+    updatedAt: record.updatedAt.toISOString(),
   };
 }
 
+const tooLong = (path: string) =>
+  refused(
+    `Error: ${path} would be longer than ${MAX_MEMORY_FILE_LENGTH} characters: keep it shorter.`,
+  );
+
 export interface MemoryServiceOptions {
-  hindsight: HindsightClient;
-  settings: Pick<ServiceSettingsService, 'find' | 'get'>;
+  files: MemoryFileRepository;
   preferences: Pick<PreferencesService, 'get'>;
-  conversations: ConversationRepository;
-  messages: Pick<MessageRepository, 'listByConversation'>;
-  active: ActiveConversationRepository;
-  projects: Pick<ProjectRepository, 'find'>;
-  turns: Pick<TurnRegistry, 'isRunning'>;
-  logger: Logger;
-  /** The time zone of the nightly consolidation and of the times memories give: the server's. */
-  timeZone?: string;
 }
 
 /**
- * What Artemis remembers of each account, on the Hindsight server administrators set. It recalls
- * what bears on each message. It learns from the conversation an account holds once the account
- * moves to another one, after an hour without a message, or when Claude is asked to remember now:
- * what was added since, or the whole version shown when people moved to another one. Every night
- * at 5:00 it consolidates what it learned. People see what it remembers, and make it forget.
+ * The assistant's memory of each account: files Claude reads and writes with its memory tool, as
+ * the person allows it (their preferences), and which they read, change and erase themselves.
  */
-export function createMemoryService({
-  hindsight,
-  settings,
-  preferences,
-  conversations,
-  messages,
-  active,
-  projects,
-  turns,
-  logger,
-  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
-}: MemoryServiceOptions) {
-  /** Banks set up by this process, by server and bank. A failed setup is tried again. */
-  const templates = new Map<string, Promise<void>>();
-  /** The conversations being memorized: one at a time each, in order. */
-  const memorizing = new Map<string, Promise<void>>();
-  let consolidatedOn: string | undefined;
-  let consolidating = false;
+export function createMemoryService({ files, preferences }: MemoryServiceOptions) {
+  /** The account's files under `folder` (the folder itself a file never is). */
+  const filesUnder = (accountId: string, folder: string) =>
+    files.listByAccount(accountId).filter((file) => file.path.startsWith(`${folder}/`));
 
-  /** The Hindsight server, when administrators set one. */
-  function server(): HindsightServer | undefined {
-    const found = settings.find('hindsight');
-    return found?.url ? { url: found.url, key: found.key } : undefined;
-  }
+  const isFolder = (accountId: string, path: string) =>
+    path === MEMORY_ROOT || filesUnder(accountId, path).length > 0;
 
-  /** The server, or a 503 saying it isn't set. */
-  function requireServer(): HindsightServer {
-    const { url, key } = settings.get('hindsight');
-    if (!url) throw new HTTPException(503, { message: 'Artemis has no Hindsight yet.' });
-    return { url, key };
-  }
+  const missing = (path: string) =>
+    refused(`The path ${path} does not exist. Please provide a valid path.`);
 
-  /** A failure of Hindsight, as people are told it. */
-  function unreachable(error: unknown, action: string): HTTPException {
-    logger.warn({ err: error }, `Hindsight failed to ${action}.`);
-    return new HTTPException(502, {
-      message: 'The memory server did not answer: try again later.',
-    });
-  }
-
-  /** Sets the bank up with Artemis's template, once per process. */
-  function ensureTemplate(reached: HindsightServer, bankId: string): Promise<void> {
-    const key = `${reached.url}\n${bankId}`;
-    let setup = templates.get(key);
-    if (!setup) {
-      setup = hindsight.importTemplate(reached, bankId, bankTemplate(timeZone));
-      templates.set(key, setup);
-      setup.catch(() => {
-        if (templates.get(key) === setup) templates.delete(key);
+  function viewFolder(accountId: string, folder: string): MemoryOutcome {
+    const sizes = new Map<string, number>([[folder, 0]]);
+    for (const file of filesUnder(accountId, folder)) {
+      const names = file.path.slice(folder.length + 1).split('/');
+      // Hidden files, and what lies in hidden folders, are left out.
+      if (names.some((name) => name.startsWith('.') || name === 'node_modules')) continue;
+      sizes.set(folder, (sizes.get(folder) ?? 0) + file.content.length);
+      names.slice(0, VIEW_DEPTH).forEach((_, depth) => {
+        const path = `${folder}/${names.slice(0, depth + 1).join('/')}`;
+        sizes.set(path, (sizes.get(path) ?? 0) + file.content.length);
       });
     }
-    return setup;
-  }
-
-  /** Forgets that the account's bank was set up: it was deleted. */
-  function forgetTemplate(reached: HindsightServer, accountId: string) {
-    templates.delete(`${reached.url}\n${memoryBankOf(accountId)}`);
-  }
-
-  /**
-   * Hands memory what it hasn't kept of the conversation's version shown: what follows the
-   * message it kept last, or the whole version when people moved to another one. An answer still
-   * being written waits for its end. The conversations of accounts without memory are passed by:
-   * turning memory on never reaches back to them.
-   */
-  async function memorizeNow(conversationId: string): Promise<void> {
-    const conversation = conversations.find(conversationId);
-    if (!conversation?.activeLeafId) return;
-    const path = createMessageTree(messages.listByConversation(conversationId)).pathTo(
-      conversation.activeLeafId,
+    const lines = [...sizes.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([path, size]) => `${humanSize(size)}\t${path}`);
+    return done(
+      `Here're the files and directories up to ${VIEW_DEPTH} levels deep in ${folder}, excluding hidden items and node_modules:\n${lines.join('\n')}`,
     );
-    const last = path.at(-1);
-    if (last?.author === 'assistant' && last.status === 'running') path.pop();
-    const leaf = path.at(-1);
-    if (!leaf || leaf.id === conversation.memorizedLeafId) return;
-
-    const reached = server();
-    if (reached && preferences.get(conversation.accountId).memory) {
-      const kept = path.findIndex((message) => message.id === conversation.memorizedLeafId);
-      const replace = conversation.memorizedLeafId !== null && kept < 0;
-      const sent = replace ? path : path.slice(kept + 1);
-      const transcript = transcriptOf(sent);
-      if (transcript.length > 0) {
-        const bankId = memoryBankOf(conversation.accountId);
-        await ensureTemplate(reached, bankId);
-        await hindsight.retain(reached, bankId, {
-          documentId: memoryDocumentOf(conversationId),
-          content: JSON.stringify(transcript),
-          timestamp: conversation.createdAt,
-          context: contextOf(
-            conversation,
-            conversation.projectId ? projects.find(conversation.projectId)?.name : undefined,
-          ),
-          strategy: CONVERSATION_STRATEGY,
-          updateMode: replace ? 'replace' : 'append',
-          // Going back to a version kept before replaces it again: a new operation each time.
-          operationId: replace
-            ? randomUUID()
-            : operationIdOf(`${conversationId}:${sent.map((message) => message.id).join(',')}`),
-        });
-      }
-    }
-    conversations.update(conversationId, { memorizedLeafId: leaf.id });
   }
 
-  /** Memorizes the conversation after what is memorizing it already. Never rejects. */
-  function memorize(conversationId: string): Promise<void> {
-    const next = (memorizing.get(conversationId) ?? Promise.resolve())
-      .then(() => memorizeNow(conversationId))
-      .catch((error: unknown) => {
-        // Tried again at the next sweep.
-        logger.warn({ err: error, conversationId }, 'Hindsight failed to retain.');
-      });
-    memorizing.set(conversationId, next);
-    void next.then(() => {
-      if (memorizing.get(conversationId) === next) memorizing.delete(conversationId);
-    });
-    return next;
+  function view(
+    accountId: string,
+    path: string,
+    range: readonly [number, number] | undefined,
+  ): MemoryOutcome {
+    const file = files.findByPath(accountId, path);
+    if (!file) return isFolder(accountId, path) ? viewFolder(accountId, path) : missing(path);
+    const lines = file.content.split('\n');
+    if (!range)
+      return done(`Here's the content of ${path} with line numbers:\n${numbered(lines, 1)}`);
+    const [start, end] = range;
+    const last = end === -1 ? lines.length : end;
+    if (start < 1 || start > lines.length || last < start || last > lines.length) {
+      return refused(
+        `Error: Invalid \`view_range\` parameter: [${start}, ${end}]. It should be within the lines of the file: [1, ${lines.length}].`,
+      );
+    }
+    return done(
+      `Here's the content of ${path} with line numbers:\n${numbered(lines.slice(start - 1, last), start)}`,
+    );
+  }
+
+  function create(accountId: string, path: string, text: string): MemoryOutcome {
+    if (path === MEMORY_ROOT || isFolder(accountId, path)) {
+      return refused(`Error: ${path} is a directory: give the path of a file.`);
+    }
+    if (text.length > MAX_MEMORY_FILE_LENGTH) return tooLong(path);
+    const replacing = files.findByPath(accountId, path) !== undefined;
+    if (!replacing && files.listByAccount(accountId).length >= MAX_MEMORY_FILES) {
+      return refused(
+        `Error: memory holds ${MAX_MEMORY_FILES} files already: merge or delete some first.`,
+      );
+    }
+    files.put(accountId, path, text);
+    return done(`File created successfully at: ${path}`);
+  }
+
+  function replace(accountId: string, path: string, old: string, next: string): MemoryOutcome {
+    const file = files.findByPath(accountId, path);
+    if (!file) return missing(path);
+    const parts = file.content.split(old);
+    if (parts.length === 1) {
+      return refused(
+        `No replacement was performed, old_str \`${old}\` did not appear verbatim in ${path}.`,
+      );
+    }
+    if (parts.length > 2) {
+      const lines = parts.slice(0, -1).map(
+        (_, index) =>
+          parts
+            .slice(0, index + 1)
+            .join(old)
+            .split('\n').length,
+      );
+      return refused(
+        `No replacement was performed. Multiple occurrences of old_str \`${old}\` in lines: ${lines.join(', ')}. Please ensure it is unique.`,
+      );
+    }
+    const content = parts.join(next);
+    if (content.length > MAX_MEMORY_FILE_LENGTH) return tooLong(path);
+    files.update(file.id, content);
+    return done('The memory file has been edited.');
+  }
+
+  function insert(accountId: string, path: string, line: number, text: string): MemoryOutcome {
+    const file = files.findByPath(accountId, path);
+    if (!file) return missing(path);
+    const lines = file.content.split('\n');
+    if (line < 0 || line > lines.length) {
+      return refused(
+        `Error: Invalid \`insert_line\` parameter: ${line}. It should be within the range of lines of the file: [0, ${lines.length}].`,
+      );
+    }
+    const content = [...lines.slice(0, line), ...text.split('\n'), ...lines.slice(line)].join('\n');
+    if (content.length > MAX_MEMORY_FILE_LENGTH) return tooLong(path);
+    files.update(file.id, content);
+    return done(`The file ${path} has been edited.`);
+  }
+
+  function remove(accountId: string, path: string): MemoryOutcome {
+    if (path === MEMORY_ROOT) {
+      return refused(`Error: ${MEMORY_ROOT} itself can't be deleted: delete what it holds.`);
+    }
+    const file = files.findByPath(accountId, path);
+    const gone = file ? [file] : filesUnder(accountId, path);
+    if (gone.length === 0) return refused(`Error: The path ${path} does not exist`);
+    files.deleteMany(gone.map((found) => found.id));
+    return done(`Successfully deleted ${path}`);
+  }
+
+  function rename(accountId: string, from: string, to: string): MemoryOutcome {
+    if (from === MEMORY_ROOT || to === MEMORY_ROOT) {
+      return refused(`Error: ${MEMORY_ROOT} itself can't be renamed.`);
+    }
+    if (to.startsWith(`${from}/`)) {
+      return refused(`Error: ${from} can't be moved into itself.`);
+    }
+    if (files.findByPath(accountId, to) || isFolder(accountId, to)) {
+      return refused(`Error: The destination ${to} already exists`);
+    }
+    const file = files.findByPath(accountId, from);
+    const moving = file ? [file] : filesUnder(accountId, from);
+    if (moving.length === 0) return refused(`Error: The path ${from} does not exist`);
+    files.move(moving.map((found) => ({ id: found.id, path: to + found.path.slice(from.length) })));
+    return done(`Successfully renamed ${from} to ${to}`);
+  }
+
+  function getOwned(accountId: string, fileId: string): MemoryFileRecord {
+    const record = files.find(fileId);
+    if (!record || record.accountId !== accountId) throw notFound();
+    return record;
   }
 
   return {
-    /** Whether Artemis remembers for the account now: memory set up, and wanted. */
+    /** Whether the assistant remembers the person: they haven't turned memory off. */
     enabledFor(accountId: string): boolean {
-      return server() !== undefined && preferences.get(accountId).memory;
+      return preferences.get(accountId).memory;
     },
 
-    /** What memory holds that bears on `query`; nothing when off, or when it fails. */
-    async recall(accountId: string, query: string): Promise<string[]> {
-      const reached = server();
-      if (!reached || !query.trim() || !preferences.get(accountId).memory) return [];
-      try {
-        return await hindsight.recall(reached, memoryBankOf(accountId), query);
-      } catch (error) {
-        logger.warn({ err: error }, 'Hindsight failed to recall: the answer goes on without it.');
-        return [];
-      }
-    },
-
-    /** Claude's own search of the account's memory, more thorough than the recall. */
-    search(accountId: string, query: string): Promise<string[]> {
-      return hindsight.recall(requireServer(), memoryBankOf(accountId), query, 'mid');
-    },
-
-    /** Claude's question to the account's memory, answered from its memories and summaries. */
-    ask(accountId: string, question: string): Promise<string> {
-      return hindsight.reflect(requireServer(), memoryBankOf(accountId), question);
-    },
-
-    /**
-     * The account writes in `conversationId`: it becomes the one the account holds, and memory
-     * learns from the one it held before.
-     */
-    activate(accountId: string, conversationId: string, now = new Date()): void {
-      const before = active.activate(accountId, conversationId, now);
-      if (before && before.conversationId !== conversationId) void memorize(before.conversationId);
-    },
-
-    /**
-     * An answer ended: memory learns from its conversation when Claude was asked to remember it
-     * now, or when the account moved to another one meanwhile.
-     */
-    answered(conversation: ConversationRecord, remember: boolean): Promise<void> {
-      if (remember || active.find(conversation.accountId)?.conversationId !== conversation.id) {
-        return memorize(conversation.id);
-      }
-      return Promise.resolve();
-    },
-
-    /**
-     * Memory learns from the conversations people left: those held without a message for an
-     * hour, and those it couldn't keep earlier (Hindsight failed, or people moved to another
-     * version of a conversation they no longer hold).
-     */
-    async memorizeIdle(now = Date.now()): Promise<void> {
-      const quiet = active.listIdle(new Date(now - MEMORIZE_AFTER_IDLE_MS));
-      await Promise.all(
-        quiet.flatMap((held) => (active.end(held) ? [memorize(held.conversationId)] : [])),
-      );
-      for (const conversation of conversations.listToMemorize()) {
-        if (turns.isRunning(conversation.id)) continue;
-        if (active.find(conversation.accountId)?.conversationId === conversation.id) continue;
-        await memorize(conversation.id);
-      }
-    },
-
-    /**
-     * At 5:00, once a night, every bank turns what it learned into lasting observations, and its
-     * mental models are refreshed (Hindsight's own consolidation after each retain is off).
-     */
-    async consolidateNightly(now = new Date()): Promise<void> {
-      const { hour, day } = clockOf(now, timeZone);
-      if (hour !== CONSOLIDATION_HOUR || day === consolidatedOn || consolidating) return;
-      const reached = server();
-      if (!reached) return;
-      // Marked first: a failure isn't tried again every minute of the hour.
-      consolidatedOn = day;
-      consolidating = true;
-      try {
-        const banks = (await hindsight.listBanks(reached)).filter((bankId) =>
-          bankId.startsWith(BANK_PREFIX),
+    /** Runs one command of Claude's memory tool on the account's memory. */
+    run(accountId: string, command: MemoryCommand): MemoryOutcome {
+      const paths =
+        command.command === 'rename' ? [command.old_path, command.new_path] : [command.path];
+      const [path, other] = paths.map(memoryPathOf);
+      const outside = paths.find((given) => memoryPathOf(given) === undefined);
+      if (outside !== undefined || !path) {
+        return refused(
+          `Error: ${outside ?? paths[0]} is not in ${MEMORY_ROOT}: every path of memory is.`,
         );
-        for (const bankId of banks) {
-          try {
-            await ensureTemplate(reached, bankId);
-            await hindsight.consolidate(reached, bankId);
-          } catch (error) {
-            logger.warn({ err: error, bankId }, 'Hindsight failed to consolidate a bank.');
-          }
-        }
-      } finally {
-        consolidating = false;
+      }
+      switch (command.command) {
+        case 'view':
+          return view(accountId, path, command.view_range);
+        case 'create':
+          return create(accountId, path, command.file_text);
+        case 'str_replace':
+          return replace(accountId, path, command.old_str, command.new_str ?? '');
+        case 'insert':
+          return insert(accountId, path, command.insert_line, command.insert_text);
+        case 'delete':
+          return remove(accountId, path);
+        case 'rename':
+          return rename(accountId, path, other ?? path);
       }
     },
 
-    async list(accountId: string, query: { q?: string; offset: number }): Promise<MemoryPage> {
-      const reached = requireServer();
-      try {
-        return await hindsight.list(reached, memoryBankOf(accountId), {
-          q: query.q || undefined,
-          offset: query.offset,
-          limit: MEMORY_PAGE_SIZE,
-        });
-      } catch (error) {
-        throw unreachable(error, 'list memories');
-      }
+    /** The account's files of memory, by path. */
+    list(accountId: string): MemoryFile[] {
+      return files.listByAccount(accountId).map(toMemoryFile);
     },
 
-    async forget(accountId: string, memoryId: string): Promise<void> {
-      const reached = requireServer();
-      let found: boolean;
-      try {
-        found = await hindsight.invalidate(reached, memoryBankOf(accountId), memoryId);
-      } catch (error) {
-        throw unreachable(error, 'forget a memory');
-      }
-      if (!found) throw new HTTPException(404, { message: 'Memory not found.' });
+    get(accountId: string, fileId: string): MemoryFileContent {
+      const record = getOwned(accountId, fileId);
+      return { ...toMemoryFile(record), content: record.content };
     },
 
-    /**
-     * Forgets everything about the account: its bank goes, documents included, so what memory
-     * kept of a conversation is never learned again. Later messages are.
-     */
-    async forgetAll(accountId: string): Promise<void> {
-      const reached = requireServer();
-      forgetTemplate(reached, accountId);
-      try {
-        await hindsight.deleteBank(reached, memoryBankOf(accountId));
-      } catch (error) {
-        throw unreachable(error, 'forget an account');
-      }
+    /** A file of memory, rewritten by its owner. */
+    write(accountId: string, fileId: string, content: string): MemoryFile {
+      const updated = files.update(getOwned(accountId, fileId).id, content);
+      if (!updated) throw notFound();
+      return toMemoryFile(updated);
     },
 
-    /** The account is gone: so is its memory, as far as Hindsight answers. */
-    async forgetDeletedAccount(accountId: string): Promise<void> {
-      active.delete(accountId);
-      const reached = server();
-      if (!reached) return;
-      forgetTemplate(reached, accountId);
-      await hindsight.deleteBank(reached, memoryBankOf(accountId)).catch((error: unknown) => {
-        logger.warn({ err: error, accountId }, 'Hindsight failed to forget a deleted account.');
-      });
+    forget(accountId: string, fileId: string): void {
+      files.deleteMany([getOwned(accountId, fileId).id]);
     },
 
-    /** Forgets what memory learned from a conversation, deleted. */
-    async forgetConversation(accountId: string, conversationId: string): Promise<void> {
-      const reached = server();
-      if (!reached) return;
-      await hindsight
-        .deleteDocument(reached, memoryBankOf(accountId), memoryDocumentOf(conversationId))
-        .catch((error: unknown) => {
-          logger.warn({ err: error, conversationId }, 'Hindsight failed to forget a conversation.');
-        });
+    /** Forgets everything about the account (it asked, or it is gone). */
+    forgetAll(accountId: string): void {
+      files.deleteByAccount(accountId);
     },
   };
 }

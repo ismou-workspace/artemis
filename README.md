@@ -1,10 +1,10 @@
 # Artemis
 
-An assistant to talk with: it answers with Anthropic's Claude, searches the web, runs code, makes files, and remembers each person. An app of [Ismou](https://github.com/ismou-workspace/core): see [`docs/artemis.md`](docs/artemis.md), and the platform's documentation in [the SDK](https://github.com/ismou-workspace/sdk/tree/main/docs).
+An assistant to talk with: it answers with Anthropic's Claude, searches the web, runs code, makes files, remembers each person, and takes dictation. An app of [Ismou](https://github.com/ismou-workspace/core): see [`docs/artemis.md`](docs/artemis.md), and the platform's documentation in [the SDK](https://github.com/ismou-workspace/sdk/tree/main/docs).
 
 ## Install
 
-In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators set its outside services: Anthropic (needed), and Hindsight, E2B, Exa and Brave Search for memory, code, the web and pictures, and TypeSafe to pick how much Claude thinks. Hindsight and a self-hosted E2B run with [Artemis external services](https://github.com/ismou-workspace/artemis-external-services).
+In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators set its outside services: Anthropic (needed), Brave Search for pictures and products, and Groq for dictation.
 
 ## Develop
 

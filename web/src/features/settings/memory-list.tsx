@@ -1,58 +1,50 @@
-import type { Memory } from '@ismou-workspace/artemis-contracts';
+import type { MemoryFile } from '@ismou-workspace/artemis-contracts';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
   Button,
-  Caption,
   EmptyState,
   ErrorAlert,
-  Inline,
+  FileTypeIcon,
+  Identity,
   RowAction,
-  RowCell,
-  RowColumns,
   RowList,
   RowListItem,
   RowListSkeleton,
-  SearchBox,
-  Stack,
-  Text,
+  RowTarget,
 } from '@ismou-workspace/ui';
 import { BrainIcon, TrashIcon } from '@phosphor-icons/react';
-import { useDeferredValue, useState } from 'react';
+import { useState } from 'react';
 import { useMessages } from '../../translations';
-import { useForgetMemory, useMemories } from './use-memories';
+import { MemoryFileDialog } from './memory-file-dialog';
+import { memoryFileName } from './memory-file-name';
+import { useForgetMemoryFile, useMemoryFiles } from './use-memories';
 
-/** When a memory was said or happened, in the language spoken; as Hindsight wrote it otherwise. */
-function useMemoryDate() {
-  const locale = useLocale();
-  const format = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
-  return (date: string) => {
-    const parsed = new Date(date);
-    return Number.isNaN(parsed.getTime()) ? date : format.format(parsed);
-  };
-}
-
-function MemoryRow({ memory }: { memory: Memory }) {
+function MemoryRow({ file, onOpen }: { file: MemoryFile; onOpen: () => void }) {
   const t = useMessages().settings.memory;
-  const formatDate = useMemoryDate();
-  const forget = useForgetMemory();
+  const locale = useLocale();
+  const forget = useForgetMemoryFile();
+  const name = memoryFileName(file.path);
+  const updated = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
+    new Date(file.updatedAt),
+  );
   return (
     <RowListItem>
-      <RowColumns>
-        <RowCell>
-          <Stack gap="xs">
-            <Text>{memory.text}</Text>
-            {memory.date && <Caption>{formatDate(memory.date)}</Caption>}
-          </Stack>
-        </RowCell>
-      </RowColumns>
+      <RowTarget onClick={onOpen}>
+        <Identity
+          size="sm"
+          media={<FileTypeIcon kind="file" size="sm" contentType="text/markdown" name={name} />}
+          title={name}
+          description={t.updated(updated)}
+        />
+      </RowTarget>
       <RowAction>
         <Button
           variant="ghost"
-          size="icon-sm"
-          aria-label={t.forget}
-          title={t.forget}
+          size="icon-xs"
+          aria-label={t.forget(name)}
+          title={t.forget(name)}
           loading={forget.isPending}
-          onClick={() => forget.mutate(memory.id)}
+          onClick={() => forget.mutate(file.id)}
         >
           <TrashIcon />
         </Button>
@@ -61,45 +53,42 @@ function MemoryRow({ memory }: { memory: Memory }) {
   );
 }
 
-/** What Artemis remembers about the account: searched, and forgotten one by one. */
+/** The files Artemis keeps of what it remembers about the account: read, changed, forgotten. */
 export function MemoryList() {
   const t = useMessages().settings.memory;
-  const [search, setSearch] = useState('');
-  const q = useDeferredValue(search.trim());
-  const memories = useMemories(q);
-  const shown = memories.data?.pages.flatMap((page) => page.memories) ?? [];
+  const files = useMemoryFiles();
+  const forget = useForgetMemoryFile();
+  const [opened, setOpened] = useState<MemoryFile>();
+  const [open, setOpen] = useState(false);
 
   return (
-    <Stack gap="md">
-      <SearchBox value={search} onValueChange={setSearch} placeholder={t.search} label={t.search} />
-      {memories.isError && <ErrorAlert title={t.loadFailed} error={memories.error} />}
-      {memories.isPending && <RowListSkeleton label={t.loading} rows={3} />}
-      {memories.isSuccess && shown.length === 0 && (
+    <>
+      <ErrorAlert title={t.loadFailed} error={files.error} />
+      <ErrorAlert title={t.forgetFailed} error={forget.error} />
+      {files.isPending && <RowListSkeleton label={t.loading} rows={3} />}
+      {files.data?.length === 0 && (
         <EmptyState
           variant="plain"
           icon={<BrainIcon />}
-          title={q ? t.noMatch : t.empty}
-          description={q ? undefined : t.emptyDescription}
+          title={t.empty}
+          description={t.emptyDescription}
         />
       )}
-      {shown.length > 0 && (
+      {files.data && files.data.length > 0 && (
         <RowList aria-label={t.title}>
-          {shown.map((memory) => (
-            <MemoryRow key={memory.id} memory={memory} />
+          {files.data.map((file) => (
+            <MemoryRow
+              key={file.id}
+              file={file}
+              onOpen={() => {
+                setOpened(file);
+                setOpen(true);
+              }}
+            />
           ))}
         </RowList>
       )}
-      {memories.hasNextPage && (
-        <Inline justify="center">
-          <Button
-            variant="outline"
-            loading={memories.isFetchingNextPage}
-            onClick={() => memories.fetchNextPage()}
-          >
-            {t.showMore}
-          </Button>
-        </Inline>
-      )}
-    </Stack>
+      <MemoryFileDialog file={opened} open={open} onOpenChange={setOpen} />
+    </>
   );
 }

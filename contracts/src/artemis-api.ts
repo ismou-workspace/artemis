@@ -14,7 +14,7 @@ export const ARTEMIS_API_PATHS = {
   conversations: '/api/conversations',
   /**
    * GET → `Conversation`, with the messages of the version shown; PATCH `ConversationUpdate` →
-   * `ConversationSummary`; DELETE → 204, with its files, its sandbox and what memory kept of it.
+   * `ConversationSummary`; DELETE → 204, with its files.
    */
   conversation: '/api/conversations/:conversationId',
   /** POST `TurnInput` → `TurnStarted`: a message (new, or an edited one), or an answer again. */
@@ -28,14 +28,22 @@ export const ARTEMIS_API_PATHS = {
   branch: '/api/conversations/:conversationId/branch',
   /** POST multipart (`file`) → `ConversationFile`: a file to attach to the next message. */
   files: '/api/files',
-  /** GET → the file's content: an attachment, or a file the assistant shared. */
+  /** GET → the file's content: an attachment, or a file the assistant made. */
   fileContent: '/api/files/:fileId/content',
+  /**
+   * POST multipart (`audio`, a recording; `locale`, the language of the page) → `Transcription`:
+   * what the person dictated, as text.
+   */
+  transcriptions: '/api/transcriptions',
   /** GET → `Preferences`; PUT `PreferencesInput` → `Preferences`: the account's own. */
   preferences: '/api/preferences',
-  /** GET `?q=&offset=` → `MemoryPage`; DELETE → 204: forgets everything about the account. */
-  memories: '/api/memories',
-  /** DELETE → 204: forgets one memory. */
-  memory: '/api/memories/:memoryId',
+  /** GET → `MemoryFile[]`, by path; DELETE → 204: forgets everything about the account. */
+  memoryFiles: '/api/memory-files',
+  /**
+   * GET → `MemoryFileContent`; PUT `MemoryFileInput` → `MemoryFile`; DELETE → 204: one file of
+   * the assistant's memory.
+   */
+  memoryFile: '/api/memory-files/:fileId',
   /** GET → `ServiceSetting[]`, for administrators of the platform's apps only. */
   services: '/api/settings/services',
   /** PUT `ServiceInput` → `ServiceSetting`; DELETE → 204: one outside service. */
@@ -66,37 +74,26 @@ export const ARTEMIS_API_PATHS = {
   projectFileContent: '/api/projects/:projectId/files/:fileId/content',
 } as const;
 
-/**
- * How much Claude thinks before it answers: a level people choose, or `auto`, Artemis picking
- * one for each answer (TypeSafe's Jev decides when administrators set it; medium otherwise).
- */
-export const EFFORTS = ['auto', 'low', 'medium', 'high'] as const;
+/** How much Claude thinks before it answers, from the quickest to the most thorough. */
+export const EFFORTS = ['low', 'medium', 'high', 'max'] as const;
 
 export const EffortSchema = z.enum(EFFORTS);
 
 export type Effort = z.infer<typeof EffortSchema>;
 
-/** The levels an answer is written at: every effort but `auto`, which picks one of them. */
-export const EFFORT_LEVELS = ['low', 'medium', 'high'] as const;
-
-export const EffortLevelSchema = z.enum(EFFORT_LEVELS);
-
-export type EffortLevel = z.infer<typeof EffortLevelSchema>;
-
-export const DEFAULT_EFFORT: Effort = 'auto';
+export const DEFAULT_EFFORT: Effort = 'medium';
 
 /** What Artemis can do, as administrators set it up: each outside service it reaches. */
 export const CapabilitiesSchema = z.object({
-  /** Claude (Anthropic) is set: Artemis answers. Nothing works without it. */
+  /**
+   * Claude (Anthropic) is set: Artemis answers, searches and reads the web, runs code, makes
+   * files and remembers. Nothing works without it.
+   */
   assistant: z.boolean(),
-  /** A Hindsight memory is set: Artemis remembers people across conversations. */
-  memory: z.boolean(),
-  /** An E2B sandbox is set: Artemis runs code and makes files. */
-  sandbox: z.boolean(),
-  /** Exa is set: Artemis searches and reads the web. */
-  webSearch: z.boolean(),
   /** Brave Search is set: Artemis shows pictures and products. */
   visuals: z.boolean(),
+  /** Groq is set: people dictate their messages (Whisper Large v3). */
+  dictation: z.boolean(),
 });
 
 export type Capabilities = z.infer<typeof CapabilitiesSchema>;
@@ -109,7 +106,7 @@ export const MAX_ATTACHMENTS = 10;
 
 export const FILE_ORIGINS = ['person', 'assistant'] as const;
 
-/** A file of a conversation: attached by the person, or made and shared by the assistant. */
+/** A file of a conversation: attached by the person, or made by the assistant. */
 export const ConversationFileSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -136,8 +133,8 @@ export const ToolResultSchema = z.object({
   exitCode: z.number().int().nullable(),
   /** The pages it found or read. */
   sources: z.array(SourceSchema),
-  /** The file it shared. */
-  file: ConversationFileSchema.nullable(),
+  /** The files it made, kept with the conversation. */
+  files: z.array(ConversationFileSchema),
   /** Why it failed, as the tool reported it. */
   error: z.string().nullable(),
 });
@@ -148,24 +145,26 @@ export const TOOL_STATUSES = ['running', 'done', 'failed'] as const;
 
 export type ToolStatus = (typeof TOOL_STATUSES)[number];
 
-/** The tools the assistant runs, by name: all of them Artemis's own. */
+/**
+ * The tools the assistant runs, by name: Claude's own, run by Anthropic (the web, code
+ * execution), and Artemis's (memory, projects).
+ */
 export const TOOL_NAMES = {
   webSearch: 'web_search',
   webFetch: 'web_fetch',
-  runCommand: 'run_command',
-  readFile: 'read_file',
-  writeFile: 'write_file',
-  editFile: 'edit_file',
-  shareFile: 'share_file',
-  searchMemory: 'search_memory',
-  askMemory: 'ask_memory',
-  saveMemory: 'save_memory',
+  /** Code Claude runs on what it found on the web, to keep what matters. */
+  codeExecution: 'code_execution',
+  /** A shell command in Claude's code execution container. */
+  bash: 'bash_code_execution',
+  /** A file of Claude's code execution container, viewed, created or edited. */
+  textEditor: 'text_editor_code_execution',
+  memory: 'memory',
   saveToProject: 'save_to_project',
 } as const;
 
 /**
  * When a part was written: the time it began, and the time it ended (a tool's, when its result
- * came back); `null` while it goes on, or when it wasn't timed (what memory recalled).
+ * came back); `null` while it goes on.
  */
 const PartTimingSchema = z.object({
   startedAt: z.iso.datetime().nullable(),
@@ -174,12 +173,17 @@ const PartTimingSchema = z.object({
 
 /** One part of an answer, in the order it was written. */
 export const AssistantPartSchema = z.discriminatedUnion('kind', [
-  /** What memory recalled about the person before answering. */
-  PartTimingSchema.extend({ kind: z.literal('memory'), memories: z.array(z.string()) }),
   /** A summary of the assistant's reasoning. */
   PartTimingSchema.extend({ kind: z.literal('thinking'), text: z.string() }),
-  /** Text for the person, in Markdown. */
-  PartTimingSchema.extend({ kind: z.literal('text'), text: z.string() }),
+  /**
+   * Text for the person, in Markdown, with the pages it cites. One answer's text may run over
+   * several of these parts (a sentence citing a page is a part of its own): they read as one.
+   */
+  PartTimingSchema.extend({
+    kind: z.literal('text'),
+    text: z.string(),
+    sources: z.array(SourceSchema),
+  }),
   /** A tool it ran, with what it was given and what came of it. */
   PartTimingSchema.extend({
     kind: z.literal('tool'),
@@ -216,10 +220,8 @@ export const MessageSchema = z.discriminatedUnion('author', [
     author: z.literal('assistant'),
     /** The model that wrote it. */
     model: z.string(),
-    /** The effort it was asked with. */
+    /** How much it thought. */
     effort: EffortSchema,
-    /** The level it was written at (`auto` picked it); `null` until it was decided. */
-    effortLevel: EffortLevelSchema.nullable(),
     status: z.enum(ANSWER_STATUSES),
     /** Why it failed, when it did. */
     error: z.string().nullable(),
@@ -354,59 +356,41 @@ export const PreferencesInputSchema = PreferencesSchema.extend({
 
 export type PreferencesInput = z.input<typeof PreferencesInputSchema>;
 
-/** How many memories a page lists. */
-export const MEMORY_PAGE_SIZE = 50;
+/** The longest file of the assistant's memory, in characters. */
+export const MAX_MEMORY_FILE_LENGTH = 100_000;
 
-/** Something the assistant remembers about the account. */
-export const MemorySchema = z.object({
+/**
+ * A file of the assistant's memory of an account: Claude writes there what it learns of the
+ * person (`/memories` and below), and reads it again as each conversation starts.
+ */
+export const MemoryFileSchema = z.object({
   id: z.string(),
-  text: z.string(),
-  /** When it was said or happened, if known. */
-  date: z.string().nullable(),
+  /** Where Claude keeps it: `/memories/preferences.md`. */
+  path: z.string(),
+  /** In characters. */
+  size: z.number().int().nonnegative(),
+  updatedAt: z.iso.datetime(),
 });
 
-export type Memory = z.infer<typeof MemorySchema>;
+export type MemoryFile = z.infer<typeof MemoryFileSchema>;
 
-export const MemoryPageSchema = z.object({
-  memories: z.array(MemorySchema),
-  total: z.number().int().nonnegative(),
+export const MemoryFileContentSchema = MemoryFileSchema.extend({ content: z.string() });
+
+export type MemoryFileContent = z.infer<typeof MemoryFileContentSchema>;
+
+/** A file of memory, rewritten by its owner. */
+export const MemoryFileInputSchema = z.object({
+  content: z.string().max(MAX_MEMORY_FILE_LENGTH),
 });
 
-export type MemoryPage = z.infer<typeof MemoryPageSchema>;
+export type MemoryFileInput = z.infer<typeof MemoryFileInputSchema>;
 
-export const MemoryQuerySchema = z.object({
-  q: z.string().trim().max(200).optional(),
-  offset: z.coerce.number().int().nonnegative().default(0),
-});
-
-/** The outside services Artemis reaches, each set by administrators. */
-export const SERVICES = ['anthropic', 'hindsight', 'e2b', 'exa', 'brave', 'typesafe'] as const;
+/** The outside services Artemis reaches, each set by administrators with its key. */
+export const SERVICES = ['anthropic', 'brave', 'groq'] as const;
 
 export const ServiceSchema = z.enum(SERVICES);
 
 export type Service = z.infer<typeof ServiceSchema>;
-
-/** What administrators give to reach a service. */
-export interface ServiceFields {
-  /**
-   * Its address: `required` for a server of one's own (Hindsight), `optional` for a service
-   * that may be self-hosted (E2B: its cloud when left out), `none` for a cloud service.
-   */
-  address: 'required' | 'optional' | 'none';
-  /** A second address where its sandboxes are reached (a self-hosted E2B: its API's when left out). */
-  sandboxAddress: boolean;
-  /** Its key: `optional` for a server of one's own, which may ask for none. */
-  key: 'required' | 'optional';
-}
-
-export const SERVICE_FIELDS: Readonly<Record<Service, ServiceFields>> = {
-  anthropic: { address: 'none', sandboxAddress: false, key: 'required' },
-  hindsight: { address: 'required', sandboxAddress: false, key: 'optional' },
-  e2b: { address: 'optional', sandboxAddress: true, key: 'required' },
-  exa: { address: 'none', sandboxAddress: false, key: 'required' },
-  brave: { address: 'none', sandboxAddress: false, key: 'required' },
-  typesafe: { address: 'none', sandboxAddress: false, key: 'required' },
-};
 
 /** The shortest key a service is given. */
 export const MIN_SERVICE_KEY_LENGTH = 8;
@@ -415,10 +399,6 @@ export const MIN_SERVICE_KEY_LENGTH = 8;
 export const ServiceSettingSchema = z.object({
   service: ServiceSchema,
   configured: z.boolean(),
-  /** Where it is reached (a Hindsight server, a self-hosted E2B), when it has an address. */
-  url: z.string().nullable(),
-  /** Where a self-hosted E2B's sandboxes are reached, when not at `url`. */
-  sandboxUrl: z.string().nullable(),
   /** The last characters of its key, to recognize it. */
   keyHint: z.string().nullable(),
   updatedAt: z.iso.datetime().nullable(),
@@ -426,19 +406,8 @@ export const ServiceSettingSchema = z.object({
 
 export type ServiceSetting = z.infer<typeof ServiceSettingSchema>;
 
-/** A base URL: its path kept (a server behind a prefix), without trailing slash. */
-const BaseUrlSchema = WebUrlSchema.transform((value) => {
-  const url = new URL(value);
-  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
-});
-
 export const ServiceInputSchema = z.object({
-  /** Its address, for a service that has one (`SERVICE_FIELDS`); `null` forgets an optional one. */
-  url: BaseUrlSchema.nullable().optional(),
-  /** Where its sandboxes are reached (a self-hosted E2B); `null` forgets it. */
-  sandboxUrl: BaseUrlSchema.nullable().optional(),
-  /** The key. Left out, the saved one stays (Hindsight may have none). */
-  key: z.string().trim().min(MIN_SERVICE_KEY_LENGTH).max(500).optional(),
+  key: z.string().trim().min(MIN_SERVICE_KEY_LENGTH).max(500),
 });
 
 export type ServiceInput = z.input<typeof ServiceInputSchema>;
@@ -477,3 +446,11 @@ export const ProductLookupSchema = z.object({
 });
 
 export type ProductLookup = z.infer<typeof ProductLookupSchema>;
+
+/** The longest recording people dictate at once (what Groq takes). */
+export const MAX_DICTATION_BYTES = 25 * 1024 * 1024;
+
+/** What the person dictated, as text. */
+export const TranscriptionSchema = z.object({ text: z.string() });
+
+export type Transcription = z.infer<typeof TranscriptionSchema>;

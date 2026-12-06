@@ -3,12 +3,10 @@ import { eq } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { serviceCredentials } from './service-credential.entity';
 
-/** How Artemis reaches one outside service, as stored. */
+/** The key of one outside service, as stored. */
 export interface ServiceCredentialRecord {
   service: Service;
-  url: string | null;
-  sandboxUrl: string | null;
-  key: string | null;
+  key: string;
   updatedBy: string;
   updatedAt: Date;
 }

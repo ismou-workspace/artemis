@@ -131,7 +131,7 @@ describe('projects', () => {
     expect(test.storage.size).toBe(0);
   });
 
-  it('give their conversations their instructions and files', async () => {
+  it('give their conversations their instructions, and their files once each', async () => {
     const { test, ada, project, add } = await setup();
     await add(project.id, new File(['Tomatoes'], 'notes.md', { type: 'text/markdown' }));
 
@@ -143,13 +143,39 @@ describe('projects', () => {
     });
     expect(conversation.projectId).toBe(project.id);
 
+    const [given] = [...test.claude.files.keys()];
     const [request] = test.claude.requests;
     expect(String(request?.system)).toContain('# Projects');
     const [first] = (request?.messages ?? []) as RequestMessage[];
-    const context = String(first?.content[1]?.text);
+    expect(first?.content.slice(0, 2)).toEqual([
+      { type: 'container_upload', file_id: given },
+      { type: 'text', text: 'What should I plant?' },
+    ]);
+    const context = String(first?.content[2]?.text);
     expect(context).toContain('Project of this conversation: "Garden"');
     expect(context).toContain('<project_instructions>\nWe live in Lyon.\n</project_instructions>');
     expect(context).toContain('- "notes.md" (text/markdown, 8 B)');
+
+    // The container has it already: the next message doesn't give it again.
+    const next = await test.send(
+      ada,
+      { kind: 'message', parentId: started.messageId, text: 'And then?' },
+      started.conversationId,
+    );
+    const lastOf = () =>
+      ((test.claude.requests.at(-1)?.messages ?? []) as RequestMessage[]).at(-1)?.content ?? [];
+    expect(lastOf().some((block) => block.type === 'container_upload')).toBe(false);
+
+    // Changed, it is given again, and its old copy forgotten.
+    await add(project.id, new File(['Tomatoes, basil'], 'notes.md', { type: 'text/markdown' }));
+    await test.send(
+      ada,
+      { kind: 'message', parentId: next.started.messageId, text: 'Now?' },
+      started.conversationId,
+    );
+    expect(test.claude.deleted).toEqual([given]);
+    const [changed] = [...test.claude.files.keys()];
+    expect(lastOf()[0]).toEqual({ type: 'container_upload', file_id: changed });
 
     const grace = test.signedIn(GRACE);
     const foreign = await test.call('POST', ARTEMIS_API_PATHS.conversations, grace, {
@@ -159,7 +185,62 @@ describe('projects', () => {
       projectId: project.id,
     });
     expect(foreign.status).toBe(404);
-    expect(started.conversationId).toBeTruthy();
+  });
+
+  it('keep the files Claude saves to them', async () => {
+    const { test, ada, project } = await setup();
+    const made = test.claudeMade('plan.md', 'text/markdown', '# Spring');
+    test.claude.script.push(
+      {
+        blocks: [
+          {
+            type: 'server_tool_use',
+            id: 'srvtoolu_bash',
+            name: 'bash_code_execution',
+            input: { command: 'echo "# Spring" > $OUTPUT_DIR/plan.md' },
+          },
+          {
+            type: 'result',
+            block: {
+              type: 'bash_code_execution_tool_result',
+              tool_use_id: 'srvtoolu_bash',
+              content: {
+                type: 'bash_code_execution_result',
+                stdout: '',
+                stderr: '',
+                return_code: 0,
+                content: [{ type: 'bash_code_execution_output', file_id: made }],
+              },
+            },
+          },
+          {
+            type: 'tool_use',
+            id: 'toolu_save',
+            name: 'save_to_project',
+            input: { file: 'plan.md', name: 'spring.md' },
+          },
+        ],
+        stopReason: 'tool_use',
+      },
+      { blocks: [{ type: 'text', text: 'Saved.' }] },
+    );
+
+    const { conversation } = await test.send(ada, {
+      kind: 'message',
+      parentId: null,
+      text: 'Plan my spring.',
+      projectId: project.id,
+    });
+
+    expect(conversation.messages.at(-1)).toMatchObject({ status: 'complete' });
+    const listed = (await (
+      await test.call('GET', filesPath(project.id), ada)
+    ).json()) as ProjectFile[];
+    expect(listed.map(({ name, contentType }) => ({ name, contentType }))).toEqual([
+      { name: 'spring.md', contentType: 'text/markdown' },
+    ]);
+    const saved = await test.call('GET', contentPath(project.id, listed[0]?.id ?? ''), ada);
+    expect(await saved.text()).toBe('# Spring');
   });
 
   it('take conversations in and out', async () => {

@@ -45,7 +45,7 @@ export function createServiceSettingsRoutes({
       (context) => {
         const setting = settingsService.update(
           context.req.valid('param').service,
-          context.req.valid('json'),
+          context.req.valid('json').key,
           context.get('current').account.id,
         );
         return context.json(setting satisfies ServiceSetting);

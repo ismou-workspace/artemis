@@ -4,7 +4,7 @@ import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqli
 
 /**
  * The files of projects, each a private file of the core storage: those people add, and those
- * the assistant saves from its sandbox. A name is taken once in a project.
+ * the assistant saves there. A name is taken once in a project.
  */
 export const projectFiles = sqliteTable(
   'project_files',
@@ -17,6 +17,11 @@ export const projectFiles = sqliteTable(
     accountId: text().notNull(),
     /** Its content on the core storage. */
     storedFileId: text().notNull(),
+    /**
+     * Its copy in Claude's Files API, once a conversation of the project was given it: new
+     * content is given again. It goes with the file.
+     */
+    claudeFileId: text(),
     name: text().notNull(),
     contentType: text().notNull(),
     /** In bytes. */

@@ -2,13 +2,13 @@ import { APIError, APIUserAbortError } from '@anthropic-ai/sdk';
 import type {
   Message as ClaudeMessage,
   ContentBlock,
-  MessageParam,
   ToolResultBlockParam,
   ToolUseBlock,
 } from '@anthropic-ai/sdk/resources/messages';
 import type {
   AssistantPart,
-  EffortLevel,
+  ConversationFile,
+  ToolResult,
   TurnInputSchema,
   TurnStarted,
 } from '@ismou-workspace/artemis-contracts';
@@ -32,10 +32,10 @@ import type {
   AnswerStep,
   Attachment,
   BlockTime,
+  GivenProjectFile,
   PersonContent,
 } from '../conversations/message-content';
 import { createMessageTree } from '../conversations/message-tree';
-import type { EffortService } from '../effort/effort.service';
 import type { ConversationFileRecord } from '../files/conversation-file.repository';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
@@ -43,27 +43,20 @@ import type { PreferencesService } from '../preferences/preferences.service';
 import type { ProjectRecord } from '../projects/project.repository';
 import type { ProjectService } from '../projects/project.service';
 import type { ProjectFileRecord } from '../projects/project-file.repository';
-import { SANDBOX_PROJECT_FOLDER } from '../sandbox/e2b-sandbox.client';
-import type { SandboxService } from '../sandbox/sandbox.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
-import type { ExaClient } from '../web-search/exa.client';
 import { type AnthropicClient, CHAT_MODEL } from './anthropic.client';
-import { chatToolDefinitions } from './chat-tools';
-import {
-  asText,
-  attachmentModeOf,
-  givenFileIds,
-  historyFor,
-  type LoadedAttachment,
-  sandboxPathFor,
-} from './conversation-history';
-import { createSandboxSession, type SandboxUpload } from './sandbox-session';
+import { chatTools } from './chat-tools';
+import { asText, attachmentModeOf, historyFor } from './conversation-history';
+import { NO_RESULT, serverToolOutcome } from './server-tool-results';
 import { systemPromptFor } from './system-prompt';
 import { createToolRunner, type ToolRunner } from './tool-runner';
 import { turnContext } from './turn-context';
 import type { TurnHandle, TurnRegistry } from './turn-registry';
 
-/** The most requests one answer takes: Claude calling tools again and again stops there. */
+/**
+ * The most requests one answer takes: Claude calling Artemis's tools again and again, or
+ * pausing its own, stops there.
+ */
 export const MAX_REQUESTS_PER_ANSWER = 40;
 
 /** How long naming a conversation may take. */
@@ -126,6 +119,18 @@ function claudeError(error: APIError): string {
   }
 }
 
+/**
+ * Whether Claude refused the conversation's container: it expired (30 days at most), and a
+ * request without it gets a new one.
+ */
+function containerRefused(error: unknown): boolean {
+  return (
+    error instanceof APIError &&
+    (error.status === 400 || error.status === 404) &&
+    /container/i.test(error.message)
+  );
+}
+
 /** Blocks Claude wrote, each beside the time it was written (`times[i]` is `blocks[i]`'s). */
 interface TimedBlocks {
   blocks: ContentBlock[];
@@ -147,27 +152,40 @@ function timedBlocks(
   return kept;
 }
 
+/**
+ * What can be given to Claude again of blocks cut short: a call of one of its own tools only
+ * with its result, and no reasoning that led to nothing (the answer stopped right after it).
+ */
+function answerable({ blocks, times }: TimedBlocks): TimedBlocks {
+  const answered = new Set(
+    blocks.flatMap((block) => ('tool_use_id' in block ? [block.tool_use_id] : [])),
+  );
+  const kept = timedBlocks(
+    blocks,
+    times,
+    (block) => block.type !== 'server_tool_use' || answered.has(block.id),
+  );
+  let end = kept.blocks.length;
+  while (end > 0 && ['thinking', 'redacted_thinking'].includes(kept.blocks[end - 1]?.type ?? '')) {
+    end--;
+  }
+  return { blocks: kept.blocks.slice(0, end), times: kept.times.slice(0, end) };
+}
+
 /** The blocks worth keeping of a request cut short: whole ones, and the text written so far. */
 function keptBlocks(
   message: ClaudeMessage | undefined,
   completed: ReadonlySet<number>,
   times: readonly (BlockTime | null)[],
 ): TimedBlocks {
-  return withoutTrailingReasoning(
+  return answerable(
     timedBlocks(message?.content ?? [], times, (block, index) =>
       block.type === 'text' ? block.text !== '' : completed.has(index),
     ),
   );
 }
 
-/** Reasoning that led to nothing (the answer stopped right after it) is left out. */
-function withoutTrailingReasoning({ blocks, times }: TimedBlocks): TimedBlocks {
-  let end = blocks.length;
-  while (end > 0 && ['thinking', 'redacted_thinking'].includes(blocks[end - 1]?.type ?? '')) end--;
-  return { blocks: blocks.slice(0, end), times: times.slice(0, end) };
-}
-
-/** The step of a request cut short, its tool calls answered as never run. */
+/** The step of a request cut short, its calls of Artemis's tools answered as never run. */
 function interruptedStep(
   { blocks, times }: TimedBlocks,
   done: Partial<AnswerStep> = {},
@@ -176,20 +194,16 @@ function interruptedStep(
   const results = [...(done.results ?? [])];
   const outputs = { ...done.outputs };
   for (const block of blocks) {
-    if (block.type !== 'tool_use' || outputs[block.id]) continue;
+    if (block.type !== 'tool_use' || results.some((result) => result.tool_use_id === block.id)) {
+      continue;
+    }
     results.push({
       type: 'tool_result',
       tool_use_id: block.id,
       content: STOPPED_TOOL_ERROR,
       is_error: true,
     });
-    outputs[block.id] = {
-      output: null,
-      exitCode: null,
-      sources: [],
-      file: null,
-      error: STOPPED_TOOL_ERROR,
-    };
+    outputs[block.id] = { ...NO_RESULT, error: STOPPED_TOOL_ERROR };
   }
   return { blocks, results, outputs, times };
 }
@@ -201,50 +215,27 @@ function deltaText(delta: { type: string; text?: string; thinking?: string }): s
   return undefined;
 }
 
-/** The files of a version people attached, with where they go in the sandbox. */
-function uploadsOf(
-  path: readonly MessageRecord[],
-  found: ReadonlyMap<string, ConversationFileRecord>,
-  contentOf: (file: ConversationFileRecord) => Promise<Uint8Array>,
-): SandboxUpload[] {
-  return path.flatMap((message) =>
-    message.author === 'person'
-      ? message.content.attachments.flatMap((attachment) => {
-          const file = found.get(attachment.fileId);
-          return file && attachment.sandboxPath
-            ? [{ path: attachment.sandboxPath, content: () => contentOf(file) }]
-            : [];
-        })
-      : [],
-  );
-}
-
 /** A conversation's project, with its files as they are now. */
 interface JobProject {
   record: ProjectRecord;
   files: ProjectFileRecord[];
 }
 
-/** The messages of the answer so far, after the conversation's history. */
-function stepMessages(steps: readonly AnswerStep[]): MessageParam[] {
-  return steps.flatMap((step): MessageParam[] => [
-    { role: 'assistant', content: step.blocks },
-    ...(step.results.length > 0 ? [{ role: 'user' as const, content: step.results }] : []),
-  ]);
-}
-
 export interface TurnServiceOptions {
   conversations: ConversationRepository;
   messages: MessageRepository;
-  files: Pick<ConversationFileService, 'attachable' | 'link' | 'findMany' | 'content' | 'share'>;
+  files: Pick<
+    ConversationFileService,
+    'attachable' | 'link' | 'findMany' | 'content' | 'keep' | 'setClaudeFileId' | 'findByName'
+  >;
   preferences: Pick<PreferencesService, 'get'>;
-  settings: Pick<ServiceSettingsService, 'find' | 'get' | 'capabilities'>;
-  memory: Pick<MemoryService, 'recall' | 'enabledFor' | 'search' | 'ask' | 'activate' | 'answered'>;
-  projects: Pick<ProjectService, 'getOwned' | 'find' | 'filesOf' | 'content' | 'save'>;
-  effort: Pick<EffortService, 'levelFor'>;
-  sandboxes: Pick<SandboxService, 'open' | 'available'>;
+  settings: Pick<ServiceSettingsService, 'get' | 'capabilities'>;
+  memory: Pick<MemoryService, 'enabledFor' | 'run'>;
+  projects: Pick<
+    ProjectService,
+    'getOwned' | 'find' | 'filesOf' | 'content' | 'save' | 'setClaudeFileId'
+  >;
   anthropic: AnthropicClient;
-  exa: ExaClient;
   turns: TurnRegistry;
   logger: Logger;
 }
@@ -252,7 +243,8 @@ export interface TurnServiceOptions {
 /**
  * Answers: a message people send (or edit), or an answer written again. The messages are saved
  * at once and the answer is written in the background, request after request while Claude calls
- * its tools, every step saved as it ends; pages follow it through the turn registry.
+ * Artemis's tools (or pauses its own), every step saved as it ends; pages follow it through the
+ * turn registry.
  */
 export function createTurnService({
   conversations,
@@ -262,41 +254,19 @@ export function createTurnService({
   settings,
   memory,
   projects,
-  effort,
-  sandboxes,
   anthropic,
-  exa,
   turns,
   logger,
 }: TurnServiceOptions) {
-  /** Where the account's files go in the sandbox: free names among those already there. */
-  function sandboxPaths(
-    all: readonly MessageRecord[],
-    attached: readonly ConversationFileRecord[],
-  ) {
-    const taken = new Set(
-      all.flatMap((message) =>
-        message.author === 'person'
-          ? message.content.attachments.flatMap((attachment) => attachment.sandboxPath ?? [])
-          : [],
-      ),
-    );
-    return attached.map((file) => {
-      const path = sandboxPathFor(file.name, taken);
-      taken.add(path);
-      return path;
-    });
-  }
-
   /** Checks a turn's input against the conversation, and saves its messages. */
   function saveMessages(
     asker: Asker,
     record: ConversationRecord | undefined,
     input: TurnInput,
   ): { conversation: ConversationRecord; person: PersonMessageRecord; answer: AnswerRecord } {
-    const all = record ? messages.listByConversation(record.id) : [];
-    const tree = createMessageTree(all);
-    const asked = input.effort ?? record?.effort ?? preferences.get(asker.accountId).effort;
+    const tree = createMessageTree(record ? messages.listByConversation(record.id) : []);
+    const preferred = preferences.get(asker.accountId);
+    const effort = input.effort ?? record?.effort ?? preferred.effort;
 
     if (input.kind === 'retry') {
       const retried = record && tree.find(input.messageId);
@@ -308,7 +278,7 @@ export function createTurnService({
         conversationId: record.id,
         parentId: person.id,
         model: CHAT_MODEL,
-        effort: asked,
+        effort,
       });
       return { conversation: record, person, answer };
     }
@@ -325,35 +295,35 @@ export function createTurnService({
       conversations.create({
         accountId: asker.accountId,
         projectId: input.projectId ? projects.getOwned(asker.accountId, input.projectId).id : null,
-        effort: asked,
+        effort,
         systemPrompt: systemPromptFor({
           name: asker.name,
-          instructions: preferences.get(asker.accountId).instructions,
+          instructions: preferred.instructions,
+          memory: preferred.memory,
         }),
-        tools: chatToolDefinitions(),
+        tools: chatTools({ memory: preferred.memory }),
       });
     files.link(
       attached.map((file) => file.id),
       conversation.id,
     );
-    const sandbox = sandboxes.available();
-    const paths = sandbox ? sandboxPaths(all, attached) : [];
-    const attachments: Attachment[] = attached.map((file, index) => ({
+    const attachments: Attachment[] = attached.map((file) => ({
       fileId: file.id,
-      mode: attachmentModeOf(file, sandbox),
-      sandboxPath: paths[index] ?? null,
+      name: file.name,
+      mode: attachmentModeOf(file),
+      claudeFileId: null,
     }));
     const person = messages.createPerson({
       conversationId: conversation.id,
       parentId: input.parentId,
-      // Its context is written as the answer starts: what memory recalls takes a moment.
-      content: { text: input.text, attachments, memories: [], context: '' },
+      // Its files are given to Claude, and its context written, as the answer starts.
+      content: { text: input.text, attachments, projectFiles: [], context: '' },
     });
     const answer = messages.createAnswer({
       conversationId: conversation.id,
       parentId: person.id,
       model: CHAT_MODEL,
-      effort: asked,
+      effort,
     });
     return { conversation, person, answer };
   }
@@ -372,7 +342,7 @@ export function createTurnService({
     }
     const fallback = text
       ? text.replace(/\s+/g, ' ').slice(0, FALLBACK_TITLE_LENGTH).trim()
-      : files.findMany(attachments.slice(0, 1).map((attachment) => attachment.fileId))[0]?.name;
+      : attachments[0]?.name;
     const named = title ?? fallback;
     const current = conversations.find(job.conversation.id);
     if (!named || !current || current.title !== null) return;
@@ -381,15 +351,17 @@ export function createTurnService({
   }
 
   /**
-   * Writes the person's message's context, once: whether each text file reads as text, what
-   * memory recalls, what works now. Claude is given it word for word from then on.
+   * Gives Claude the person's message's files, and writes its context, once: Claude is given it
+   * word for word from then on. Each attachment goes to Claude's Files API (a text file that
+   * isn't UTF-8 only to its container), and the project's files new or changed since the
+   * conversation's earlier messages.
    */
   async function prepare(
     job: Job,
-    contentOf: (file: ConversationFileRecord) => Promise<Uint8Array>,
     project: JobProject | undefined,
+    signal: AbortSignal,
   ): Promise<PersonContent> {
-    const { person, conversation } = job;
+    const { person, conversation, apiKey } = job;
     const found = new Map(
       files
         .findMany(person.content.attachments.map((attachment) => attachment.fileId))
@@ -399,22 +371,59 @@ export function createTurnService({
     for (const attachment of person.content.attachments) {
       const file = found.get(attachment.fileId);
       if (!file) continue;
-      let { mode } = attachment;
-      if (mode === 'text' && asText(await contentOf(file)) === undefined) {
-        mode = attachment.sandboxPath ? 'sandbox' : 'unreadable';
+      const content = await files.content(file);
+      const mode =
+        attachment.mode === 'text' && asText(content) === undefined ? 'file' : attachment.mode;
+      let claudeFileId = file.claudeFileId;
+      if (!claudeFileId) {
+        claudeFileId = await anthropic.upload(
+          apiKey,
+          {
+            name: file.name,
+            contentType: mode === 'text' ? 'text/plain' : file.contentType,
+            content,
+          },
+          signal,
+        );
+        files.setClaudeFileId(file.id, claudeFileId);
       }
-      entries.push({ attachment: { ...attachment, mode }, file });
+      entries.push({ attachment: { ...attachment, mode, claudeFileId }, file });
     }
-    const memories = await memory.recall(conversation.accountId, person.content.text);
+
+    const projectFiles: GivenProjectFile[] = [];
+    if (project) {
+      const earlier = new Set(
+        createMessageTree(messages.listByConversation(conversation.id))
+          .pathTo(person.id)
+          .flatMap((message) =>
+            message.author === 'person' && message.id !== person.id
+              ? message.content.projectFiles.map((given) => given.claudeFileId)
+              : [],
+          ),
+      );
+      for (const file of project.files) {
+        let claudeFileId = file.claudeFileId;
+        if (!claudeFileId) {
+          const content = await projects.content(file);
+          claudeFileId = await anthropic.upload(
+            apiKey,
+            { name: file.name, contentType: file.contentType, content },
+            signal,
+          );
+          projects.setClaudeFileId(file.id, claudeFileId);
+        }
+        if (!earlier.has(claudeFileId)) projectFiles.push({ name: file.name, claudeFileId });
+      }
+    }
+
     const content: PersonContent = {
       ...person.content,
       attachments: entries.map((entry) => entry.attachment),
-      memories,
+      projectFiles,
       context: turnContext({
         now: new Date(),
         capabilities: settings.capabilities(),
         memory: memory.enabledFor(conversation.accountId),
-        memories,
         attachments: entries,
         project: project && {
           name: project.record.name,
@@ -427,43 +436,118 @@ export function createTurnService({
     return content;
   }
 
+  /** Keeps the files one of Claude's tools made with the conversation; one that fails is left out. */
+  async function keepMade(job: Job, fileIds: readonly string[]): Promise<ConversationFile[]> {
+    const kept = await Promise.all(
+      fileIds.map(async (claudeFileId) => {
+        try {
+          const made = await anthropic.download(job.apiKey, claudeFileId);
+          return await files.keep({
+            ...made,
+            claudeFileId,
+            accountId: job.conversation.accountId,
+            conversationId: job.conversation.id,
+          });
+        } catch (error) {
+          logger.warn(
+            { err: error, conversationId: job.conversation.id, claudeFileId },
+            'A file Claude made could not be kept.',
+          );
+          return undefined;
+        }
+      }),
+    );
+    return kept.filter((file): file is ConversationFile => file !== undefined);
+  }
+
+  /** Where one request of an answer stands, as it streams. */
+  interface Streaming {
+    /** When each block was written, by its index in the message. */
+    times: (BlockTime | null)[];
+    /** What each of Claude's own tools gave, by the id of its call. */
+    outputs: Record<string, ToolResult>;
+    /** The files Claude's tools made, being kept. */
+    keeping: Promise<void>[];
+    /** What was written of the request, when it is cut short. */
+    partial: TimedBlocks;
+  }
+
   /**
    * One request to Claude, streamed to the pages following the turn. Returns Claude's whole
-   * message; cut short, it throws, with what was written kept in `partial`. When each block
-   * was written goes in `times`, by its index in the message.
+   * message; cut short, it throws, with what was written kept in `streaming.partial`.
    */
   async function request(
     job: Job,
-    level: EffortLevel,
-    history: MessageParam[],
+    container: string | null,
+    path: readonly MessageRecord[],
     steps: readonly AnswerStep[],
     parts: AssistantPart[],
     handle: TurnHandle,
-    times: (BlockTime | null)[],
-    partial: TimedBlocks,
+    streaming: Streaming,
   ): Promise<ClaudeMessage> {
     const { conversation, answer } = job;
     const stream = anthropic.stream(
       job.apiKey,
       {
         model: answer.model,
-        effort: level,
+        effort: answer.effort,
         system: conversation.systemPrompt,
         tools: conversation.tools,
-        messages: [...history, ...stepMessages(steps)],
+        messages: historyFor(path, steps),
+        container,
       },
       handle.signal,
     );
+    const { times, outputs } = streaming;
     const partOf = new Map<number, number>();
     const completed = new Set<number>();
     const replace = (index: number, part: AssistantPart) => {
       parts[index] = part;
       handle.emit({ type: 'part', index, part });
     };
+    /** A call of one of Claude's tools, and when it was written: in this request, or one paused. */
+    const callOf = (toolUseId: string) => {
+      const isCall = (block: ContentBlock) =>
+        block.type === 'server_tool_use' && block.id === toolUseId;
+      const content = stream.currentMessage?.content ?? [];
+      const index = content.findIndex(isCall);
+      if (index >= 0) return { block: content[index] as ContentBlock, time: times[index] };
+      for (const step of steps) {
+        const at = step.blocks.findIndex(isCall);
+        if (at >= 0) return { block: step.blocks[at] as ContentBlock, time: step.times[at] };
+      }
+      return undefined;
+    };
+    /** Shows a call of one of Claude's tools again, now that it has `output`. */
+    const answered = (toolUseId: string) => {
+      const call = callOf(toolUseId);
+      const index = parts.findIndex((part) => part.kind === 'tool' && part.id === toolUseId);
+      const part = call && partOfBlock(call.block, outputs[toolUseId], true, call.time);
+      if (part && index >= 0) replace(index, part);
+    };
     try {
       for await (const event of stream) {
         if (event.type === 'content_block_start') {
-          times[event.index] = { startedAt: Date.now(), endedAt: null };
+          const now = Date.now();
+          times[event.index] = { startedAt: now, endedAt: null };
+          const outcome = serverToolOutcome(event.content_block);
+          if (outcome) {
+            // One of Claude's tools answered (its result comes whole): its call ends now.
+            const callTime = callOf(outcome.toolUseId)?.time;
+            if (callTime) callTime.endedAt = now;
+            outputs[outcome.toolUseId] = outcome.output;
+            answered(outcome.toolUseId);
+            if (outcome.madeFileIds.length > 0) {
+              streaming.keeping.push(
+                keepMade(job, outcome.madeFileIds).then((made) => {
+                  const output = outputs[outcome.toolUseId] ?? NO_RESULT;
+                  outputs[outcome.toolUseId] = { ...output, files: made };
+                  answered(outcome.toolUseId);
+                }),
+              );
+            }
+            continue;
+          }
           const part = partOfBlock(event.content_block, undefined, true, times[event.index]);
           if (!part) continue;
           partOf.set(event.index, parts.length);
@@ -481,19 +565,24 @@ export function createTurnService({
           const index = partOf.get(event.index);
           const time = times[event.index];
           // A tool call shows its whole input once Claude wrote it, and ends with its result.
-          if (block?.type !== 'tool_use' && time) time.endedAt = Date.now();
-          const part = block && partOfBlock(block, undefined, true, time);
+          const call = block?.type === 'tool_use' || block?.type === 'server_tool_use';
+          if (!call && time) time.endedAt = Date.now();
+          const part =
+            block && partOfBlock(block, call ? outputs[block.id] : undefined, true, time);
           if (part && index !== undefined) replace(index, part);
         }
       }
       return await stream.finalMessage();
     } catch (error) {
-      Object.assign(partial, keptBlocks(stream.currentMessage, completed, times));
+      streaming.partial = keptBlocks(stream.currentMessage, completed, times);
       throw error;
+    } finally {
+      // The files made so far are kept, whatever happened.
+      await Promise.all(streaming.keeping);
     }
   }
 
-  /** Runs the tools of a step in order; stopped, the rest are answered as never run. */
+  /** Runs the calls of Artemis's tools of a step in order; stopped, the rest are answered as never run. */
   async function runTools(
     calls: readonly ToolUseBlock[],
     tools: ToolRunner,
@@ -534,18 +623,9 @@ export function createTurnService({
     const naming = job.names ? nameConversation(job, handle.emit) : Promise.resolve();
     const parts: AssistantPart[] = [];
     let end: AnswerEnd = { status: 'complete', error: null };
-    const contents = new Map<string, Promise<Uint8Array>>();
-    const contentOf = (file: ConversationFileRecord) => {
-      let content = contents.get(file.id);
-      if (!content) {
-        content = files.content(file);
-        contents.set(file.id, content);
-      }
-      return content;
-    };
-    const partial: TimedBlocks = { blocks: [], times: [] };
+    let streaming: Streaming | undefined;
     let running: AnswerStep | undefined;
-    let tools: ToolRunner | undefined;
+    let container = conversations.find(conversation.id)?.containerId ?? null;
 
     const projectRecord = conversation.projectId
       ? projects.find(conversation.projectId)
@@ -556,85 +636,41 @@ export function createTurnService({
     };
 
     try {
-      // The level is decided while the message's context is written: Jev reads what was said.
-      const deciding = effort.levelFor(
-        answer.effort,
-        createMessageTree(messages.listByConversation(conversation.id)).pathTo(job.person.id),
-      );
-      const personContent = job.person.content.context
-        ? job.person.content
-        : await untilAborted(prepare(job, contentOf, project), handle.signal);
-      if (personContent.memories.length > 0) {
-        const part: AssistantPart = {
-          kind: 'memory',
-          memories: personContent.memories,
-          startedAt: null,
-          endedAt: null,
-        };
-        parts.push(part);
-        handle.emit({ type: 'part', index: 0, part });
+      if (!job.person.content.context) {
+        await untilAborted(prepare(job, project, handle.signal), handle.signal);
       }
-
       // The version answered, read again: the person's message has its context now.
       const path = createMessageTree(messages.listByConversation(conversation.id)).pathTo(
         job.person.id,
       );
-      const attachedIds = path.flatMap((message) =>
-        message.author === 'person' ? message.content.attachments.map((file) => file.fileId) : [],
-      );
-      const attached = new Map(files.findMany(attachedIds).map((file) => [file.id, file]));
-      const attachments = new Map<string, LoadedAttachment>();
-      for (const fileId of givenFileIds(path)) {
-        const file = attached.get(fileId);
-        if (file) {
-          const loaded = await untilAborted(contentOf(file), handle.signal);
-          attachments.set(fileId, { file, content: loaded });
-        }
-      }
-      const history = historyFor(path, attachments);
-      const level = await untilAborted(deciding, handle.signal);
-      messages.updateAnswer(answer.id, { effortLevel: level });
-      const uploads = uploadsOf(path, attached, contentOf);
-      tools = createToolRunner({
-        settings,
-        exa,
-        files,
+      const tools = createToolRunner({
         memory,
+        files,
         projects,
         project: project && { id: project.record.id, name: project.record.name },
         accountId: conversation.accountId,
         conversationId: conversation.id,
-        sandbox: createSandboxSession({
-          sandboxes,
-          conversationId: conversation.id,
-          accountId: conversation.accountId,
-          sandboxId: conversation.sandboxId,
-          uploads,
-          mirror: project && {
-            folder: SANDBOX_PROJECT_FOLDER,
-            files: project.files.map((file) => ({
-              name: file.name,
-              content: () => projects.content(file),
-            })),
-          },
-          onCreated: (sandboxId) => conversations.update(conversation.id, { sandboxId }),
-        }),
       });
 
       end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
       for (let count = 0; count < MAX_REQUESTS_PER_ANSWER; count++) {
-        Object.assign(partial, { blocks: [], times: [] });
-        const times: (BlockTime | null)[] = [];
-        const message = await request(
-          job,
-          level,
-          history,
-          content.steps,
-          parts,
-          handle,
-          times,
-          partial,
-        );
+        streaming = { times: [], outputs: {}, keeping: [], partial: { blocks: [], times: [] } };
+        let message: ClaudeMessage;
+        try {
+          message = await request(job, container, path, content.steps, parts, handle, streaming);
+        } catch (error) {
+          if (!container || !containerRefused(error)) throw error;
+          // Its container expired: a new one comes with the request again.
+          container = null;
+          conversations.update(conversation.id, { containerId: null });
+          count--;
+          continue;
+        }
+        const { times, outputs } = streaming;
+        if (message.container && message.container.id !== container) {
+          container = message.container.id;
+          conversations.update(conversation.id, { containerId: container });
+        }
         const calls = message.content.filter(
           (block): block is ToolUseBlock => block.type === 'tool_use',
         );
@@ -643,9 +679,8 @@ export function createTurnService({
           message.stop_reason === 'model_context_window_exceeded'
         ) {
           const step = interruptedStep(
-            withoutTrailingReasoning(
-              timedBlocks(message.content, times, (block) => block.type !== 'tool_use'),
-            ),
+            answerable(timedBlocks(message.content, times, (block) => block.type !== 'tool_use')),
+            { outputs },
           );
           if (step) content.steps.push(step);
           end = {
@@ -657,24 +692,33 @@ export function createTurnService({
           };
           break;
         }
+        const step: AnswerStep = { blocks: message.content, results: [], outputs, times };
         if (message.stop_reason === 'refusal') {
-          content.steps.push({ blocks: message.content, results: [], outputs: {}, times });
+          content.steps.push(step);
           end = { status: 'failed', error: 'Claude declined to answer this.' };
           break;
         }
+        if (message.stop_reason === 'pause_turn') {
+          // Claude's own tools ran long: the next request takes up where this one paused.
+          content.steps.push(step);
+          save('running', null);
+          continue;
+        }
         if (message.stop_reason !== 'tool_use' || calls.length === 0) {
-          content.steps.push({ blocks: message.content, results: [], outputs: {}, times });
+          content.steps.push(step);
           end = { status: 'complete', error: null };
           break;
         }
-        running = { blocks: message.content, results: [], outputs: {}, times };
+        running = step;
         await runTools(calls, tools, parts, handle, running);
         content.steps.push(running);
         running = undefined;
         save('running', null);
       }
     } catch (error) {
-      const step = running ? interruptedStep(running, running) : interruptedStep(partial);
+      const step = running
+        ? interruptedStep(running, running)
+        : streaming && interruptedStep(streaming.partial, { outputs: streaming.outputs });
       if (step) content.steps.push(step);
       if (handle.signal.aborted || error instanceof APIUserAbortError) {
         end = { status: 'stopped', error: null };
@@ -703,7 +747,6 @@ export function createTurnService({
       );
     });
     handle.emit({ type: 'end', ...end });
-    void memory.answered(conversation, tools?.remembers() ?? false);
   }
 
   return {
@@ -713,7 +756,6 @@ export function createTurnService({
      */
     start(asker: Asker, conversationId: string | undefined, input: TurnInput): TurnStarted {
       const apiKey = settings.get('anthropic').key;
-      if (!apiKey) throw new HTTPException(503, { message: 'Artemis has no Claude key yet.' });
       let record: ConversationRecord | undefined;
       if (conversationId !== undefined) {
         record = conversations.find(conversationId);
@@ -729,7 +771,6 @@ export function createTurnService({
         effort: answer.effort,
         updatedAt: new Date(),
       });
-      memory.activate(asker.accountId, conversation.id);
       const job: Job = {
         apiKey,
         conversation,

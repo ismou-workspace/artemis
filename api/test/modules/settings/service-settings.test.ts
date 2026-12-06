@@ -8,8 +8,7 @@ import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
 import { createArtemisTest } from '../../support/artemis-test-app';
 
-const EXA_KEY = 'exa-another-key-4321';
-const HINDSIGHT_URL = 'https://memory.example.com/hindsight';
+const BRAVE_KEY = 'brave-another-key-4321';
 
 const servicePath = (service: string) => fillPath(ARTEMIS_API_PATHS.service, { service });
 
@@ -45,80 +44,37 @@ describe("Artemis's outside services", () => {
       (await (
         await test.call('GET', ARTEMIS_API_PATHS.capabilities, test.signedIn())
       ).json()) as Capabilities;
-    expect(await capabilities()).toEqual({
-      assistant: true,
-      memory: false,
-      sandbox: false,
-      webSearch: false,
-      visuals: false,
-    });
+    expect(await capabilities()).toEqual({ assistant: true, visuals: false, dictation: false });
 
-    await test.call('PUT', servicePath('exa'), administrator, { key: EXA_KEY });
-    expect((await capabilities()).webSearch).toBe(true);
+    await test.call('PUT', servicePath('brave'), administrator, { key: BRAVE_KEY });
+    expect(await capabilities()).toEqual({ assistant: true, visuals: true, dictation: false });
   });
 
-  it('is set by an administrator, keeping the saved key when none is given', async () => {
+  it('is set by an administrator, its key in place of the one it had', async () => {
     const { test, administrator, setting } = setup();
 
-    const saved = await test.call('PUT', servicePath('exa'), administrator, { key: EXA_KEY });
+    const saved = await test.call('PUT', servicePath('brave'), administrator, { key: BRAVE_KEY });
     expect(saved.status).toBe(200);
-    expect(await saved.json()).toMatchObject({ service: 'exa', configured: true, keyHint: '4321' });
-
-    const hindsight = await test.call('PUT', servicePath('hindsight'), administrator, {
-      url: `${HINDSIGHT_URL}/`,
-    });
-    expect(hindsight.status).toBe(200);
-    expect(await setting('hindsight')).toMatchObject({ url: HINDSIGHT_URL, keyHint: null });
-    await test.call('PUT', servicePath('hindsight'), administrator, { key: 'hindsight-key-0000' });
-    expect(await setting('hindsight')).toMatchObject({ url: HINDSIGHT_URL, keyHint: '0000' });
-  });
-
-  it('reaches E2B in its cloud, or self-hosted at addresses of its own', async () => {
-    const { test, administrator, setting } = setup();
-    const put = (body: unknown) => test.call('PUT', servicePath('e2b'), administrator, body);
-
-    expect((await put({ key: 'e2b_test-key-7777' })).status).toBe(200);
-    expect(await setting('e2b')).toMatchObject({ url: null, sandboxUrl: null, keyHint: '7777' });
-
-    await put({ url: 'http://e2b.internal:3000/', sandboxUrl: 'http://e2b.internal:3002' });
-    expect(await setting('e2b')).toMatchObject({
-      url: 'http://e2b.internal:3000',
-      sandboxUrl: 'http://e2b.internal:3002',
-      keyHint: '7777',
+    expect(await saved.json()).toMatchObject({
+      service: 'brave',
+      configured: true,
+      keyHint: '4321',
     });
 
-    // Left out, the addresses stay; `null` goes back to E2B's cloud.
-    await put({ key: 'e2b_test-key-8888' });
-    expect((await setting('e2b'))?.url).toBe('http://e2b.internal:3000');
-    await put({ url: null, sandboxUrl: null });
-    expect(await setting('e2b')).toMatchObject({ url: null, sandboxUrl: null, keyHint: '8888' });
-    expect((await put({ sandboxUrl: 'http://e2b.internal:3002' })).status).toBe(400);
-  });
-
-  it('sets TypeSafe, which picks the level of Auto answers', async () => {
-    const { test, administrator, setting } = setup();
-
-    const saved = await test.call('PUT', servicePath('typesafe'), administrator, {
-      key: 'typesafe-key-2468',
+    await test.call('PUT', servicePath('anthropic'), administrator, {
+      key: '  sk-ant-another-key-5678  ',
     });
-    expect(saved.status).toBe(200);
-    expect(await setting('typesafe')).toMatchObject({ configured: true, keyHint: '2468' });
+    expect(await setting('anthropic')).toMatchObject({ configured: true, keyHint: '5678' });
   });
 
-  it('refuses what a service has no use for, or lacks', async () => {
+  it('refuses a key missing or too short, and services Artemis has not', async () => {
     const { test, administrator } = setup();
     const status = async (service: string, body: unknown) =>
       (await test.call('PUT', servicePath(service), administrator, body)).status;
 
-    expect(await status('e2b', {})).toBe(400);
-    expect(await status('hindsight', { key: 'hindsight-key-0000' })).toBe(400);
-    expect(await status('exa', { url: 'https://exa.example.com', key: EXA_KEY })).toBe(400);
-    expect(await status('exa', { key: 'short' })).toBe(400);
-    expect(await status('hindsight', { url: HINDSIGHT_URL, sandboxUrl: HINDSIGHT_URL })).toBe(400);
-    expect(await status('typesafe', { url: 'https://typesafe.example.com', key: EXA_KEY })).toBe(
-      400,
-    );
-    expect(await status('unknown', { key: EXA_KEY })).toBe(400);
+    expect(await status('brave', {})).toBe(400);
+    expect(await status('brave', { key: 'short' })).toBe(400);
+    expect(await status('exa', { key: BRAVE_KEY })).toBe(400);
   });
 
   it('is removed by an administrator: Artemis no longer answers without Claude', async () => {
@@ -139,7 +95,9 @@ describe("Artemis's outside services", () => {
     const member = test.signedIn();
 
     expect((await test.call('GET', ARTEMIS_API_PATHS.services, member)).status).toBe(403);
-    expect((await test.call('PUT', servicePath('exa'), member, { key: EXA_KEY })).status).toBe(403);
+    expect((await test.call('PUT', servicePath('brave'), member, { key: BRAVE_KEY })).status).toBe(
+      403,
+    );
     expect((await test.call('DELETE', servicePath('anthropic'), member)).status).toBe(403);
   });
 });

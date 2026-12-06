@@ -1,4 +1,4 @@
-import type { AnswerStatus, Effort, EffortLevel } from '@ismou-workspace/artemis-contracts';
+import { type AnswerStatus, DEFAULT_EFFORT, type Effort } from '@ismou-workspace/artemis-contracts';
 import { and, asc, eq } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { messages } from './message.entity';
@@ -22,8 +22,6 @@ export interface AnswerRecord extends MessageRecordBase {
   author: 'assistant';
   model: string;
   effort: Effort;
-  /** The level it is written at, once decided. */
-  effortLevel: EffortLevel | null;
   status: AnswerStatus;
   error: string | null;
   content: AnswerContent;
@@ -32,9 +30,7 @@ export interface AnswerRecord extends MessageRecordBase {
 export type MessageRecord = PersonMessageRecord | AnswerRecord;
 
 /** Where an answer stands, as its turn records it. */
-export type AnswerChanges = Partial<
-  Pick<AnswerRecord, 'status' | 'error' | 'content' | 'effortLevel'>
->;
+export type AnswerChanges = Partial<Pick<AnswerRecord, 'status' | 'error' | 'content'>>;
 
 type MessageRow = typeof messages.$inferSelect;
 
@@ -52,8 +48,7 @@ function toRecord(row: MessageRow): MessageRecord {
     ...base,
     author: 'assistant',
     model: row.model ?? '',
-    effort: row.effort ?? 'auto',
-    effortLevel: row.effortLevel,
+    effort: row.effort ?? DEFAULT_EFFORT,
     status: row.status ?? 'failed',
     error: row.error,
     content: row.content as AnswerContent,
@@ -93,7 +88,6 @@ export function createMessageRepository(database: ArtemisDatabase) {
         ...answer,
         id: row.id,
         author: 'assistant',
-        effortLevel: null,
         status: 'running',
         error: null,
         content,

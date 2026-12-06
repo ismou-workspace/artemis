@@ -3,6 +3,7 @@ import {
   type ConversationFile,
   type ConversationSummary,
   DEFAULT_EFFORT,
+  type MemoryFile,
   type Preferences,
 } from '@ismou-workspace/artemis-contracts';
 import {
@@ -14,13 +15,27 @@ import { describe, expect, it } from 'vitest';
 import { ADA, createArtemisTest, GRACE } from './support/artemis-test-app';
 
 describe('account deletion', () => {
-  it("drops the deleted account's conversations, their files and its preferences", async () => {
+  it("drops the deleted account's conversations, their files, its memory and its preferences", async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
     const grace = test.signedIn(GRACE);
     const file = (await (
       await test.upload(ada, new File(['notes'], 'notes.txt', { type: 'text/plain' }))
     ).json()) as ConversationFile;
+    test.claude.script.push(
+      {
+        blocks: [
+          {
+            type: 'tool_use',
+            id: 'toolu_memory',
+            name: 'memory',
+            input: { command: 'create', path: '/memories/ada.md', file_text: 'Likes engines.' },
+          },
+        ],
+        stopReason: 'tool_use',
+      },
+      { blocks: [{ type: 'text', text: 'Noted.' }] },
+    );
     await test.send(ada, { kind: 'message', parentId: null, text: 'Hello', fileIds: [file.id] });
     await test.upload(ada, new File(['draft'], 'draft.txt', { type: 'text/plain' }));
     await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
@@ -34,6 +49,8 @@ describe('account deletion', () => {
       text: 'Hello',
     });
     expect(test.storage.size).toBe(2);
+    const given = [...test.claude.files.keys()];
+    expect(given).toHaveLength(1);
 
     const notice = async () =>
       test.app.request(APP_PROTOCOL_PATHS.events, {
@@ -46,10 +63,16 @@ describe('account deletion', () => {
     expect((await notice()).status).toBe(202);
 
     expect(test.storage.size).toBe(0);
+    expect(test.claude.deleted).toEqual(given);
     expect((await test.call('GET', ARTEMIS_API_PATHS.conversations, ada)).status).toBe(401);
     const adaAgain = test.signedIn();
     expect(
       await (await test.call('GET', ARTEMIS_API_PATHS.conversations, adaAgain)).json(),
+    ).toEqual([]);
+    expect(
+      (await (
+        await test.call('GET', ARTEMIS_API_PATHS.memoryFiles, adaAgain)
+      ).json()) as MemoryFile[],
     ).toEqual([]);
     expect(
       (await (

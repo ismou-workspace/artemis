@@ -41,7 +41,7 @@ describe('preferences', () => {
     expect(
       await status({ ...CHANGED, instructions: 'a'.repeat(MAX_INSTRUCTIONS_LENGTH + 1) }),
     ).toBe(400);
-    expect(await status({ ...CHANGED, effort: 'max' })).toBe(400);
+    expect(await status({ ...CHANGED, effort: 'auto' })).toBe(400);
   });
 
   it('shape the answers: the effort new conversations start with, and the instructions', async () => {
@@ -58,6 +58,6 @@ describe('preferences', () => {
     const [request] = test.claude.requests;
     expect(request?.output_config).toEqual({ effort: 'high' });
     expect(String(request?.system)).toContain(CHANGED.instructions);
-    expect(conversation.messages.at(-1)).toMatchObject({ effort: 'high', effortLevel: 'high' });
+    expect(conversation.messages.at(-1)).toMatchObject({ effort: 'high' });
   });
 });

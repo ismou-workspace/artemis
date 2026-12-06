@@ -5,7 +5,6 @@ import { createTestAppSession, createTestCore } from '@ismou-workspace/app-serve
 import {
   ARTEMIS_API_PATHS,
   type Conversation,
-  type EffortLevel,
   TURN_EVENT_NAME,
   type TurnEvent,
   type TurnInput,
@@ -17,7 +16,6 @@ import { HTTPException } from 'hono/http-exception';
 import { artemisPlatformConfig, createArtemisApp } from '../../src/artemis.app';
 import { loadArtemisConfig } from '../../src/artemis.config';
 import { openArtemisDatabase } from '../../src/database/artemis-database';
-import type { HindsightClient, Retained } from '../../src/modules/memory/hindsight.client';
 import type { WebFetch, WebResponse } from '../../src/modules/visuals/public-web.gateway';
 
 export const PUBLIC_URL = 'http://localhost:4600';
@@ -26,22 +24,48 @@ export const CORE_URL = 'http://localhost:4000';
 export const ADA = { id: '0a7d3c52-6f1e-4b8a-9c2d-1e4f5a6b7c8d', name: 'Ada Lovelace' };
 export const GRACE = { id: '5c1e9b7a-2d4f-4e6a-8b0c-9d8e7f6a5b4c', name: 'Grace Hopper' };
 
+/** A page a text of Claude's cites, found by its web search. */
+export interface ScriptedCitation {
+  url: string;
+  title: string;
+}
+
 /** A block of Claude's message, as the fake Claude writes it. */
 export type ScriptedBlock =
-  | { type: 'text'; text: string }
+  | { type: 'text'; text: string; citations?: ScriptedCitation[] }
   | { type: 'thinking'; thinking: string }
-  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> };
+  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
+  | { type: 'server_tool_use'; id: string; name: string; input: Record<string, unknown> }
+  /** The result of one of Claude's own tools, which comes whole (`web_search_tool_result`…). */
+  | { type: 'result'; block: { type: string; tool_use_id: string; content: unknown } };
 
 /** One message the fake Claude answers with. */
 export interface ScriptedMessage {
   blocks: ScriptedBlock[];
-  stopReason?: 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal';
+  stopReason?: 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal' | 'pause_turn';
   /** Holds the stream after its first block until this settles (a test stopping it). */
   hold?: Promise<void>;
 }
 
+/** The container the fake Claude starts when a request names none, unless a test sets another. */
+export const NEW_CONTAINER = 'container_new';
+
+function citationOf({ url, title }: ScriptedCitation) {
+  return {
+    type: 'web_search_result_location',
+    url,
+    title,
+    cited_text: `About ${title}.`,
+    encrypted_index: `index-${url}`,
+  };
+}
+
 /** The server-sent events of a Claude message, as the Messages API streams them. */
-function messageEvents({ blocks, stopReason = 'end_turn' }: ScriptedMessage, model: string) {
+function messageEvents(
+  { blocks, stopReason = 'end_turn' }: ScriptedMessage,
+  model: string,
+  container: string,
+) {
   const events: [string, unknown][] = [
     [
       'message_start',
@@ -53,6 +77,7 @@ function messageEvents({ blocks, stopReason = 'end_turn' }: ScriptedMessage, mod
           role: 'assistant',
           model,
           content: [],
+          container: null,
           stop_reason: null,
           stop_sequence: null,
           usage: { input_tokens: 10, output_tokens: 0 },
@@ -60,62 +85,41 @@ function messageEvents({ blocks, stopReason = 'end_turn' }: ScriptedMessage, mod
       },
     ],
   ];
+  const start = (index: number, block: unknown) =>
+    events.push([
+      'content_block_start',
+      { type: 'content_block_start', index, content_block: block },
+    ]);
+  const delta = (index: number, value: unknown) =>
+    events.push(['content_block_delta', { type: 'content_block_delta', index, delta: value }]);
   blocks.forEach((block, index) => {
-    if (block.type === 'text') {
-      events.push([
-        'content_block_start',
-        {
-          type: 'content_block_start',
-          index,
-          content_block: { type: 'text', text: '', citations: null },
-        },
-      ]);
-      events.push([
-        'content_block_delta',
-        { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } },
-      ]);
-    } else if (block.type === 'thinking') {
-      events.push([
-        'content_block_start',
-        {
-          type: 'content_block_start',
-          index,
-          content_block: { type: 'thinking', thinking: '', signature: '' },
-        },
-      ]);
-      events.push([
-        'content_block_delta',
-        {
-          type: 'content_block_delta',
-          index,
-          delta: { type: 'thinking_delta', thinking: block.thinking },
-        },
-      ]);
-      events.push([
-        'content_block_delta',
-        {
-          type: 'content_block_delta',
-          index,
-          delta: { type: 'signature_delta', signature: `signature-${index}` },
-        },
-      ]);
-    } else {
-      events.push([
-        'content_block_start',
-        {
-          type: 'content_block_start',
-          index,
-          content_block: { type: 'tool_use', id: block.id, name: block.name, input: {} },
-        },
-      ]);
-      events.push([
-        'content_block_delta',
-        {
-          type: 'content_block_delta',
-          index,
-          delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) },
-        },
-      ]);
+    switch (block.type) {
+      case 'text':
+        start(index, { type: 'text', text: '', citations: null });
+        delta(index, { type: 'text_delta', text: block.text });
+        for (const citation of block.citations ?? []) {
+          delta(index, { type: 'citations_delta', citation: citationOf(citation) });
+        }
+        break;
+      case 'thinking':
+        start(index, { type: 'thinking', thinking: '', signature: '' });
+        delta(index, { type: 'thinking_delta', thinking: block.thinking });
+        delta(index, { type: 'signature_delta', signature: `signature-${index}` });
+        break;
+      case 'tool_use':
+      case 'server_tool_use':
+        start(index, {
+          type: block.type,
+          id: block.id,
+          name: block.name,
+          input: {},
+          ...(block.type === 'server_tool_use' && { caller: { type: 'direct' } }),
+        });
+        delta(index, { type: 'input_json_delta', partial_json: JSON.stringify(block.input) });
+        break;
+      case 'result':
+        start(index, { caller: { type: 'direct' }, ...block.block });
+        break;
     }
     events.push(['content_block_stop', { type: 'content_block_stop', index }]);
   });
@@ -123,7 +127,11 @@ function messageEvents({ blocks, stopReason = 'end_turn' }: ScriptedMessage, mod
     'message_delta',
     {
       type: 'message_delta',
-      delta: { stop_reason: stopReason, stop_sequence: null },
+      delta: {
+        stop_reason: stopReason,
+        stop_sequence: null,
+        container: { id: container, expires_at: '2027-01-05T00:00:00Z', skills: null },
+      },
       usage: { output_tokens: 20 },
     },
   ]);
@@ -131,7 +139,29 @@ function messageEvents({ blocks, stopReason = 'end_turn' }: ScriptedMessage, mod
   return events;
 }
 
-/** The fake Claude: it answers each request with the next scripted message. */
+/** A file of the fake Files API. */
+interface ClaudeFile {
+  name: string;
+  type: string;
+  content: Uint8Array;
+  /** Made by Claude's code execution tool: only those download. */
+  downloadable: boolean;
+}
+
+const fileMetadata = (id: string, file: ClaudeFile) => ({
+  id,
+  type: 'file',
+  filename: file.name,
+  mime_type: file.type,
+  size_bytes: file.content.byteLength,
+  created_at: '2026-12-06T00:00:00Z',
+  downloadable: file.downloadable,
+});
+
+/**
+ * The fake Claude: it answers each request with the next scripted message, and keeps the
+ * files of its Files API.
+ */
 function createFakeClaude() {
   const state = {
     script: [] as ScriptedMessage[],
@@ -140,17 +170,71 @@ function createFakeClaude() {
     title: 'Analytical engines' as string | undefined,
     /** Whether Claude refuses Artemis's key. */
     refuses: false,
+    /** The container a request naming none gets. */
+    container: NEW_CONTAINER,
+    /** Containers that expired: a request naming one is refused. */
+    expired: new Set<string>(),
+    /** The files of its Files API, by id: those Artemis gave, those Claude made. */
+    files: new Map<string, ClaudeFile>(),
+    /** The files Artemis deleted. */
+    deleted: [] as string[],
   };
 
-  const fetch = (async (_input, init) => {
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    const signal = init?.signal ?? undefined;
+  /** A file Claude made with its code execution tool: its id, for a scripted result. */
+  const made = (name: string, type: string, text: string): string => {
+    const id = `file_${randomUUID()}`;
+    state.files.set(id, {
+      name,
+      type,
+      content: new TextEncoder().encode(text),
+      downloadable: true,
+    });
+    return id;
+  };
+
+  const filesApi = async (url: URL, init: RequestInit | undefined): Promise<Response> => {
+    const [, , , id, content] = url.pathname.split('/');
+    const method = init?.method ?? 'GET';
+    if (!id && method === 'POST') {
+      const form = init?.body as FormData;
+      const file = form.get('file') as File;
+      const uploaded = `file_${randomUUID()}`;
+      state.files.set(uploaded, {
+        name: file.name,
+        type: file.type,
+        content: new Uint8Array(await file.arrayBuffer()),
+        downloadable: false,
+      });
+      return Response.json(fileMetadata(uploaded, state.files.get(uploaded) as ClaudeFile));
+    }
+    const file = id ? state.files.get(id) : undefined;
+    if (!id || !file) {
+      return Response.json(
+        { type: 'error', error: { type: 'not_found_error', message: 'File not found.' } },
+        { status: 404 },
+      );
+    }
+    if (method === 'DELETE') {
+      state.files.delete(id);
+      state.deleted.push(id);
+      return Response.json({ id, type: 'file_deleted' });
+    }
+    if (content)
+      return new Response(Buffer.from(file.content), { headers: { 'content-type': file.type } });
+    return Response.json(fileMetadata(id, file));
+  };
+
+  const fetch = (async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
     if (state.refuses) {
       return Response.json(
         { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } },
         { status: 401 },
       );
     }
+    if (url.pathname.startsWith('/v1/files')) return filesApi(url, init);
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    const signal = init?.signal ?? undefined;
     if (!body.stream) {
       // Naming the conversation.
       return Response.json({
@@ -165,9 +249,19 @@ function createFakeClaude() {
       });
     }
     state.requests.push(body);
+    const container = typeof body.container === 'string' ? body.container : state.container;
+    if (state.expired.has(container)) {
+      return Response.json(
+        {
+          type: 'error',
+          error: { type: 'invalid_request_error', message: `Container ${container} has expired.` },
+        },
+        { status: 400 },
+      );
+    }
     const message = state.script.shift() ?? { blocks: [{ type: 'text', text: 'Done.' }] };
     const encoder = new TextEncoder();
-    const events = messageEvents(message, String(body.model));
+    const events = messageEvents(message, String(body.model), container);
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         const abort = () => controller.error(new DOMException('Aborted', 'AbortError'));
@@ -189,7 +283,7 @@ function createFakeClaude() {
     return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
   }) as typeof globalThis.fetch;
 
-  return { state, fetch };
+  return { state, fetch, made };
 }
 
 /** The core storage, in memory. */
@@ -240,87 +334,14 @@ export interface WebPage {
 }
 
 export interface ArtemisTestOptions {
-  /** The services the environment names (each one's key or address), set from the start. */
-  services?: {
-    anthropic?: boolean;
-    exa?: boolean;
-    brave?: boolean;
-    typesafe?: boolean;
-    hindsight?: boolean;
-  };
-}
-
-/** The address of the fake Hindsight. */
-export const HINDSIGHT_URL = 'https://memory.example.com';
-
-/**
- * Hindsight, in memory: what it was given (transcripts, bank templates, consolidations), what it
- * recalls and answers, and failing every call when told.
- */
-export function createFakeHindsight() {
-  const state = {
-    retained: [] as { bankId: string; retained: Retained }[],
-    templates: [] as string[],
-    consolidated: [] as string[],
-    /** Banks of the server, Artemis's and others'. */
-    banks: new Set<string>(),
-    recalled: ['Ada likes engines.'],
-    answer: 'Ada works on the Analytical Engine.',
-    fails: false,
-  };
-  const reached = () => {
-    if (state.fails) throw new Error('Hindsight is down.');
-  };
-  const client: HindsightClient = {
-    async recall() {
-      reached();
-      return state.recalled;
-    },
-    async reflect() {
-      reached();
-      return state.answer;
-    },
-    async retain(_server, bankId, retained) {
-      reached();
-      state.banks.add(bankId);
-      state.retained.push({ bankId, retained });
-    },
-    async importTemplate(_server, bankId) {
-      reached();
-      state.banks.add(bankId);
-      state.templates.push(bankId);
-    },
-    async listBanks() {
-      reached();
-      return [...state.banks];
-    },
-    async consolidate(_server, bankId) {
-      reached();
-      state.consolidated.push(bankId);
-    },
-    async list() {
-      reached();
-      return { memories: [], total: 0 };
-    },
-    async invalidate() {
-      reached();
-      return false;
-    },
-    async deleteDocument() {
-      reached();
-    },
-    async deleteBank(_server, bankId) {
-      reached();
-      state.banks.delete(bankId);
-    },
-  };
-  return { state, client };
+  /** The services the environment names the keys of, set from the start. */
+  services?: { anthropic?: boolean; brave?: boolean; groq?: boolean };
 }
 
 /**
  * Artemis with a test core, the core storage in memory, and fake outside services: Claude
- * answering from a script, Exa, Brave Search, TypeSafe and the open web answering what each test
- * says.
+ * answering from a script (with its Files API), Brave Search, Groq and the open web answering
+ * what each test says.
  */
 export function createArtemisTest({ services = { anthropic: true } }: ArtemisTestOptions = {}) {
   const { database } = openArtemisDatabase({
@@ -332,44 +353,12 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     CORE_URL,
     WEB_ROOT: 'missing-web-build',
     ...(services.anthropic && { ANTHROPIC_API_KEY: 'sk-ant-test-key-1234' }),
-    ...(services.exa && { EXA_API_KEY: 'exa-test-key-5678' }),
     ...(services.brave && { BRAVE_API_KEY: 'brave-test-key-9012' }),
-    ...(services.typesafe && { TYPESAFE_API_KEY: 'typesafe-test-key-3456' }),
-    ...(services.hindsight && { HINDSIGHT_URL }),
+    ...(services.groq && { GROQ_API_KEY: 'gsk-test-key-3456' }),
   });
   const core = createTestCore({ coreUrl: CORE_URL, appId: 'artemis' });
   const claude = createFakeClaude();
   const memory = createMemoryStorage();
-  const hindsight = createFakeHindsight();
-
-  const exa = {
-    searches: [] as Record<string, unknown>[],
-    fetch: (async (input, init) => {
-      const url = String(input instanceof Request ? input.url : input);
-      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
-      if (url.endsWith('/search')) {
-        exa.searches.push(body);
-        return Response.json({
-          requestId: 'search-1',
-          results: [
-            {
-              id: 'https://example.org/babbage',
-              title: 'Charles Babbage',
-              url: 'https://example.org/babbage',
-              publishedDate: '2026-01-02',
-              highlights: ['Babbage designed the Analytical Engine.'],
-            },
-          ],
-        });
-      }
-      return Response.json({
-        requestId: 'contents-1',
-        results: [
-          { id: 'page', title: 'A page', url: 'https://example.org/page', text: 'Page text.' },
-        ],
-      });
-    }) as typeof globalThis.fetch,
-  };
 
   const brave = {
     requests: [] as URL[],
@@ -394,18 +383,19 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     }) as typeof globalThis.fetch,
   };
 
-  /** Jev: picks `level`, or fails with `status`; each request's body is kept. */
-  const typesafe = {
-    requests: [] as Record<string, unknown>[],
-    level: 'high' as EffortLevel,
-    status: 200,
+  /** Groq: it hears `text` in every recording, and keeps what it was sent. */
+  const groq = {
+    text: 'Hello Artemis.',
+    /** Whether Groq refuses Artemis's key. */
+    refuses: false,
+    requests: [] as { authorization: string | null; form: FormData }[],
     fetch: (async (_input, init) => {
-      typesafe.requests.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
-      if (typesafe.status !== 200) return new Response('Unavailable', { status: typesafe.status });
-      return Response.json({
-        model: 'jev-latest',
-        answers: { reasoning_effort: { type: 'choice', choice: typesafe.level } },
-      });
+      const authorization = new Headers(init?.headers).get('authorization');
+      groq.requests.push({ authorization, form: init?.body as FormData });
+      if (groq.refuses) {
+        return Response.json({ error: { message: 'Invalid API Key' } }, { status: 401 });
+      }
+      return Response.json({ text: ` ${groq.text} ` });
     }) as typeof globalThis.fetch,
   };
 
@@ -428,11 +418,9 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     fetch: core.fetch,
     storage: memory.storage,
     anthropicFetch: claude.fetch,
-    exaFetch: exa.fetch,
     braveFetch: brave.fetch,
-    typesafeFetch: typesafe.fetch,
+    groqFetch: groq.fetch,
     webFetch: web.fetch,
-    hindsight: hindsight.client,
   });
 
   /** A signed-in account's session cookie; an administrator of the platform's apps or not. */
@@ -517,12 +505,11 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     core,
     database,
     claude: claude.state,
-    exa,
+    /** Makes a file as Claude's code execution tool does: its id, for a scripted result. */
+    claudeMade: claude.made,
     brave,
-    typesafe,
+    groq,
     web,
-    hindsight: hindsight.state,
-    hindsightClient: hindsight.client,
     storage: memory.files,
     signedIn,
     call,

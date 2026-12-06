@@ -1,17 +1,22 @@
 import { type Effort, MAX_ATTACHMENT_BYTES } from '@ismou-workspace/artemis-contracts';
+import { useLocale } from '@ismou-workspace/translations/react';
 import {
   AttachmentChip,
   Button,
   Caption,
   ChatComposer,
+  type ChatComposerDictation,
   Inline,
   Stack,
+  toast,
   useFilePicker,
 } from '@ismou-workspace/ui';
 import { PlusIcon } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { fileContentUrl } from '../../api/files.api';
+import { transcribe } from '../../api/transcriptions.api';
 import { useMessages } from '../../translations';
+import { useCapabilities } from '../settings/use-capabilities';
 import { EffortSelect } from './effort-select';
 import type { Attachments, PendingAttachment } from './use-attachments';
 
@@ -70,7 +75,10 @@ export interface MessageComposerProps {
   autoFocus?: boolean;
 }
 
-/** Where the person writes: the text, the files attached, the effort of the answer. */
+/**
+ * Where the person writes, or dictates (when Groq is set up): the text, the files attached, the
+ * effort of the answer.
+ */
 export function MessageComposer({
   attachments,
   effort,
@@ -88,6 +96,21 @@ export function MessageComposer({
     onPick: (picked) => attachments.add(picked.map(({ file }) => file)),
   });
   const something = text.trim() !== '' || attachments.attachments.length > 0;
+  const locale = useLocale();
+  const canDictate = useCapabilities().data?.dictation ?? false;
+  const dictation = useMemo<ChatComposerDictation | undefined>(
+    () =>
+      canDictate
+        ? {
+            transcribe: (audio) => transcribe(audio, locale),
+            onError: (error) =>
+              toast.error(t.dictationFailed, {
+                description: error instanceof Error ? error.message : undefined,
+              }),
+          }
+        : undefined,
+    [canDictate, locale, t.dictationFailed],
+  );
 
   function submit() {
     if (!something || !attachments.ready || running || disabled) return;
@@ -107,6 +130,7 @@ export function MessageComposer({
         onStop={onStop}
         canSubmit={something && attachments.ready && !disabled}
         onPasteFiles={attachments.add}
+        dictation={dictation}
         placeholder={t.placeholder}
         autoFocus={autoFocus}
         attachments={

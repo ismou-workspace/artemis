@@ -1,8 +1,7 @@
 import type { ContentBlockParam, MessageParam } from '@anthropic-ai/sdk/resources/messages';
 import type { MessageRecord } from '../conversations/message.repository';
-import type { AttachmentMode, PersonContent } from '../conversations/message-content';
+import type { AnswerStep, AttachmentMode, PersonContent } from '../conversations/message-content';
 import type { ConversationFileRecord } from '../files/conversation-file.repository';
-import { SANDBOX_UPLOADS_FOLDER } from '../sandbox/e2b-sandbox.client';
 
 /** The largest picture Claude looks at. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -13,9 +12,7 @@ export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 /** The largest text file Claude reads whole. */
 export const MAX_TEXT_BYTES = 200 * 1024;
 
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
-
-type ImageType = (typeof IMAGE_TYPES)[number];
+const IMAGE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
 const TEXT_TYPES: readonly string[] = [
   'application/json',
@@ -72,12 +69,8 @@ const TEXT_EXTENSIONS: readonly string[] = [
   'svelte',
 ];
 
-function baseType(contentType: string): string {
+export function baseType(contentType: string): string {
   return contentType.split(';')[0]?.trim().toLowerCase() ?? '';
-}
-
-function isImageType(type: string): type is ImageType {
-  return (IMAGE_TYPES as readonly string[]).includes(type);
 }
 
 function isTextFile(file: Pick<ConversationFileRecord, 'name' | 'contentType'>): boolean {
@@ -91,18 +84,17 @@ function isTextFile(file: Pick<ConversationFileRecord, 'name' | 'contentType'>):
 }
 
 /**
- * How Claude can be given a file: looked at, read, or only named (opened in the sandbox when
- * there is one). A text file must also be UTF-8: `asText` falls back on the sandbox otherwise.
+ * How Claude is given a file besides its container: looked at, read, or only there, opened with
+ * code. A text file must also be UTF-8: `asText` tells, and it is only in the container otherwise.
  */
 export function attachmentModeOf(
   file: Pick<ConversationFileRecord, 'name' | 'contentType' | 'size'>,
-  sandboxAvailable: boolean,
 ): AttachmentMode {
   const type = baseType(file.contentType);
-  if (isImageType(type) && file.size <= MAX_IMAGE_BYTES) return 'image';
+  if (IMAGE_TYPES.includes(type) && file.size <= MAX_IMAGE_BYTES) return 'image';
   if (type === 'application/pdf' && file.size <= MAX_DOCUMENT_BYTES) return 'document';
   if (isTextFile(file) && file.size <= MAX_TEXT_BYTES) return 'text';
-  return sandboxAvailable ? 'sandbox' : 'unreadable';
+  return 'file';
 }
 
 /** The file's text, when it is UTF-8. */
@@ -114,100 +106,74 @@ export function asText(content: Uint8Array): string | undefined {
   }
 }
 
-/** Where a file goes in the sandbox: its name, numbered when taken ("data (2).csv"). */
-export function sandboxPathFor(name: string, taken: ReadonlySet<string>): string {
-  const safe = name === '.' || name === '..' ? 'file' : name;
-  const dot = safe.lastIndexOf('.');
-  const [stem, extension] = dot > 0 ? [safe.slice(0, dot), safe.slice(dot)] : [safe, ''];
-  let path = `${SANDBOX_UPLOADS_FOLDER}/${safe}`;
-  for (let number = 2; taken.has(path); number++) {
-    path = `${SANDBOX_UPLOADS_FOLDER}/${stem} (${number})${extension}`;
-  }
-  return path;
-}
-
-/** A file of a message, with its content when Claude is given it. */
-export interface LoadedAttachment {
-  file: ConversationFileRecord;
-  content: Uint8Array | undefined;
-}
-
-function base64(content: Uint8Array): string {
-  return Buffer.from(content).toString('base64');
-}
-
-/** A person's message as Claude is given it: their files, their text, then its context. */
-function personBlocks(
-  content: PersonContent,
-  attachments: ReadonlyMap<string, LoadedAttachment>,
-): ContentBlockParam[] {
+/**
+ * A person's message as Claude is given it: the files it looks at or reads, every file in its
+ * container (its attachments, its project's new files), their text, then its context.
+ */
+function personBlocks(content: PersonContent): ContentBlockParam[] {
   const blocks: ContentBlockParam[] = [];
-  for (const attachment of content.attachments) {
-    const loaded = attachments.get(attachment.fileId);
-    if (!loaded?.content) continue;
-    const { file, content: bytes } = loaded;
-    const type = baseType(file.contentType);
-    if (attachment.mode === 'image' && isImageType(type)) {
-      blocks.push({
-        type: 'image',
-        source: { type: 'base64', media_type: type, data: base64(bytes) },
-      });
-    } else if (attachment.mode === 'document') {
-      blocks.push({
-        type: 'document',
-        title: file.name,
-        source: { type: 'base64', media_type: 'application/pdf', data: base64(bytes) },
-      });
-    } else if (attachment.mode === 'text') {
-      blocks.push({
-        type: 'document',
-        title: file.name,
-        source: { type: 'text', media_type: 'text/plain', data: asText(bytes) ?? '' },
-      });
+  for (const { mode, name, claudeFileId: file_id } of content.attachments) {
+    if (!file_id) continue;
+    if (mode === 'image') blocks.push({ type: 'image', source: { type: 'file', file_id } });
+    else if (mode === 'document' || mode === 'text') {
+      blocks.push({ type: 'document', title: name, source: { type: 'file', file_id } });
     }
   }
+  const uploads = [...content.attachments, ...content.projectFiles].flatMap(({ claudeFileId }) =>
+    claudeFileId ? [{ type: 'container_upload' as const, file_id: claudeFileId }] : [],
+  );
+  blocks.push(...uploads);
   if (content.text) blocks.push({ type: 'text', text: content.text });
   blocks.push({ type: 'text', text: content.context });
   return blocks;
 }
 
-/** The files of `path` Claude is given the content of (looked at or read), by id. */
-export function givenFileIds(path: readonly MessageRecord[]): string[] {
-  return path.flatMap((message) =>
-    message.author === 'person'
-      ? message.content.attachments
-          .filter((attachment) => ['image', 'document', 'text'].includes(attachment.mode))
-          .map((attachment) => attachment.fileId)
-      : [],
+/**
+ * An answer written, as Claude is given it again: a call of one of Claude's own tools that never
+ * got its result (the answer stopped while Claude's tools ran, after a pause) is left out.
+ */
+function settled(steps: readonly AnswerStep[]): AnswerStep[] {
+  const answered = new Set(
+    steps.flatMap((step) =>
+      step.blocks.flatMap((block) => ('tool_use_id' in block ? [block.tool_use_id] : [])),
+    ),
   );
+  return steps.map((step) => ({
+    ...step,
+    blocks: step.blocks.filter(
+      (block) => block.type !== 'server_tool_use' || answered.has(block.id),
+    ),
+  }));
 }
 
 /**
- * The conversation down to the message being answered, as Claude is given it: exactly as
- * every time before (Claude checks its earlier reasoning against it). Each answer is every
- * request it took, with what its tools gave back.
+ * The conversation down to the message being answered, then what the answer wrote so far, as
+ * Claude is given it: exactly as every time before (Claude checks its earlier reasoning against
+ * it). Each answer is every request it took, with what Artemis's tools gave back; the one being
+ * written goes on as it stands (after a pause, Claude takes up its own tools' calls).
  */
 export function historyFor(
   path: readonly MessageRecord[],
-  attachments: ReadonlyMap<string, LoadedAttachment>,
+  steps: readonly AnswerStep[] = [],
 ): MessageParam[] {
   const history: { role: 'user' | 'assistant'; content: ContentBlockParam[] }[] = [];
   const append = (role: 'user' | 'assistant', blocks: readonly ContentBlockParam[]) => {
     const last = history.at(-1);
     // Turns of the same author follow each other when an answer stopped before writing
-    // anything, or ended on its tools' results: they make one turn.
+    // anything, ended on its tools' results, or went on after a pause: they make one turn.
     if (last?.role === role) last.content.push(...blocks);
     else history.push({ role, content: [...blocks] });
   };
-  for (const message of path) {
-    if (message.author === 'person') {
-      append('user', personBlocks(message.content, attachments));
-      continue;
-    }
-    for (const step of message.content.steps) {
+  const appendSteps = (answer: readonly AnswerStep[]) => {
+    for (const step of answer) {
       append('assistant', step.blocks);
       if (step.results.length > 0) append('user', step.results);
     }
+  };
+  for (const message of path) {
+    if (message.author === 'person') append('user', personBlocks(message.content));
+    else appendSteps(settled(message.content.steps));
   }
+  appendSteps(steps);
   return history;
 }

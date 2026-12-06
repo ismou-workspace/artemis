@@ -6,7 +6,7 @@ export const { appKeys, appSessions, appSignInAttempts } = platformTables;
 export { conversations } from '../modules/conversations/conversation.entity';
 export { messages } from '../modules/conversations/message.entity';
 export { conversationFiles } from '../modules/files/conversation-file.entity';
-export { activeConversations } from '../modules/memory/active-conversation.entity';
+export { memoryFiles } from '../modules/memory/memory-file.entity';
 export { accountPreferences } from '../modules/preferences/account-preference.entity';
 export { projects } from '../modules/projects/project.entity';
 export { projectFiles } from '../modules/projects/project-file.entity';

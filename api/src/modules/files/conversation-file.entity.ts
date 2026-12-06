@@ -4,7 +4,7 @@ import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
  * The files of conversations, each a private file of the core storage: those people attach,
- * and those the assistant shares from its sandbox.
+ * and those the assistant makes with its code execution tool.
  */
 export const conversationFiles = sqliteTable(
   'conversation_files',
@@ -18,6 +18,11 @@ export const conversationFiles = sqliteTable(
     conversationId: text(),
     /** Its content on the core storage. */
     storedFileId: text().notNull(),
+    /**
+     * Its copy in Claude's Files API: the file Claude made, or an attachment once given to
+     * Claude. It goes with the file.
+     */
+    claudeFileId: text(),
     name: text().notNull(),
     contentType: text().notNull(),
     /** In bytes. */

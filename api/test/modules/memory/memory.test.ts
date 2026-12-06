@@ -1,231 +1,298 @@
 import {
   ARTEMIS_API_PATHS,
   type Conversation,
-  DEFAULT_EFFORT,
+  MAX_MEMORY_FILE_LENGTH,
+  type MemoryFile,
+  type MemoryFileContent,
   TOOL_NAMES,
 } from '@ismou-workspace/artemis-contracts';
-import { createSilentLogger } from '@ismou-workspace/server-kit';
-import { describe, expect, it, vi } from 'vitest';
-import { createConversationRepository } from '../../../src/modules/conversations/conversation.repository';
-import { createMessageRepository } from '../../../src/modules/conversations/message.repository';
-import { createActiveConversationRepository } from '../../../src/modules/memory/active-conversation.repository';
+import { fillPath } from '@ismou-workspace/contracts';
+import { describe, expect, it } from 'vitest';
 import {
   createMemoryService,
-  MEMORIZE_AFTER_IDLE_MS,
-  memoryBankOf,
-  memoryDocumentOf,
+  type MemoryCommand,
 } from '../../../src/modules/memory/memory.service';
-import { CONVERSATION_STRATEGY } from '../../../src/modules/memory/memory-bank';
-import { ADA, createArtemisTest, HINDSIGHT_URL } from '../../support/artemis-test-app';
+import { createMemoryFileRepository } from '../../../src/modules/memory/memory-file.repository';
+import { createArtemisTest, GRACE } from '../../support/artemis-test-app';
 
-const SERVER = { url: HINDSIGHT_URL, sandboxUrl: null, key: null };
-const BANK = memoryBankOf(ADA.id);
+const ACCOUNT = 'account';
 
-/**
- * Artemis with a Hindsight, and a memory service over its database running the background work
- * at the times a test gives.
- */
-function setup({ memory = true } = {}) {
-  const test = createArtemisTest({ services: { anthropic: true, hindsight: true } });
-  const ada = test.signedIn();
-  const conversations = createConversationRepository(test.database);
-  const service = createMemoryService({
-    hindsight: test.hindsightClient,
-    settings: { find: () => SERVER, get: () => SERVER },
-    preferences: { get: () => ({ instructions: '', memory, effort: DEFAULT_EFFORT }) },
-    conversations,
-    messages: createMessageRepository(test.database),
-    active: createActiveConversationRepository(test.database),
-    projects: { find: () => undefined },
-    turns: { isRunning: () => false },
-    logger: createSilentLogger(),
-    timeZone: 'UTC',
+/** The memory of one account, as Claude's memory tool reaches it. */
+function setup() {
+  const { database } = createArtemisTest();
+  const memory = createMemoryService({
+    files: createMemoryFileRepository(database),
+    preferences: { get: () => ({ instructions: '', memory: true, effort: 'medium' }) },
   });
-
-  /** Ada writes `text` (in a new conversation without `conversationId`); Claude says `answer`. */
-  const ask = async (text: string, conversationId?: string, answer = `About “${text}”.`) => {
-    test.claude.script.push({ blocks: [{ type: 'text', text: answer }] });
-    const conversation = conversationId && (await test.conversation(ada, conversationId));
-    const parentId = conversation ? (conversation.messages.at(-1)?.id ?? null) : null;
-    const { started } = await test.send(ada, { kind: 'message', parentId, text }, conversationId);
-    return started.conversationId;
-  };
-  /** An hour and a second from now: the conversation Ada holds went quiet. */
-  const later = () => Date.now() + MEMORIZE_AFTER_IDLE_MS + 1000;
-  /** The turns of the transcript kept at `index`. */
-  const turnsOf = (index: number) =>
-    JSON.parse(test.hindsight.retained[index]?.retained.content ?? '[]') as unknown[];
-
-  return { test, ada, service, conversations, ask, later, turnsOf };
+  const run = (command: MemoryCommand) => memory.run(ACCOUNT, command);
+  return { memory, run };
 }
 
-const turn = (role: 'user' | 'assistant', content: string) => ({
-  role,
-  content,
-  timestamp: expect.any(String),
+const filePath = (fileId: string) => fillPath(ARTEMIS_API_PATHS.memoryFile, { fileId });
+
+describe("the memory tool's commands", () => {
+  it('views the memory folder, then a file with its lines numbered', () => {
+    const { run } = setup();
+
+    expect(run({ command: 'view', path: '/memories' })).toEqual({
+      text: "Here're the files and directories up to 2 levels deep in /memories, excluding hidden items and node_modules:\n0\t/memories",
+      isError: false,
+    });
+    run({
+      command: 'create',
+      path: '/memories/ada.md',
+      file_text: 'Likes engines.\nLives in London.',
+    });
+    run({ command: 'create', path: '/memories/work/notes.md', file_text: 'Babbage.' });
+
+    expect(run({ command: 'view', path: '/memories/' }).text).toBe(
+      "Here're the files and directories up to 2 levels deep in /memories, excluding hidden items and node_modules:\n39\t/memories\n31\t/memories/ada.md\n8\t/memories/work\n8\t/memories/work/notes.md",
+    );
+    expect(run({ command: 'view', path: '/memories/ada.md' }).text).toBe(
+      "Here's the content of /memories/ada.md with line numbers:\n     1\tLikes engines.\n     2\tLives in London.",
+    );
+    expect(run({ command: 'view', path: '/memories/ada.md', view_range: [2, -1] }).text).toBe(
+      "Here's the content of /memories/ada.md with line numbers:\n     2\tLives in London.",
+    );
+    expect(run({ command: 'view', path: '/memories/ada.md', view_range: [3, 4] }).isError).toBe(
+      true,
+    );
+    expect(run({ command: 'view', path: '/memories/none.md' })).toEqual({
+      text: 'The path /memories/none.md does not exist. Please provide a valid path.',
+      isError: true,
+    });
+  });
+
+  it('creates and replaces files, never a folder', () => {
+    const { run, memory } = setup();
+
+    expect(run({ command: 'create', path: '/memories/a.md', file_text: 'One' })).toEqual({
+      text: 'File created successfully at: /memories/a.md',
+      isError: false,
+    });
+    run({ command: 'create', path: '/memories/a.md', file_text: 'Two' });
+    expect(memory.list(ACCOUNT).map(({ path, size }) => ({ path, size }))).toEqual([
+      { path: '/memories/a.md', size: 3 },
+    ]);
+
+    run({ command: 'create', path: '/memories/folder/b.md', file_text: 'B' });
+    expect(run({ command: 'create', path: '/memories/folder', file_text: 'X' }).isError).toBe(true);
+    expect(run({ command: 'create', path: '/memories', file_text: 'X' }).isError).toBe(true);
+    expect(
+      run({
+        command: 'create',
+        path: '/memories/long.md',
+        file_text: 'a'.repeat(MAX_MEMORY_FILE_LENGTH + 1),
+      }).isError,
+    ).toBe(true);
+  });
+
+  it('edits a file where its text is once, or at a line', () => {
+    const { run, memory } = setup();
+    run({ command: 'create', path: '/memories/a.md', file_text: 'tea\ncoffee\ntea' });
+    const content = () => {
+      const [file] = memory.list(ACCOUNT);
+      return file ? memory.get(ACCOUNT, file.id).content : undefined;
+    };
+
+    expect(
+      run({ command: 'str_replace', path: '/memories/a.md', old_str: 'tea', new_str: 'x' }),
+    ).toEqual({
+      text: 'No replacement was performed. Multiple occurrences of old_str `tea` in lines: 1, 3. Please ensure it is unique.',
+      isError: true,
+    });
+    expect(run({ command: 'str_replace', path: '/memories/a.md', old_str: 'milk' }).isError).toBe(
+      true,
+    );
+    expect(
+      run({ command: 'str_replace', path: '/memories/a.md', old_str: 'coffee', new_str: 'cocoa' }),
+    ).toEqual({ text: 'The memory file has been edited.', isError: false });
+
+    expect(
+      run({ command: 'insert', path: '/memories/a.md', insert_line: 1, insert_text: 'water' }),
+    ).toEqual({ text: 'The file /memories/a.md has been edited.', isError: false });
+    expect(content()).toBe('tea\nwater\ncocoa\ntea');
+    expect(
+      run({ command: 'insert', path: '/memories/a.md', insert_line: 9, insert_text: 'x' }).isError,
+    ).toBe(true);
+  });
+
+  it('renames and deletes files and folders', () => {
+    const { run, memory } = setup();
+    run({ command: 'create', path: '/memories/work/a.md', file_text: 'A' });
+    run({ command: 'create', path: '/memories/work/b.md', file_text: 'B' });
+    run({ command: 'create', path: '/memories/c.md', file_text: 'C' });
+    const paths = () => memory.list(ACCOUNT).map(({ path }) => path);
+
+    expect(
+      run({ command: 'rename', old_path: '/memories/work', new_path: '/memories/job' }),
+    ).toEqual({
+      text: 'Successfully renamed /memories/work to /memories/job',
+      isError: false,
+    });
+    expect(paths()).toEqual(['/memories/c.md', '/memories/job/a.md', '/memories/job/b.md']);
+    expect(
+      run({ command: 'rename', old_path: '/memories/c.md', new_path: '/memories/job/a.md' })
+        .isError,
+    ).toBe(true);
+    expect(
+      run({ command: 'rename', old_path: '/memories/job', new_path: '/memories/job/inner' })
+        .isError,
+    ).toBe(true);
+
+    expect(run({ command: 'delete', path: '/memories/job' })).toEqual({
+      text: 'Successfully deleted /memories/job',
+      isError: false,
+    });
+    expect(paths()).toEqual(['/memories/c.md']);
+    expect(run({ command: 'delete', path: '/memories' }).isError).toBe(true);
+    expect(run({ command: 'delete', path: '/memories/none.md' }).isError).toBe(true);
+  });
+
+  it('keeps every path in /memories', () => {
+    const { run, memory } = setup();
+
+    for (const path of [
+      '/etc/passwd',
+      '/memories/../etc/passwd',
+      'memories/a.md',
+      '/memoriesx/a',
+    ]) {
+      expect(run({ command: 'create', path, file_text: 'x' })).toEqual({
+        text: `Error: ${path} is not in /memories: every path of memory is.`,
+        isError: true,
+      });
+    }
+    expect(
+      run({ command: 'rename', old_path: '/memories/a.md', new_path: '/tmp/a.md' }).isError,
+    ).toBe(true);
+    expect(memory.list(ACCOUNT)).toEqual([]);
+  });
 });
 
 describe('memory', () => {
-  it('learns from the conversation people leave as they write in another one', async () => {
-    const { test, ask, turnsOf } = setup();
-    const first = await ask('Who designed the Analytical Engine?');
-    expect(test.hindsight.retained).toEqual([]);
-
-    await ask('Something else');
-    await vi.waitFor(() => expect(test.hindsight.retained).toHaveLength(1));
-    expect(test.hindsight.retained[0]).toEqual({
-      bankId: BANK,
-      retained: {
-        documentId: memoryDocumentOf(first),
-        content: expect.any(String),
-        timestamp: expect.any(Date),
-        context:
-          'A private conversation between a person and Artemis, their assistant, in the conversation “Analytical engines”.',
-        strategy: CONVERSATION_STRATEGY,
-        updateMode: 'append',
-        operationId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab]/),
-      },
-    });
-    expect(turnsOf(0)).toEqual([
-      turn('user', 'Who designed the Analytical Engine?'),
-      turn('assistant', 'About “Who designed the Analytical Engine?”.'),
-    ]);
-    expect(test.hindsight.templates).toEqual([BANK]);
-  });
-
-  it('learns from the conversation people hold after an hour without a message, then what follows', async () => {
-    const { test, service, ask, later, turnsOf } = setup();
-    const conversationId = await ask('My daughter is called Byron.');
-
-    await service.memorizeIdle(Date.now());
-    expect(test.hindsight.retained).toEqual([]);
-    await service.memorizeIdle(later());
-    expect(test.hindsight.retained).toHaveLength(1);
-    await service.memorizeIdle(later());
-    expect(test.hindsight.retained).toHaveLength(1);
-
-    await ask('She turns 8 in May.', conversationId);
-    await service.memorizeIdle(later());
-    expect(test.hindsight.retained[1]?.retained.updateMode).toBe('append');
-    expect(turnsOf(1)).toEqual([
-      turn('user', 'She turns 8 in May.'),
-      turn('assistant', 'About “She turns 8 in May.”.'),
-    ]);
-  });
-
-  it('replaces what it kept when people moved to another version', async () => {
-    const { test, ada, service, ask, later, turnsOf } = setup();
-    const conversationId = await ask('Plan my week.');
-    await service.memorizeIdle(later());
-
-    const answer = (await test.conversation(ada, conversationId)).messages.at(-1);
-    test.claude.script.push({ blocks: [{ type: 'text', text: 'Another plan.' }] });
-    await test.send(
-      ada,
-      { kind: 'retry', messageId: answer?.id ?? '', effort: 'low' },
-      conversationId,
-    );
-    await service.memorizeIdle(later());
-
-    expect(test.hindsight.retained[1]?.retained.updateMode).toBe('replace');
-    expect(test.hindsight.retained[1]?.retained.operationId).not.toBe(
-      test.hindsight.retained[0]?.retained.operationId,
-    );
-    expect(turnsOf(1)).toEqual([turn('user', 'Plan my week.'), turn('assistant', 'Another plan.')]);
-  });
-
-  it('saves the conversation at once when Claude is asked to remember it', async () => {
-    const { test, ada } = setup();
-    test.claude.script.push(
-      {
-        blocks: [{ type: 'tool_use', id: 'toolu_1', name: TOOL_NAMES.saveMemory, input: {} }],
-        stopReason: 'tool_use',
-      },
-      { blocks: [{ type: 'text', text: 'I will remember it.' }] },
-    );
-    await test.send(ada, { kind: 'message', parentId: null, text: 'Remember: I am vegetarian.' });
-
-    await vi.waitFor(() => expect(test.hindsight.retained).toHaveLength(1));
-  });
-
-  it('lets Claude search its memory, and ask it', async () => {
-    const { test, ada } = setup();
+  /** Ada's first message, Claude writing down what it learned. */
+  async function remembered() {
+    const test = createArtemisTest();
+    const ada = test.signedIn();
     test.claude.script.push(
       {
         blocks: [
-          { type: 'tool_use', id: 'toolu_1', name: TOOL_NAMES.searchMemory, input: { query: 'x' } },
-          { type: 'tool_use', id: 'toolu_2', name: TOOL_NAMES.askMemory, input: { question: 'y' } },
+          {
+            type: 'tool_use',
+            id: 'toolu_memory',
+            name: TOOL_NAMES.memory,
+            input: { command: 'create', path: '/memories/ada.md', file_text: 'Likes engines.' },
+          },
         ],
         stopReason: 'tool_use',
       },
-      { blocks: [{ type: 'text', text: 'Done.' }] },
+      { blocks: [{ type: 'text', text: 'Noted.' }] },
     );
-    const { conversation } = await test.send(ada, {
-      kind: 'message',
-      parentId: null,
-      text: 'What do you know about me?',
+    const sent = await test.send(ada, { kind: 'message', parentId: null, text: 'I like engines.' });
+    return { test, ada, ...sent };
+  }
+
+  const listOf = async (test: ReturnType<typeof createArtemisTest>, cookie: string) =>
+    (await (await test.call('GET', ARTEMIS_API_PATHS.memoryFiles, cookie)).json()) as MemoryFile[];
+
+  it('is written by Claude with its memory tool, and shown in the answer', async () => {
+    const { test, ada, conversation } = await remembered();
+
+    const tools = test.claude.requests[0]?.tools as { name: string; type?: string }[];
+    expect(tools).toContainEqual({ type: 'memory_20250818', name: TOOL_NAMES.memory });
+    expect(test.claude.requests[1]?.messages).toContainEqual({
+      role: 'user',
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: 'toolu_memory',
+          content: 'File created successfully at: /memories/ada.md',
+        },
+      ],
     });
     const answer = conversation.messages.at(-1) as Extract<
       Conversation['messages'][number],
       { author: 'assistant' }
     >;
-    expect(answer.parts).toMatchObject([
-      { kind: 'memory' },
-      { kind: 'tool', status: 'done', result: { output: '- Ada likes engines.' } },
-      { kind: 'tool', status: 'done', result: { output: 'Ada works on the Analytical Engine.' } },
-      { kind: 'text', text: 'Done.' },
-    ]);
+    expect(answer.parts).toContainEqual(
+      expect.objectContaining({ kind: 'tool', tool: TOOL_NAMES.memory }),
+    );
+    expect((await listOf(test, ada)).map(({ path }) => path)).toEqual(['/memories/ada.md']);
   });
 
-  it('tries again later when Hindsight fails', async () => {
-    const { test, service, conversations, ask, later } = setup();
-    const conversationId = await ask('Hello');
-    test.hindsight.fails = true;
-    await service.memorizeIdle(later());
-    expect(conversations.find(conversationId)?.memorizedLeafId).toBeNull();
+  it('is read, changed and erased by its owner only', async () => {
+    const { test, ada } = await remembered();
+    const [file] = await listOf(test, ada);
+    const path = filePath(file?.id ?? '');
 
-    test.hindsight.fails = false;
-    await service.memorizeIdle(later());
-    expect(test.hindsight.retained).toHaveLength(1);
+    const read = await test.call('GET', path, ada);
+    expect(read.headers.get('cache-control')).toBe('no-store');
+    expect((await read.json()) as MemoryFileContent).toMatchObject({
+      path: '/memories/ada.md',
+      content: 'Likes engines.',
+    });
+    const written = await test.call('PUT', path, ada, { content: 'Likes looms.' });
+    expect(await written.json()).toMatchObject({ path: '/memories/ada.md', size: 12 });
+    expect(
+      (await test.call('PUT', path, ada, { content: 'a'.repeat(MAX_MEMORY_FILE_LENGTH + 1) }))
+        .status,
+    ).toBe(400);
+
+    const grace = test.signedIn(GRACE);
+    expect(await listOf(test, grace)).toEqual([]);
+    expect((await test.call('GET', path, grace)).status).toBe(404);
+    expect((await test.call('PUT', path, grace, { content: 'Mine.' })).status).toBe(404);
+    expect((await test.call('DELETE', path, grace)).status).toBe(404);
+
+    expect((await test.call('DELETE', path, ada)).status).toBe(204);
+    expect(await listOf(test, ada)).toEqual([]);
   });
 
-  it('passes by the conversations of an account without memory, for good', async () => {
-    const { test, service, conversations, ask, later } = setup({ memory: false });
-    const conversationId = await ask('Hello');
+  it('is forgotten all at once', async () => {
+    const { test, ada } = await remembered();
 
-    await service.memorizeIdle(later());
-
-    expect(test.hindsight.retained).toEqual([]);
-    const conversation = conversations.find(conversationId);
-    expect(conversation?.memorizedLeafId).toBe(conversation?.activeLeafId);
+    expect((await test.call('DELETE', ARTEMIS_API_PATHS.memoryFiles, ada)).status).toBe(204);
+    expect(await listOf(test, ada)).toEqual([]);
   });
 
-  it("consolidates Artemis's banks at 5:00, once a night", async () => {
-    const { test, service } = setup();
-    test.hindsight.banks.add(BANK).add('another-app');
+  it('is off as the person turns it off: no tool, and none written', async () => {
+    const { test, ada, started } = await remembered();
+    await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
+      instructions: '',
+      memory: false,
+      effort: 'medium',
+    });
+    await test.call('DELETE', ARTEMIS_API_PATHS.memoryFiles, ada);
 
-    await service.consolidateNightly(new Date('2026-12-07T04:59:00Z'));
-    expect(test.hindsight.consolidated).toEqual([]);
-    await service.consolidateNightly(new Date('2026-12-07T05:00:00Z'));
-    await service.consolidateNightly(new Date('2026-12-07T05:30:00Z'));
-    expect(test.hindsight.consolidated).toEqual([BANK]);
-    expect(test.hindsight.templates).toEqual([BANK]);
+    // A conversation that had the tool keeps it, but Claude is told memory is off.
+    test.claude.script.push(
+      {
+        blocks: [
+          {
+            type: 'tool_use',
+            id: 'toolu_again',
+            name: TOOL_NAMES.memory,
+            input: { command: 'create', path: '/memories/ada.md', file_text: 'Again.' },
+          },
+        ],
+        stopReason: 'tool_use',
+      },
+      { blocks: [{ type: 'text', text: 'Fine.' }] },
+    );
+    await test.send(
+      ada,
+      { kind: 'message', parentId: started.messageId, text: 'Remember this too.' },
+      started.conversationId,
+    );
+    const messages = (test.claude.requests.at(-1)?.messages ?? []) as { content: unknown[] }[];
+    const result = messages.at(-1);
+    expect(result?.content[0]).toMatchObject({ tool_use_id: 'toolu_again', is_error: true });
+    expect(await listOf(test, ada)).toEqual([]);
 
-    await service.consolidateNightly(new Date('2026-12-08T05:01:00Z'));
-    expect(test.hindsight.consolidated).toEqual([BANK, BANK]);
-  });
-
-  it('recalls nothing when Hindsight fails: the answer goes on', async () => {
-    const { test, service } = setup();
-    expect(await service.recall(ADA.id, 'engines')).toEqual(['Ada likes engines.']);
-    test.hindsight.fails = true;
-    expect(await service.recall(ADA.id, 'engines')).toEqual([]);
-  });
-
-  it('is listed and forgotten once Hindsight is set up', async () => {
-    const test = createArtemisTest();
-    const ada = test.signedIn();
-    expect((await test.call('GET', ARTEMIS_API_PATHS.memories, ada)).status).toBe(503);
-    expect((await test.call('DELETE', ARTEMIS_API_PATHS.memories, ada)).status).toBe(503);
+    await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });
+    const tools = test.claude.requests.at(-1)?.tools as { name: string }[];
+    expect(tools.map(({ name }) => name)).not.toContain(TOOL_NAMES.memory);
+    expect(String(test.claude.requests.at(-1)?.system)).not.toContain('# Memory');
   });
 });

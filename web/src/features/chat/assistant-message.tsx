@@ -1,15 +1,23 @@
-import type { AssistantMessage, AssistantPart, Source } from '@ismou-workspace/artemis-contracts';
+import type {
+  AssistantMessage,
+  AssistantPart,
+  ConversationFile,
+  Source,
+} from '@ismou-workspace/artemis-contracts';
 import {
+  AttachmentChip,
   Caption,
   ChatMessage,
   ChatMessageAction,
   ChatMessageActions,
   ErrorAlert,
+  Inline,
   useCopy,
 } from '@ismou-workspace/ui';
 import { ArrowClockwiseIcon, CheckIcon, CopyIcon } from '@phosphor-icons/react';
 import type * as React from 'react';
 import { useMemo } from 'react';
+import { fileContentUrl } from '../../api/files.api';
 import { useMessages } from '../../translations';
 import { type ActivityPart, AnswerActivity } from './answer-activity';
 import { AnswerMarkdown } from './answer-markdown';
@@ -20,24 +28,53 @@ type Segment =
   | { kind: 'activity'; start: number; parts: ActivityPart[] }
   | { kind: 'text'; start: number; text: string };
 
-/** The answer's parts as it reads: consecutive steps together, then each text. */
+type TextPart = Extract<AssistantPart, { kind: 'text' }>;
+
+/**
+ * A text part as it reads, the pages it cites after it (before its closing spaces): links that
+ * show as sources.
+ */
+function citedText({ text, sources }: TextPart): string {
+  if (sources.length === 0) return text;
+  const body = text.trimEnd();
+  const links = sources.map((source) => ` [source](<${source.url}>)`).join('');
+  return body + links + text.slice(body.length);
+}
+
+/**
+ * The answer's parts as it reads: consecutive steps together, consecutive texts together (a
+ * sentence citing a page is a part of its own).
+ */
 function segmentsOf(parts: readonly AssistantPart[]): Segment[] {
   const segments: Segment[] = [];
   parts.forEach((part, start) => {
     const last = segments.at(-1);
-    if (part.kind === 'text') segments.push({ kind: 'text', start, text: part.text });
-    else if (last?.kind === 'activity') last.parts.push(part);
+    if (part.kind === 'text') {
+      if (last?.kind === 'text') last.text += citedText(part);
+      else segments.push({ kind: 'text', start, text: citedText(part) });
+    } else if (last?.kind === 'activity') last.parts.push(part);
     else segments.push({ kind: 'activity', start, parts: [part] });
   });
   return segments;
 }
 
-/** The pages the answer's tools found or read, by address. */
+/** The pages the answer found, read or cited, by address. */
 function sourcesOf(parts: readonly AssistantPart[]): ReadonlyMap<string, Source> {
+  return new Map(
+    parts.flatMap((part) => {
+      const sources =
+        part.kind === 'text' ? part.sources : part.kind === 'tool' ? part.result?.sources : [];
+      return (sources ?? []).map((source) => [source.url, source] as const);
+    }),
+  );
+}
+
+/** The files the answer's tools made, by name: the last made of a name is the one it means. */
+function filesOf(parts: readonly AssistantPart[]): ReadonlyMap<string, ConversationFile> {
   return new Map(
     parts.flatMap((part) =>
       part.kind === 'tool' && part.result
-        ? part.result.sources.map((source) => [source.url, source] as const)
+        ? part.result.files.map((file) => [file.name, file] as const)
         : [],
     ),
   );
@@ -80,6 +117,7 @@ export function AssistantMessageView({
   const running = message.status === 'running';
   const segments = useMemo(() => segmentsOf(parts), [parts]);
   const sources = useMemo(() => sourcesOf(parts), [parts]);
+  const files = useMemo(() => filesOf(parts), [parts]);
   const text = answerText(parts);
 
   const footer: React.ReactNode = !running && (
@@ -108,10 +146,23 @@ export function AssistantMessageView({
             key={segment.start}
             text={segment.text}
             sources={sources}
+            files={files}
             streaming={running && last}
           />
         );
       })}
+      {files.size > 0 && (
+        <Inline gap="xs" wrap>
+          {[...files.values()].map((file) => (
+            <AttachmentChip
+              key={file.id}
+              name={file.name}
+              contentType={file.contentType}
+              href={fileContentUrl(file.id)}
+            />
+          ))}
+        </Inline>
+      )}
       {message.status === 'stopped' && <Caption>{t.stopped}</Caption>}
       {message.status === 'failed' && (
         <ErrorAlert title={t.answerFailed} error={new Error(message.error ?? t.unknownError)} />

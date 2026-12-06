@@ -11,9 +11,7 @@ import {
   type ConversationFileService,
   toConversationFile,
 } from '../files/conversation-file.service';
-import type { MemoryService } from '../memory/memory.service';
 import type { ProjectService } from '../projects/project.service';
-import type { SandboxService } from '../sandbox/sandbox.service';
 import { answerParts } from './answer-parts';
 import {
   type ConversationRecord,
@@ -34,23 +32,19 @@ export interface ConversationServiceOptions {
   messages: MessageRepository;
   files: Pick<ConversationFileService, 'findMany' | 'deleteByConversation'>;
   turns: Pick<TurnRegistry, 'isRunning' | 'stop'>;
-  sandboxes: Pick<SandboxService, 'discard'>;
-  memory: Pick<MemoryService, 'forgetConversation'>;
   projects: Pick<ProjectService, 'getOwned'>;
 }
 
 /**
  * The conversations of each account, read and arranged by their owner only: the version
- * shown, renamed, moved into a project or out of it, deleted with everything they left (files,
- * sandbox, what memory kept).
+ * shown, renamed, moved into a project or out of it, deleted with their files. (Their code
+ * execution container expires at Anthropic on its own.)
  */
 export function createConversationService({
   conversations,
   messages,
   files,
   turns,
-  sandboxes,
-  memory,
   projects,
 }: ConversationServiceOptions) {
   function getRecord(accountId: string, conversationId: string): ConversationRecord {
@@ -69,7 +63,7 @@ export function createConversationService({
     const attached = new Map<string, ConversationFile>(
       files.findMany(attachedIds).map((file) => [file.id, toConversationFile(file)]),
     );
-    const toMessage = (message: MessageRecord, parent: MessageRecord | undefined): Message => {
+    const toMessage = (message: MessageRecord): Message => {
       const base = {
         id: message.id,
         parentId: message.parentId,
@@ -84,36 +78,25 @@ export function createConversationService({
           files: message.content.attachments.flatMap((file) => attached.get(file.fileId) ?? []),
         };
       }
-      const memories = parent?.author === 'person' ? parent.content.memories : [];
       return {
         ...base,
         author: 'assistant',
         model: message.model,
         effort: message.effort,
-        effortLevel: message.effortLevel,
         status: message.status,
         error: message.error,
-        parts: answerParts(message.content, memories, message.status === 'running'),
+        parts: answerParts(message.content, message.status === 'running'),
       };
     };
-    return {
-      ...toConversationSummary(record),
-      messages: path.map((message, index) => toMessage(message, path[index - 1])),
-    };
+    return { ...toConversationSummary(record), messages: path.map(toMessage) };
   }
 
-  /** Deletes a conversation once its answer stopped, with what it left outside Artemis. */
+  /** Deletes a conversation once its answer stopped, with its files. */
   async function remove(record: ConversationRecord): Promise<void> {
     await turns.stop(record.id);
-    // Read again: the turn may have given it a sandbox meanwhile.
-    const latest = conversations.find(record.id) ?? record;
     messages.deleteByConversation(record.id);
     conversations.delete(record.id);
-    await Promise.all([
-      files.deleteByConversation(record.id),
-      latest.sandboxId ? sandboxes.discard(latest.sandboxId) : undefined,
-      memory.forgetConversation(record.accountId, record.id),
-    ]);
+    await files.deleteByConversation(record.id);
   }
 
   return {

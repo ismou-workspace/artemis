@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Tool } from '@anthropic-ai/sdk/resources/messages';
+import type { ToolUnion } from '@anthropic-ai/sdk/resources/messages';
 import type { Effort } from '@ismou-workspace/artemis-contracts';
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
@@ -29,13 +29,14 @@ export const conversations = sqliteTable(
      */
     systemPrompt: text().notNull(),
     /** The tools Claude is given, in every request of the conversation, exactly as at its start. */
-    tools: text({ mode: 'json' }).$type<Tool[]>().notNull(),
+    tools: text({ mode: 'json' }).$type<ToolUnion[]>().notNull(),
     /** The last message of the version shown (`messages.id`). */
     activeLeafId: text(),
-    /** The last message of the version memory last kept (`messages.id`), if it kept one. */
-    memorizedLeafId: text(),
-    /** Its E2B sandbox, once Claude used one (paused while idle, resumed on use). */
-    sandboxId: text(),
+    /**
+     * Its code execution container at Anthropic, once Claude ran code: its files stay from one
+     * message to the next (30 days at most; a new one replaces it then).
+     */
+    containerId: text(),
     createdAt: integer({ mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer({ mode: 'timestamp_ms' }).notNull(),
   },

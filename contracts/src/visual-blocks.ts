@@ -17,8 +17,9 @@ export const VISUAL_LANGUAGES = {
 } as const;
 
 /**
- * How answers link a file the assistant shared: `[report.pdf](artemis-file:<id>)`, which the web
- * client turns into the file's address.
+ * How answers link a file the assistant made, by its name: `[report.pdf](artemis-file:report.pdf)`
+ * (or `![chart](artemis-file:chart.png)` to show a picture), which the web client turns into the
+ * address of the answer's file of that name.
  */
 export const FILE_LINK_SCHEME = 'artemis-file:';
 

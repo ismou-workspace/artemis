@@ -44,6 +44,7 @@ CREATE TABLE `conversation_files` (
 	`account_id` text NOT NULL,
 	`conversation_id` text,
 	`stored_file_id` text NOT NULL,
+	`claude_file_id` text,
 	`name` text NOT NULL,
 	`content_type` text NOT NULL,
 	`size` integer NOT NULL,
@@ -57,17 +58,27 @@ CREATE TABLE `conversations` (
 	`id` text PRIMARY KEY NOT NULL,
 	`account_id` text NOT NULL,
 	`title` text,
+	`project_id` text,
 	`effort` text NOT NULL,
 	`system_prompt` text NOT NULL,
 	`tools` text NOT NULL,
 	`active_leaf_id` text,
-	`memorized_leaf_id` text,
-	`sandbox_id` text,
+	`container_id` text,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL
 );
 --> statement-breakpoint
 CREATE INDEX `conversations_account_updated_index` ON `conversations` (`account_id`,`updated_at`);--> statement-breakpoint
+CREATE INDEX `conversations_project_index` ON `conversations` (`project_id`);--> statement-breakpoint
+CREATE TABLE `memory_files` (
+	`id` text PRIMARY KEY NOT NULL,
+	`account_id` text NOT NULL,
+	`path` text NOT NULL,
+	`content` text NOT NULL,
+	`updated_at` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `memory_files_path_index` ON `memory_files` (`account_id`,`path`);--> statement-breakpoint
 CREATE TABLE `messages` (
 	`id` text PRIMARY KEY NOT NULL,
 	`conversation_id` text NOT NULL,
@@ -75,7 +86,6 @@ CREATE TABLE `messages` (
 	`author` text NOT NULL,
 	`model` text,
 	`effort` text,
-	`effort_level` text,
 	`status` text,
 	`error` text,
 	`content` text NOT NULL,
@@ -84,11 +94,35 @@ CREATE TABLE `messages` (
 --> statement-breakpoint
 CREATE INDEX `messages_conversation_index` ON `messages` (`conversation_id`);--> statement-breakpoint
 CREATE INDEX `messages_status_index` ON `messages` (`status`);--> statement-breakpoint
+CREATE TABLE `project_files` (
+	`id` text PRIMARY KEY NOT NULL,
+	`project_id` text NOT NULL,
+	`account_id` text NOT NULL,
+	`stored_file_id` text NOT NULL,
+	`claude_file_id` text,
+	`name` text NOT NULL,
+	`content_type` text NOT NULL,
+	`size` integer NOT NULL,
+	`origin` text NOT NULL,
+	`updated_at` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `project_files_name_index` ON `project_files` (`project_id`,`name`);--> statement-breakpoint
+CREATE INDEX `project_files_account_index` ON `project_files` (`account_id`);--> statement-breakpoint
+CREATE TABLE `projects` (
+	`id` text PRIMARY KEY NOT NULL,
+	`account_id` text NOT NULL,
+	`name` text NOT NULL,
+	`color` text NOT NULL,
+	`instructions` text NOT NULL,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX `projects_account_index` ON `projects` (`account_id`);--> statement-breakpoint
 CREATE TABLE `service_credentials` (
 	`service` text PRIMARY KEY NOT NULL,
-	`url` text,
-	`sandbox_url` text,
-	`key` text,
+	`key` text NOT NULL,
 	`updated_by` text NOT NULL,
 	`updated_at` integer NOT NULL
 );

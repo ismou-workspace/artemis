@@ -7,23 +7,23 @@ afterEach(cleanup);
 describe('the effort choice', () => {
   it('shows the effort chosen, and offers each with what it is for', () => {
     const onEffortChange = vi.fn();
-    render(<EffortSelect effort="auto" onEffortChange={onEffortChange} />);
+    render(<EffortSelect effort="medium" onEffortChange={onEffortChange} />);
 
     const button = screen.getByRole('button', { name: 'Effort' });
-    expect(button.textContent).toContain('Auto');
+    expect(button.textContent).toContain('Medium');
 
     fireEvent.keyDown(button, { key: 'Enter' });
     const options = screen.getAllByRole('menuitemradio');
     expect(options.map((option) => option.getAttribute('aria-checked'))).toEqual([
+      'false',
       'true',
       'false',
       'false',
-      'false',
     ]);
-    const high = options[3] as HTMLElement;
-    expect(within(high).getByText('Complex work')).toBeTruthy();
+    const max = options[3] as HTMLElement;
+    expect(within(max).getByText('The hardest problems')).toBeTruthy();
 
-    fireEvent.click(high);
-    expect(onEffortChange).toHaveBeenCalledWith('high');
+    fireEvent.click(max);
+    expect(onEffortChange).toHaveBeenCalledWith('max');
   });
 });

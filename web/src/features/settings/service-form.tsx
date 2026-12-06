@@ -1,9 +1,4 @@
-import {
-  MIN_SERVICE_KEY_LENGTH,
-  SERVICE_FIELDS,
-  type Service,
-  type ServiceSetting,
-} from '@ismou-workspace/artemis-contracts';
+import { MIN_SERVICE_KEY_LENGTH, type ServiceSetting } from '@ismou-workspace/artemis-contracts';
 import {
   Badge,
   Button,
@@ -20,55 +15,29 @@ import { useMessages } from '../../translations';
 import { RemoveServiceDialog } from './remove-service-dialog';
 import { useSaveService } from './use-services';
 
-/** What an address looks like, by service: examples, not text to translate. */
-const URL_PLACEHOLDERS: Partial<Record<Service, string>> = {
-  hindsight: 'https://hindsight.example.com',
-  e2b: 'http://e2b.example.com:3000',
-};
-
-const SANDBOX_URL_PLACEHOLDER = 'http://e2b.example.com:3002';
-
 export interface ServiceFormProps {
   setting: ServiceSetting;
 }
 
 /**
- * One outside service: its key, and the addresses it takes (`SERVICE_FIELDS`: Hindsight's
- * server, a self-hosted E2B). The saved key never comes back: its field stays empty, showing its
- * last characters, and saving it empty keeps it.
+ * One outside service: its key. The saved key never comes back: its field stays empty, showing
+ * its last characters, and a new key replaces it.
  */
 export function ServiceForm({ setting }: ServiceFormProps) {
   const t = useMessages();
   const messages = t.settings.services;
-  const urlHints: Partial<Record<Service, string>> = messages.urlHints;
   const { service } = setting;
-  const fields = SERVICE_FIELDS[service];
   const save = useSaveService();
-  const [url, setUrl] = useState(setting.url ?? '');
-  const [sandboxUrl, setSandboxUrl] = useState(setting.sandboxUrl ?? '');
   const [key, setKey] = useState('');
   const [removing, setRemoving] = useState(false);
 
-  const trimmedUrl = url.trim();
-  const trimmedSandboxUrl = sandboxUrl.trim();
   const trimmedKey = key.trim();
   const keyTooShort = trimmedKey !== '' && trimmedKey.length < MIN_SERVICE_KEY_LENGTH;
-  const missing =
-    (fields.address === 'required' && trimmedUrl === '') ||
-    (fields.key === 'required' && !setting.configured && trimmedKey === '') ||
-    (trimmedSandboxUrl !== '' && trimmedUrl === '');
 
   function submit(event: FormEvent) {
     event.preventDefault();
     save.mutate(
-      {
-        service,
-        input: {
-          ...(fields.address !== 'none' && { url: trimmedUrl || null }),
-          ...(fields.sandboxAddress && { sandboxUrl: trimmedSandboxUrl || null }),
-          ...(trimmedKey && { key: trimmedKey }),
-        },
-      },
+      { service, input: { key: trimmedKey } },
       {
         onSuccess: () => {
           setKey('');
@@ -85,46 +54,10 @@ export function ServiceForm({ setting }: ServiceFormProps) {
           <Badge variant={setting.configured ? 'tag' : 'subtle'} className="self-start">
             {setting.configured ? messages.configured : messages.notConfigured}
           </Badge>
-          {fields.address !== 'none' && (
-            <FormField label={messages.url} htmlFor={`${service}-url`} hint={urlHints[service]}>
-              <Input
-                id={`${service}-url`}
-                type="url"
-                inputMode="url"
-                spellCheck={false}
-                placeholder={URL_PLACEHOLDERS[service]}
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
-              />
-            </FormField>
-          )}
-          {fields.sandboxAddress && (
-            <FormField
-              label={messages.sandboxUrl}
-              htmlFor={`${service}-sandbox-url`}
-              hint={messages.sandboxUrlHint}
-            >
-              <Input
-                id={`${service}-sandbox-url`}
-                type="url"
-                inputMode="url"
-                spellCheck={false}
-                placeholder={SANDBOX_URL_PLACEHOLDER}
-                value={sandboxUrl}
-                onChange={(event) => setSandboxUrl(event.target.value)}
-              />
-            </FormField>
-          )}
           <FormField
             label={messages.key}
             htmlFor={`${service}-key`}
-            hint={
-              setting.keyHint
-                ? messages.keyKept
-                : fields.key === 'optional'
-                  ? messages.keyOptional
-                  : undefined
-            }
+            hint={setting.keyHint ? messages.keyReplaced : undefined}
             error={keyTooShort ? messages.keyTooShort(MIN_SERVICE_KEY_LENGTH) : undefined}
           >
             <Input
@@ -145,7 +78,11 @@ export function ServiceForm({ setting }: ServiceFormProps) {
                 {t.common.remove}
               </Button>
             )}
-            <Button type="submit" loading={save.isPending} disabled={missing || keyTooShort}>
+            <Button
+              type="submit"
+              loading={save.isPending}
+              disabled={trimmedKey === '' || keyTooShort}
+            >
               {t.common.save}
             </Button>
           </Inline>

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AnswerStatus, Effort, EffortLevel } from '@ismou-workspace/artemis-contracts';
+import type { AnswerStatus, Effort } from '@ismou-workspace/artemis-contracts';
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { AnswerContent, PersonContent } from './message-content';
 
@@ -16,10 +16,8 @@ export const messages = sqliteTable(
     author: text().$type<'person' | 'assistant'>().notNull(),
     /** Answers only: the model that wrote it. */
     model: text(),
-    /** Answers only: the effort it was asked with. */
+    /** Answers only: how much Claude thought. */
     effort: text().$type<Effort>(),
-    /** Answers only: the level it was written at, once decided (`auto` picks one). */
-    effortLevel: text().$type<EffortLevel>(),
     /** Answers only. */
     status: text().$type<AnswerStatus>(),
     /** Answers only: why it failed, when it did. */

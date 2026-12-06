@@ -5,22 +5,8 @@
     {
       "idx": 0,
       "version": "6",
-      "when": 1796550395979,
+      "when": 1796568311659,
       "tag": "0000_artemis",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "6",
-      "when": 1796556151852,
-      "tag": "0001_active_conversations",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "6",
-      "when": 1796556730746,
-      "tag": "0002_projects",
       "breakpoints": true
     }
   ]

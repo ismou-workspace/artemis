@@ -1,19 +1,17 @@
-import Anthropic from '@anthropic-ai/sdk';
+import Anthropic, { NotFoundError, toFile } from '@anthropic-ai/sdk';
 import type { MessageStream } from '@anthropic-ai/sdk/lib/MessageStream';
-import type { MessageParam, Tool } from '@anthropic-ai/sdk/resources/messages';
-import type { EffortLevel } from '@ismou-workspace/artemis-contracts';
+import type { MessageParam, ToolUnion } from '@anthropic-ai/sdk/resources/messages';
+import type { Effort } from '@ismou-workspace/artemis-contracts';
 
 /**
- * The model that answers: one for every conversation, so Claude's earlier reasoning always holds
- * (it is tied to the model that wrote it). How much it thinks is the answer's effort.
+ * The model that answers, and names conversations: Claude Haiku, quick and cheap enough for
+ * every day. One for every conversation, so Claude's earlier reasoning always holds (it is tied
+ * to the model that wrote it); how much it thinks is the answer's effort.
  */
-export const CHAT_MODEL = 'claude-opus-5-5';
+export const CHAT_MODEL = 'claude-haiku-5-5';
 
 /** The most an answer writes in one request, reasoning included. */
 const MAX_ANSWER_TOKENS = 64_000;
-
-/** The model that names conversations: quick, and enough for a few words. */
-const TITLE_MODEL = 'claude-haiku-5-5';
 
 const MAX_TITLE_TOKENS = 60;
 
@@ -27,10 +25,19 @@ const TITLE_PROMPT =
 export interface AnswerRequest {
   model: string;
   /** How much Claude thinks before it answers. */
-  effort: EffortLevel;
+  effort: Effort;
   system: string;
-  tools: Tool[];
+  tools: ToolUnion[];
   messages: MessageParam[];
+  /** The conversation's code execution container, once it has one. */
+  container: string | null;
+}
+
+/** A file of Claude's, as Artemis keeps it. */
+export interface ClaudeFile {
+  name: string;
+  contentType: string;
+  content: Uint8Array;
 }
 
 export interface AnthropicClientOptions {
@@ -62,6 +69,7 @@ export function createAnthropicClient({ fetch }: AnthropicClientOptions = {}) {
           thinking: { type: 'adaptive', display: 'summarized' },
           output_config: { effort: request.effort },
           cache_control: { type: 'ephemeral' },
+          ...(request.container && { container: request.container }),
         },
         { signal },
       );
@@ -71,7 +79,7 @@ export function createAnthropicClient({ fetch }: AnthropicClientOptions = {}) {
     async title(apiKey: string, message: string, signal: AbortSignal): Promise<string | undefined> {
       const response = await clientOf(apiKey).messages.create(
         {
-          model: TITLE_MODEL,
+          model: CHAT_MODEL,
           max_tokens: MAX_TITLE_TOKENS,
           thinking: { type: 'disabled' },
           system: TITLE_PROMPT,
@@ -86,6 +94,38 @@ export function createAnthropicClient({ fetch }: AnthropicClientOptions = {}) {
         .replace(/^["'“«\s]+|["'”».\s]+$/g, '')
         .trim();
       return text || undefined;
+    },
+
+    /** Gives Claude a file (an attachment, a project's file): its id in the Files API. */
+    async upload(apiKey: string, file: ClaudeFile, signal?: AbortSignal): Promise<string> {
+      const uploaded = await clientOf(apiKey).files.upload(
+        { file: await toFile(file.content, file.name, { type: file.contentType }) },
+        { signal },
+      );
+      return uploaded.id;
+    },
+
+    /** A file Claude made (with its code execution tool). */
+    async download(apiKey: string, fileId: string, signal?: AbortSignal): Promise<ClaudeFile> {
+      const client = clientOf(apiKey);
+      const metadata = await client.files.retrieveMetadata(fileId, null, { signal });
+      const response = await client.files.download(fileId, null, { signal });
+      return {
+        name: metadata.filename,
+        contentType: metadata.mime_type,
+        content: new Uint8Array(await response.arrayBuffer()),
+      };
+    },
+
+    /** Deletes files of the Files API; those already gone are no error. */
+    async deleteFiles(apiKey: string, fileIds: readonly string[]): Promise<void> {
+      const client = clientOf(apiKey);
+      const results = await Promise.allSettled(fileIds.map((id) => client.files.delete(id)));
+      const failed = results.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === 'rejected' && !(result.reason instanceof NotFoundError),
+      );
+      if (failed) throw failed.reason;
     },
   };
 }

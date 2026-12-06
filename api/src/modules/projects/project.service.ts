@@ -10,7 +10,9 @@ import { MAX_STORED_FILE_BYTES } from '@ismou-workspace/contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
 import { uploadTooLarge } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
+import type { ClaudeFiles } from '../chat/claude-files';
 import type { ConversationRepository } from '../conversations/conversation.repository';
+import type { DeletedFile } from '../files/conversation-file.repository';
 import { fileNameOf } from '../files/conversation-file.service';
 import { type ProjectRecord, type ProjectRepository, toProject } from './project.repository';
 import {
@@ -31,27 +33,34 @@ export interface ProjectServiceOptions {
   conversations: Pick<ConversationRepository, 'clearProject'>;
   /** Every file's content is a private file of this app on the core storage. */
   storage: Pick<CoreStorageClient, 'upload' | 'read' | 'delete'>;
+  claudeFiles: Pick<ClaudeFiles, 'forget'>;
   logger: Logger;
 }
 
 /**
  * The projects of each account, arranged by their owner only, and their files: added by people,
- * saved by the assistant from its sandbox, each on the core storage.
+ * saved by the assistant, each on the core storage (and in Claude's Files API once a
+ * conversation of the project was given it).
  */
 export function createProjectService({
   projects,
   files,
   conversations,
   storage,
+  claudeFiles,
   logger,
 }: ProjectServiceOptions) {
-  /** Deletes stored contents; one the core can't delete now stays there, logged. */
-  async function discard(storedFileIds: readonly string[]): Promise<void> {
-    const results = await Promise.allSettled(storedFileIds.map((id) => storage.delete(id)));
+  /** Deletes deleted files' contents; one that can't be deleted now stays there, logged. */
+  async function discard(deleted: readonly DeletedFile[]): Promise<void> {
+    const stored = deleted.map((file) => file.storedFileId);
+    const [results] = await Promise.all([
+      Promise.allSettled(stored.map((id) => storage.delete(id))),
+      claudeFiles.forget(deleted.map((file) => file.claudeFileId)),
+    ]);
     for (const [index, result] of results.entries()) {
       if (result.status === 'rejected') {
         logger.warn(
-          { err: result.reason, storedFileId: storedFileIds[index] },
+          { err: result.reason, storedFileId: stored[index] },
           'A stored file could not be deleted.',
         );
       }
@@ -141,9 +150,14 @@ export function createProjectService({
       return files.listByProject(getOwned(accountId, projectId).id).map(toProjectFile);
     },
 
-    /** The files of a project, whoever's: for its conversations' sandboxes. */
+    /** The files of a project, whoever's: for its conversations. */
     filesOf(projectId: string): ProjectFileRecord[] {
       return files.listByProject(projectId);
+    },
+
+    /** Records the file's copy in Claude's Files API, once a conversation was given it. */
+    setClaudeFileId(fileId: string, claudeFileId: string): void {
+      files.setClaudeFileId(fileId, claudeFileId);
     },
 
     /** A file people add to their project. */
@@ -157,7 +171,7 @@ export function createProjectService({
       });
     },
 
-    /** A file the assistant saves from its sandbox to the project of its conversation. */
+    /** A file the assistant saves to the project of its conversation. */
     async save(
       projectId: string,
       file: { name: string; contentType: string; content: Uint8Array },

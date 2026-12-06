@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 import { Link, Outlet, useMatch } from 'react-router';
 import { ARTEMIS_WEB_PATHS } from '../../app.paths';
 import { useMessages } from '../../translations';
-import { useCapabilities } from './use-capabilities';
 
 /** One tab of the settings: a link, shown as the current one on its own page. */
 function SettingsTab({ to, children }: { to: string; children: ReactNode }) {
@@ -23,7 +22,6 @@ function SettingsTab({ to, children }: { to: string; children: ReactNode }) {
 export function SettingsLayout() {
   const t = useMessages().settings;
   const { administrator } = useAppSession();
-  const memory = useCapabilities().data?.memory ?? false;
 
   return (
     <Panel scroll className="flex-1">
@@ -32,9 +30,7 @@ export function SettingsLayout() {
           <PageHeader title={t.title} description={t.description} />
           <TabNav label={t.title}>
             <SettingsTab to={ARTEMIS_WEB_PATHS.settings}>{t.tabs.general}</SettingsTab>
-            {memory && (
-              <SettingsTab to={ARTEMIS_WEB_PATHS.memorySettings}>{t.tabs.memory}</SettingsTab>
-            )}
+            <SettingsTab to={ARTEMIS_WEB_PATHS.memorySettings}>{t.tabs.memory}</SettingsTab>
             {administrator && (
               <SettingsTab to={ARTEMIS_WEB_PATHS.adminSettings}>
                 {t.tabs.administration}

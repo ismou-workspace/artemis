@@ -46,7 +46,7 @@ function formatBytes(bytes: number, locale: Locale): string {
 
 /**
  * A project's files: added here, or saved by Artemis from a conversation. Each conversation of
- * the project finds them in its sandbox.
+ * the project is given them, in its code execution container.
  */
 export function ProjectFiles({ projectId }: { projectId: string }) {
   const { common, projects } = useMessages();

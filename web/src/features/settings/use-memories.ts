@@ -1,29 +1,48 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { fetchMemories, forgetAllMemories, forgetMemory } from '../../api/memories.api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  fetchMemoryFile,
+  fetchMemoryFiles,
+  forgetAllMemories,
+  forgetMemoryFile,
+  writeMemoryFile,
+} from '../../api/memories.api';
 
-const MEMORIES_QUERY_KEY = ['memories'] as const;
+const MEMORY_QUERY_KEY = ['memory-files'] as const;
 
-/** What Artemis remembers about the account, matching `q`, a page at a time. */
-export function useMemories(q: string) {
-  return useInfiniteQuery({
-    queryKey: [...MEMORIES_QUERY_KEY, q],
-    queryFn: ({ pageParam, signal }) => fetchMemories({ q, offset: pageParam }, signal),
-    initialPageParam: 0,
-    getNextPageParam: (last, pages) => {
-      const loaded = pages.reduce((count, page) => count + page.memories.length, 0);
-      return loaded < last.total && last.memories.length > 0 ? loaded : undefined;
-    },
+/** The files of what Artemis remembers about the account. */
+export function useMemoryFiles() {
+  return useQuery({
+    queryKey: MEMORY_QUERY_KEY,
+    queryFn: ({ signal }) => fetchMemoryFiles(signal),
+  });
+}
+
+/** One file of memory, with its content: loaded once it is opened. */
+export function useMemoryFile(fileId: string | undefined) {
+  return useQuery({
+    queryKey: [...MEMORY_QUERY_KEY, fileId],
+    queryFn: ({ signal }) => fetchMemoryFile(fileId ?? '', signal),
+    enabled: fileId !== undefined,
   });
 }
 
 function useRefresh() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: MEMORIES_QUERY_KEY });
+  return () => queryClient.invalidateQueries({ queryKey: MEMORY_QUERY_KEY });
 }
 
-export function useForgetMemory() {
+export function useWriteMemoryFile() {
   const refresh = useRefresh();
-  return useMutation({ mutationFn: forgetMemory, onSuccess: refresh });
+  return useMutation({
+    mutationFn: ({ fileId, content }: { fileId: string; content: string }) =>
+      writeMemoryFile(fileId, content),
+    onSuccess: refresh,
+  });
+}
+
+export function useForgetMemoryFile() {
+  const refresh = useRefresh();
+  return useMutation({ mutationFn: forgetMemoryFile, onSuccess: refresh });
 }
 
 export function useForgetAllMemories() {

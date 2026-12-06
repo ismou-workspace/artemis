@@ -20,12 +20,10 @@ import { useSavePreferences } from './use-preferences';
 
 export interface PreferencesFormProps {
   preferences: Preferences;
-  /** Memory is set up: the account may let Artemis remember. */
-  memoryAvailable: boolean;
 }
 
 /** How the account likes Artemis: what it should know, whether it remembers, how much Claude thinks. */
-export function PreferencesForm({ preferences, memoryAvailable }: PreferencesFormProps) {
+export function PreferencesForm({ preferences }: PreferencesFormProps) {
   const t = useMessages();
   const messages = t.settings.preferences;
   const save = useSavePreferences();
@@ -71,9 +69,8 @@ export function PreferencesForm({ preferences, memoryAvailable }: PreferencesFor
         <CheckboxField
           id="preferences-memory"
           label={messages.memory}
-          description={memoryAvailable ? messages.memoryHint : messages.memoryUnavailable}
+          description={messages.memoryHint}
           checked={memory}
-          disabled={!memoryAvailable}
           onCheckedChange={(checked) => setMemory(checked === true)}
         />
         <ErrorAlert title={messages.saveFailed} error={save.error} />

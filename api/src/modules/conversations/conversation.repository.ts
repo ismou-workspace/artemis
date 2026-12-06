@@ -1,6 +1,6 @@
-import type { Tool } from '@anthropic-ai/sdk/resources/messages';
+import type { ToolUnion } from '@anthropic-ai/sdk/resources/messages';
 import type { ConversationSummary, Effort } from '@ismou-workspace/artemis-contracts';
-import { and, desc, eq, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { conversations } from './conversation.entity';
 
@@ -12,10 +12,9 @@ export interface ConversationRecord {
   projectId: string | null;
   effort: Effort;
   systemPrompt: string;
-  tools: Tool[];
+  tools: ToolUnion[];
   activeLeafId: string | null;
-  memorizedLeafId: string | null;
-  sandboxId: string | null;
+  containerId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -28,13 +27,7 @@ export type NewConversation = Pick<
 export type ConversationChanges = Partial<
   Pick<
     ConversationRecord,
-    | 'title'
-    | 'projectId'
-    | 'effort'
-    | 'activeLeafId'
-    | 'memorizedLeafId'
-    | 'sandboxId'
-    | 'updatedAt'
+    'title' | 'projectId' | 'effort' | 'activeLeafId' | 'containerId' | 'updatedAt'
   >
 >;
 
@@ -73,23 +66,6 @@ export function createConversationRepository(database: ArtemisDatabase) {
         .from(conversations)
         .where(eq(conversations.accountId, accountId))
         .orderBy(desc(conversations.updatedAt))
-        .all();
-    },
-
-    /** Conversations whose version shown memory hasn't kept. */
-    listToMemorize(): ConversationRecord[] {
-      return database
-        .select()
-        .from(conversations)
-        .where(
-          and(
-            isNotNull(conversations.activeLeafId),
-            or(
-              isNull(conversations.memorizedLeafId),
-              ne(conversations.memorizedLeafId, conversations.activeLeafId),
-            ),
-          ),
-        )
         .all();
     },
 
