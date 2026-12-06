@@ -11,7 +11,7 @@ import {
   type TurnStarted,
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath, type StoredFile } from '@ismou-workspace/contracts';
-import { IN_MEMORY_DATABASE } from '@ismou-workspace/server-kit';
+import { createSecretBox, IN_MEMORY_DATABASE, loadSecretKey } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
 import { artemisPlatformConfig, createArtemisApp } from '../../src/artemis.app';
 import { loadArtemisConfig } from '../../src/artemis.config';
@@ -43,6 +43,12 @@ export type ScriptedBlock =
 export interface ScriptedMessage {
   blocks: ScriptedBlock[];
   stopReason?: 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal' | 'pause_turn';
+  /** What its prompt took, in tokens (fresh, read from the cache, written to it): 10 fresh by default. */
+  usage?: {
+    input_tokens: number;
+    cache_read_input_tokens?: number;
+    cache_creation_input_tokens?: number;
+  };
   /** Holds the stream after its first block until this settles (a test stopping it). */
   hold?: Promise<void>;
 }
@@ -62,7 +68,7 @@ function citationOf({ url, title }: ScriptedCitation) {
 
 /** The server-sent events of a Claude message, as the Messages API streams them. */
 function messageEvents(
-  { blocks, stopReason = 'end_turn' }: ScriptedMessage,
+  { blocks, stopReason = 'end_turn', usage = { input_tokens: 10 } }: ScriptedMessage,
   model: string,
   container: string,
 ) {
@@ -80,7 +86,7 @@ function messageEvents(
           container: null,
           stop_reason: null,
           stop_sequence: null,
-          usage: { input_tokens: 10, output_tokens: 0 },
+          usage: { ...usage, output_tokens: 0 },
         },
       },
     ],
@@ -350,12 +356,14 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
   });
   const config = loadArtemisConfig({
     PUBLIC_URL,
+    DATABASE_PATH: IN_MEMORY_DATABASE,
     CORE_URL,
     WEB_ROOT: 'missing-web-build',
     ...(services.anthropic && { ANTHROPIC_API_KEY: 'sk-ant-test-key-1234' }),
     ...(services.brave && { BRAVE_API_KEY: 'brave-test-key-9012' }),
     ...(services.groq && { GROQ_API_KEY: 'gsk-test-key-3456' }),
   });
+  const secrets = createSecretBox(loadSecretKey({ databasePath: IN_MEMORY_DATABASE }));
   const core = createTestCore({ coreUrl: CORE_URL, appId: 'artemis' });
   const claude = createFakeClaude();
   const memory = createMemoryStorage();
@@ -415,6 +423,7 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
   const { app, stop } = createArtemisApp({
     database,
     config,
+    secrets,
     fetch: core.fetch,
     storage: memory.storage,
     anthropicFetch: claude.fetch,

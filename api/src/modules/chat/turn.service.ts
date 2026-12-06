@@ -4,6 +4,7 @@ import type {
   ContentBlock,
   ToolResultBlockParam,
   ToolUseBlock,
+  Usage,
 } from '@anthropic-ai/sdk/resources/messages';
 import type {
   AssistantPart,
@@ -117,6 +118,15 @@ function claudeError(error: APIError): string {
     default:
       return `Claude could not answer (error ${error.status ?? 'unknown'}).`;
   }
+}
+
+/** How long a request's prompt was, in tokens: what Claude read fresh, from its cache, and into it. */
+function promptTokensOf(usage: Usage): number {
+  return (
+    usage.input_tokens +
+    (usage.cache_read_input_tokens ?? 0) +
+    (usage.cache_creation_input_tokens ?? 0)
+  );
 }
 
 /**
@@ -667,6 +677,7 @@ export function createTurnService({
           continue;
         }
         const { times, outputs } = streaming;
+        content.promptTokens = promptTokensOf(message.usage);
         if (message.container && message.container.id !== container) {
           container = message.container.id;
           conversations.update(conversation.id, { containerId: container });

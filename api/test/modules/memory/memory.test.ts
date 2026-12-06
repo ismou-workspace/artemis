@@ -249,6 +249,41 @@ describe('memory', () => {
     expect(await listOf(test, ada)).toEqual([]);
   });
 
+  it("is each person's own: Claude, talking with another, neither sees nor changes it", async () => {
+    const { test, ada } = await remembered();
+    const grace = test.signedIn(GRACE);
+    test.claude.script.push(
+      {
+        blocks: [
+          {
+            type: 'tool_use',
+            id: 'toolu_look',
+            name: TOOL_NAMES.memory,
+            input: { command: 'view', path: '/memories' },
+          },
+          {
+            type: 'tool_use',
+            id: 'toolu_write',
+            name: TOOL_NAMES.memory,
+            input: { command: 'create', path: '/memories/ada.md', file_text: 'Grace was here.' },
+          },
+        ],
+        stopReason: 'tool_use',
+      },
+      { blocks: [{ type: 'text', text: 'Hello Grace.' }] },
+    );
+
+    await test.send(grace, { kind: 'message', parentId: null, text: 'Hello' });
+
+    const messages = (test.claude.requests.at(-1)?.messages ?? []) as { content: unknown[] }[];
+    const [looked] = messages.at(-1)?.content ?? [];
+    expect(String((looked as { content: unknown }).content)).not.toContain('ada.md');
+    const [adas] = await listOf(test, ada);
+    const read = await test.call('GET', filePath(adas?.id ?? ''), ada);
+    expect(((await read.json()) as MemoryFileContent).content).toBe('Likes engines.');
+    expect((await listOf(test, grace)).map(({ path }) => path)).toEqual(['/memories/ada.md']);
+  });
+
   it('is forgotten all at once', async () => {
     const { test, ada } = await remembered();
 

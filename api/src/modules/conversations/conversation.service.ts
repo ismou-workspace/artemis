@@ -85,6 +85,7 @@ export function createConversationService({
         effort: message.effort,
         status: message.status,
         error: message.error,
+        promptTokens: message.content.promptTokens ?? null,
         parts: answerParts(message.content, message.status === 'running'),
       };
     };

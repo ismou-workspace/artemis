@@ -11,6 +11,7 @@ import { useMessages } from '../../translations';
 import { useSelectBranch } from '../conversations/use-conversations';
 import { usePreferences } from '../settings/use-preferences';
 import { AssistantMessageView } from './assistant-message';
+import { LongConversationNote } from './long-conversation-note';
 import { type ComposedMessage, MessageComposer } from './message-composer';
 import { PersonMessageView } from './person-message';
 import { useAttachments } from './use-attachments';
@@ -104,6 +105,9 @@ export function ConversationChat({
         }
         intro={messages.length === 0 ? intro : undefined}
         introFooter={introFooter}
+        note={
+          conversation && <LongConversationNote key={conversation.id} conversation={conversation} />
+        }
       >
         {messages.map((message, index) => {
           const latest = index === messages.length - 1;

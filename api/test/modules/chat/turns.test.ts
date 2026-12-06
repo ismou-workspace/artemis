@@ -120,6 +120,26 @@ describe('turns', () => {
     expect(String(first?.content[1]?.text)).toMatch(/^<turn_context>/);
   });
 
+  it('tells how long the prompt of its latest request was, cached or not', async () => {
+    const test = createArtemisTest();
+    test.claude.script.push({
+      blocks: [{ type: 'text', text: 'Still here.' }],
+      usage: {
+        input_tokens: 2000,
+        cache_read_input_tokens: 110_000,
+        cache_creation_input_tokens: 500,
+      },
+    });
+
+    const { conversation } = await test.send(test.signedIn(), {
+      kind: 'message',
+      parentId: null,
+      text: 'And now?',
+    });
+
+    expect(answerOf(conversation).promptTokens).toBe(112_500);
+  });
+
   it('keeps the conversation in its container, and in a new one once it expired', async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();

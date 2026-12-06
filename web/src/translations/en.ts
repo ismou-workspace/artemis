@@ -121,6 +121,8 @@ export const en = {
       `${name} is larger than ${megabytes} MB.`,
     attachmentFailed: (name: string, reason: string) => `${name} could not be attached: ${reason}`,
     dictationFailed: 'Your dictation could not be written',
+    longConversation:
+      'This conversation is long: each answer now costs five times as much. A new conversation costs less.',
     intro: {
       mascot: 'Artemis',
       unavailable: 'An administrator needs to give Artemis its Claude key before it can answer.',

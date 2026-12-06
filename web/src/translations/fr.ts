@@ -117,6 +117,8 @@ export const fr: Translation<ArtemisMessages> = {
     attachmentTooLarge: (name: string, megabytes: number) => `${name} dépasse ${megabytes} Mo.`,
     attachmentFailed: (name: string, reason: string) => `${name} n’a pas pu être joint : ${reason}`,
     dictationFailed: 'Votre dictée n’a pas pu être écrite',
+    longConversation:
+      'Cette conversation est longue : chaque réponse coûte désormais cinq fois plus. Une nouvelle conversation coûte moins.',
     intro: {
       mascot: 'Artemis',
       unavailable:

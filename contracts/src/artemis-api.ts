@@ -197,6 +197,12 @@ export const AssistantPartSchema = z.discriminatedUnion('kind', [
 
 export type AssistantPart = z.infer<typeof AssistantPartSchema>;
 
+/**
+ * The prompt beyond which an answer costs more: Haiku 5.5 bills a request over 100,000 tokens
+ * five times as much. A conversation that long tells people, discreetly.
+ */
+export const LONG_PROMPT_TOKENS = 100_000;
+
 export const ANSWER_STATUSES = ['running', 'complete', 'stopped', 'failed'] as const;
 
 export type AnswerStatus = (typeof ANSWER_STATUSES)[number];
@@ -225,6 +231,8 @@ export const MessageSchema = z.discriminatedUnion('author', [
     status: z.enum(ANSWER_STATUSES),
     /** Why it failed, when it did. */
     error: z.string().nullable(),
+    /** How long its prompt was, in tokens, at its last request: none before Claude answered. */
+    promptTokens: z.number().int().nonnegative().nullable(),
     parts: z.array(AssistantPartSchema),
   }),
 ]);

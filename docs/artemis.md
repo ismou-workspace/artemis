@@ -42,7 +42,7 @@ An answer is a list of parts, in the order they were written: Claude's thinking 
 
 Anthropic's Claude only: Haiku 5.5 (`CHAT_MODEL`), with adaptive thinking (summarized) and prompt caching. One model writes every answer, since Claude's earlier thinking holds only with the model that wrote it; what people choose is its effort (`EFFORTS`: `low`, `medium` by default, `high`, `max`), how much it thinks before it answers (`output_config.effort`). People choose the effort of each message; their preferences give new conversations theirs. Titles are written by the same model, without thinking.
 
-Haiku 5.5 costs five times as much for a request over 100,000 tokens: a long conversation, or large files read whole, cost more.
+Haiku 5.5 costs five times as much for a request over 100,000 tokens (`LONG_PROMPT_TOKENS`): a long conversation, or large files read whole, cost more. Each answer keeps how long the prompt of its latest request was (`promptTokens`, cached tokens included); past that size, a quiet note under the composer says so (`LongConversationNote`), which people dismiss for that conversation (their browser remembers).
 
 ## Tools
 
@@ -88,7 +88,7 @@ People attach up to 10 files of 25 MB at most to a message (`POST /api/files`, `
 
 ## Settings
 
-Artemis › Settings has a tab for each person's preferences (General: instructions given to every conversation, memory, the default effort), one for their memory (Memory), and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the outside services (Administration: `ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Each takes a key; saved, it never comes back: administrators see its last 4 characters.
+Artemis › Settings has a tab for each person's preferences (General: instructions given to every conversation, memory, the default effort), one for their memory (Memory), and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the outside services (Administration: `ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Each takes a key, kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters.
 
 | Service      | Makes Artemis                    |
 | ------------ | -------------------------------- |
@@ -96,7 +96,7 @@ Artemis › Settings has a tab for each person's preferences (General: instructi
 | Brave Search | show pictures and products       |
 | Groq         | write down what people dictate   |
 
-`GET /api/capabilities` says what works (`assistant`, `visuals`, `dictation`); the web client offers only that. When `ANTHROPIC_API_KEY`, `BRAVE_API_KEY` or `GROQ_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
+`GET /api/capabilities` says what works (`assistant`, `visuals`, `dictation`); the web client offers only that. When `ANTHROPIC_API_KEY`, `BRAVE_API_KEY` or `GROQ_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 
 ## Deleting an account
 

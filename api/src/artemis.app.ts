@@ -3,7 +3,12 @@ import {
   createPlatform,
   type PlatformConfig,
 } from '@ismou-workspace/app-server';
-import { createApiApp, createSilentLogger, type Logger } from '@ismou-workspace/server-kit';
+import {
+  createApiApp,
+  createSilentLogger,
+  type Logger,
+  type SecretBox,
+} from '@ismou-workspace/server-kit';
 import { appFaviconSvg } from '@ismou-workspace/ui/brand';
 import type { ArtemisConfig } from './artemis.config';
 import { artemisManifest } from './artemis.manifest';
@@ -49,6 +54,8 @@ const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 export interface ArtemisAppOptions {
   database: ArtemisDatabase;
   config: ArtemisConfig;
+  /** Seals the services' keys in the database, under Artemis's key (`loadSecretKey`). */
+  secrets: SecretBox;
   /** Logs every request and failures. Without one (tests), nothing is logged. */
   logger?: Logger;
   /** Outbound HTTP to the core (tests). Defaults to the global `fetch`. */
@@ -95,6 +102,7 @@ export function artemisPlatformConfig(
 export function createArtemisApp({
   database,
   config,
+  secrets,
   logger,
   fetch,
   storage,
@@ -106,7 +114,7 @@ export function createArtemisApp({
 }: ArtemisAppOptions) {
   const log = logger ?? createSilentLogger();
   const settingsService = createServiceSettingsService({
-    credentials: createServiceCredentialRepository(database),
+    credentials: createServiceCredentialRepository(database, secrets),
   });
   settingsService.seed(config.serviceSeeds);
 

@@ -69,4 +69,6 @@ export interface AnswerStep {
 /** An answer, as stored: every request it took, so Claude is given it again as it was. */
 export interface AnswerContent {
   steps: AnswerStep[];
+  /** How long the prompt of its latest request was, in tokens (fresh and cached alike). */
+  promptTokens?: number;
 }

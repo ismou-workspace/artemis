@@ -47,7 +47,7 @@ The Git Bash shell can't run pnpm (its PATH points at the wrong Node): use it fo
 
 ## Settings
 
-The outside services are set by administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`) in Artemis › Settings › Administration (`ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Each takes a key; saved, it never comes back: administrators see its last 4 characters. `GET /api/capabilities` says what works.
+The outside services are set by administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`) in Artemis › Settings › Administration (`ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Each takes a key, kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters. `GET /api/capabilities` says what works.
 
 | Service      | Setting | Without it                                       |
 | ------------ | ------- | ------------------------------------------------ |
@@ -55,6 +55,6 @@ The outside services are set by administrators of the platform's apps (`ismou_ap
 | Brave Search | a key   | no pictures, products found from their page only |
 | Groq         | a key   | no dictation                                     |
 
-When `ANTHROPIC_API_KEY`, `BRAVE_API_KEY` or `GROQ_API_KEY` name a service not yet set, Artemis starts with it (`seed`): a deployment configured once, which administrators change afterwards. In development put them in `api/.env.local`, which git ignores. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
+When `ANTHROPIC_API_KEY`, `BRAVE_API_KEY` or `GROQ_API_KEY` name a service not yet set, Artemis starts with it (`seed`): a deployment configured once, which administrators change afterwards. In development put them in `api/.env.local`, which git ignores. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 
 Each person's preferences (instructions, memory, default effort) and memory are theirs, in the other tabs of Artemis › Settings.

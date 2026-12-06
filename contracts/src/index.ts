@@ -27,6 +27,7 @@ export {
   type ImageResult,
   ImageResultSchema,
   ImageSearchQuerySchema,
+  LONG_PROMPT_TOKENS,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
   MAX_DICTATION_BYTES,

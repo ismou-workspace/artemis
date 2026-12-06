@@ -4,6 +4,7 @@ import {
   originVariable,
   parseEnvironment,
   portVariable,
+  secretKeyVariable,
   webRootVariable,
 } from '@ismou-workspace/server-kit';
 import { z } from 'zod';
@@ -33,6 +34,8 @@ const ArtemisEnvironmentSchema = z.object({
   BRAVE_API_KEY: optionalText(),
   GROQ_API_KEY: optionalText(),
   DATABASE_PATH: z.string().min(1).default('./data/artemis.db'),
+  /** The key sealing the services' keys in the database; by default, a file beside it. */
+  SECRET_KEY: secretKeyVariable(),
   WEB_ROOT: webRootVariable(resolve(import.meta.dirname, '../../web/dist')),
   MIGRATIONS_FOLDER: z
     .string()
@@ -54,6 +57,7 @@ export function loadArtemisConfig(environment = process.env) {
       groq: variables.GROQ_API_KEY,
     } satisfies ServiceSeeds,
     databasePath: variables.DATABASE_PATH,
+    secretKey: variables.SECRET_KEY,
     webRoot: variables.WEB_ROOT,
     migrationsFolder: variables.MIGRATIONS_FOLDER,
   };
