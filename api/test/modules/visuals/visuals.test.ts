@@ -129,3 +129,36 @@ describe('products', () => {
     expect(test.web.requested).toEqual([]);
   });
 });
+
+describe('site icons', () => {
+  const faviconPath = (host: string) => fillPath(ARTEMIS_API_PATHS.favicon, { host });
+  const ICO = new Uint8Array([0x00, 0x00, 0x01, 0x00]);
+
+  it('are served by Artemis from the site’s /favicon.ico, kept a week', async () => {
+    const { test, ada } = setup();
+    test.web.pages.set('https://www.lemonde.fr/favicon.ico', { type: 'image/x-icon', body: ICO });
+
+    const icon = await test.call('GET', faviconPath('www.lemonde.fr'), ada);
+
+    expect(icon.status).toBe(200);
+    expect(icon.headers.get('content-type')).toBe('image/x-icon');
+    expect(icon.headers.get('cache-control')).toBe('private, max-age=604800');
+    expect(icon.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+    expect(new Uint8Array(await icon.arrayBuffer())).toEqual(ICO);
+    expect(test.web.requested).toEqual(['https://www.lemonde.fr/favicon.ico']);
+  });
+
+  it('are refused for what is no host, no icon, or no picture a browser draws safely', async () => {
+    const { test, ada } = setup();
+    test.web.pages.set('https://svg.example.org/favicon.ico', {
+      type: 'image/svg+xml',
+      body: encoder.encode('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>'),
+    });
+
+    expect((await test.call('GET', faviconPath('localhost'), ada)).status).toBe(400);
+    expect((await test.call('GET', faviconPath('a_b.example'), ada)).status).toBe(400);
+    expect((await test.call('GET', faviconPath('none.example.org'), ada)).status).toBe(404);
+    expect((await test.call('GET', faviconPath('svg.example.org'), ada)).status).toBe(404);
+    expect(test.web.requested).not.toContain('https://localhost/favicon.ico');
+  });
+});

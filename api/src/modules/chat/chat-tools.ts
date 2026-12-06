@@ -17,6 +17,16 @@ const SandboxPathSchema = z
   .max(1000)
   .describe('A path in the sandbox: absolute, or relative to /home/user.');
 
+/** What a tool call does, shown to people in place of the tool's name. */
+const ActivityDescriptionSchema = z
+  .string()
+  .min(1)
+  .max(120)
+  .optional()
+  .describe(
+    'What this does, in a few words of the person’s language, shown to them while it runs (“Converting the table to Excel”).',
+  );
+
 /** What each tool takes: Claude's input is checked against it before the tool runs. */
 export const TOOL_INPUT_SCHEMAS = {
   [TOOL_NAMES.webSearch]: z.object({
@@ -33,6 +43,7 @@ export const TOOL_INPUT_SCHEMAS = {
     url: z.url({ protocol: /^https?$/ }).describe('The address of the page to read.'),
   }),
   [TOOL_NAMES.runCommand]: z.object({
+    description: ActivityDescriptionSchema,
     command: z.string().min(1).max(10_000).describe('A Bash command, run in /home/user.'),
     timeout_seconds: z
       .number()
@@ -44,8 +55,19 @@ export const TOOL_INPUT_SCHEMAS = {
   }),
   [TOOL_NAMES.readFile]: z.object({ path: SandboxPathSchema }),
   [TOOL_NAMES.writeFile]: z.object({
+    description: ActivityDescriptionSchema,
     path: SandboxPathSchema,
     content: z.string().max(1_000_000).describe('The whole text of the file.'),
+  }),
+  [TOOL_NAMES.editFile]: z.object({
+    description: ActivityDescriptionSchema,
+    path: SandboxPathSchema,
+    old_text: z
+      .string()
+      .min(1)
+      .max(100_000)
+      .describe('The text to replace, as it is in the file: it must occur exactly once.'),
+    new_text: z.string().max(100_000).describe('The text to put in its place.'),
   }),
   [TOOL_NAMES.shareFile]: z.object({
     path: SandboxPathSchema,
@@ -56,6 +78,21 @@ export const TOOL_INPUT_SCHEMAS = {
       .optional()
       .describe('The name the person sees (the file name unless given).'),
   }),
+  [TOOL_NAMES.searchMemory]: z.object({
+    query: z
+      .string()
+      .min(1)
+      .max(400)
+      .describe('What to look for in your memory of the person, as a short phrase or question.'),
+  }),
+  [TOOL_NAMES.askMemory]: z.object({
+    question: z
+      .string()
+      .min(1)
+      .max(1000)
+      .describe('A question about the person, answered from everything you remember of them.'),
+  }),
+  [TOOL_NAMES.saveMemory]: z.object({}),
 } as const;
 
 export type ToolName = keyof typeof TOOL_INPUT_SCHEMAS;
@@ -75,8 +112,16 @@ const TOOL_DESCRIPTIONS: Readonly<Record<ToolName, string>> = {
   [TOOL_NAMES.readFile]:
     'Reads a file of the sandbox: text is given as it is, a picture (PNG, JPEG, GIF, WebP) is shown to you.',
   [TOOL_NAMES.writeFile]:
-    'Writes a text file in the sandbox, replacing it if it exists, with its folders.',
-  [TOOL_NAMES.shareFile]: `Gives the person a file of the sandbox, kept with the conversation. Returns its id: link it in your answer as [name](${FILE_LINK_SCHEME}<id>).`,
+    'Writes a text file in the sandbox, replacing it if it exists, with its folders. To change part of a file, use edit_file.',
+  [TOOL_NAMES.editFile]:
+    'Changes part of a text file of the sandbox: replaces old_text, which must occur exactly once in it (give enough of the text around it), by new_text.',
+  [TOOL_NAMES.shareFile]: `Gives the person a file of the sandbox, kept with the conversation. Returns its id: link it in your answer as [name](${FILE_LINK_SCHEME}<id>), or show a picture with ![name](${FILE_LINK_SCHEME}<id>).`,
+  [TOOL_NAMES.searchMemory]:
+    'Searches your long-term memory of the person, more thoroughly than what was recalled with their message: gives the facts found. Use it when the answer depends on something they told you before.',
+  [TOOL_NAMES.askMemory]:
+    'Asks your long-term memory a question about the person: it answers from everything it holds, including its kept summaries of their profile, close people, plans and preferences. Slower than search_memory: use it for questions that need several memories put together.',
+  [TOOL_NAMES.saveMemory]:
+    'Saves this conversation to your long-term memory at the end of your answer. Use it when the person asks you to remember something now. Do not call it for every message: conversations are saved on their own once the person leaves them.',
 };
 
 /**

@@ -31,6 +31,7 @@ import type {
   AnswerContent,
   AnswerStep,
   Attachment,
+  BlockTime,
   PersonContent,
 } from '../conversations/message-content';
 import { createMessageTree } from '../conversations/message-tree';
@@ -121,28 +122,50 @@ function claudeError(error: APIError): string {
   }
 }
 
+/** Blocks Claude wrote, each beside the time it was written (`times[i]` is `blocks[i]`'s). */
+interface TimedBlocks {
+  blocks: ContentBlock[];
+  times: (BlockTime | null)[];
+}
+
+/** The blocks of a request that pass `keep`, with their times. */
+function timedBlocks(
+  blocks: readonly ContentBlock[],
+  times: readonly (BlockTime | null | undefined)[],
+  keep: (block: ContentBlock, index: number) => boolean = () => true,
+): TimedBlocks {
+  const kept: TimedBlocks = { blocks: [], times: [] };
+  blocks.forEach((block, index) => {
+    if (!keep(block, index)) return;
+    kept.blocks.push(block);
+    kept.times.push(times[index] ?? null);
+  });
+  return kept;
+}
+
 /** The blocks worth keeping of a request cut short: whole ones, and the text written so far. */
 function keptBlocks(
   message: ClaudeMessage | undefined,
   completed: ReadonlySet<number>,
-): ContentBlock[] {
-  const kept = (message?.content ?? []).filter((block, index) => {
-    if (block.type === 'text') return block.text !== '';
-    return completed.has(index);
-  });
-  return withoutTrailingReasoning(kept);
+  times: readonly (BlockTime | null)[],
+): TimedBlocks {
+  return withoutTrailingReasoning(
+    timedBlocks(message?.content ?? [], times, (block, index) =>
+      block.type === 'text' ? block.text !== '' : completed.has(index),
+    ),
+  );
 }
 
 /** Reasoning that led to nothing (the answer stopped right after it) is left out. */
-function withoutTrailingReasoning(blocks: ContentBlock[]): ContentBlock[] {
+function withoutTrailingReasoning({ blocks, times }: TimedBlocks): TimedBlocks {
   let end = blocks.length;
   while (end > 0 && ['thinking', 'redacted_thinking'].includes(blocks[end - 1]?.type ?? '')) end--;
-  return blocks.slice(0, end);
+  return { blocks: blocks.slice(0, end), times: times.slice(0, end) };
 }
 
 /** The step of a request cut short, its tool calls answered as never run. */
 function interruptedStep(
-  blocks: ContentBlock[],
+  { blocks, times }: TimedBlocks,
   done: Partial<AnswerStep> = {},
 ): AnswerStep | undefined {
   if (blocks.length === 0) return undefined;
@@ -164,7 +187,7 @@ function interruptedStep(
       error: STOPPED_TOOL_ERROR,
     };
   }
-  return { blocks, results, outputs };
+  return { blocks, results, outputs, times };
 }
 
 /** The text a delta adds to the part it belongs to, if it is text (or reasoning). */
@@ -203,7 +226,7 @@ export interface TurnServiceOptions {
   files: Pick<ConversationFileService, 'attachable' | 'link' | 'findMany' | 'content' | 'share'>;
   preferences: Pick<PreferencesService, 'get'>;
   settings: Pick<ServiceSettingsService, 'find' | 'get' | 'capabilities'>;
-  memory: Pick<MemoryService, 'recall' | 'enabledFor'>;
+  memory: Pick<MemoryService, 'recall' | 'enabledFor' | 'search' | 'ask' | 'activate' | 'answered'>;
   effort: Pick<EffortService, 'levelFor'>;
   sandboxes: Pick<SandboxService, 'open' | 'available'>;
   anthropic: AnthropicClient;
@@ -384,7 +407,8 @@ export function createTurnService({
 
   /**
    * One request to Claude, streamed to the pages following the turn. Returns Claude's whole
-   * message; cut short, it throws, with what was written kept in `partial`.
+   * message; cut short, it throws, with what was written kept in `partial`. When each block
+   * was written goes in `times`, by its index in the message.
    */
   async function request(
     job: Job,
@@ -393,7 +417,8 @@ export function createTurnService({
     steps: readonly AnswerStep[],
     parts: AssistantPart[],
     handle: TurnHandle,
-    partial: { blocks: ContentBlock[] },
+    times: (BlockTime | null)[],
+    partial: TimedBlocks,
   ): Promise<ClaudeMessage> {
     const { conversation, answer } = job;
     const stream = anthropic.stream(
@@ -416,7 +441,8 @@ export function createTurnService({
     try {
       for await (const event of stream) {
         if (event.type === 'content_block_start') {
-          const part = partOfBlock(event.content_block, undefined, true);
+          times[event.index] = { startedAt: Date.now(), endedAt: null };
+          const part = partOfBlock(event.content_block, undefined, true, times[event.index]);
           if (!part) continue;
           partOf.set(event.index, parts.length);
           replace(parts.length, part);
@@ -431,16 +457,16 @@ export function createTurnService({
           completed.add(event.index);
           const block = stream.currentMessage?.content[event.index];
           const index = partOf.get(event.index);
-          // A tool call shows its whole input once Claude wrote it.
-          if (block?.type === 'tool_use' && index !== undefined) {
-            const part = partOfBlock(block, undefined, true);
-            if (part) replace(index, part);
-          }
+          const time = times[event.index];
+          // A tool call shows its whole input once Claude wrote it, and ends with its result.
+          if (block?.type !== 'tool_use' && time) time.endedAt = Date.now();
+          const part = block && partOfBlock(block, undefined, true, time);
+          if (part && index !== undefined) replace(index, part);
         }
       }
       return await stream.finalMessage();
     } catch (error) {
-      partial.blocks = keptBlocks(stream.currentMessage, completed);
+      Object.assign(partial, keptBlocks(stream.currentMessage, completed, times));
       throw error;
     }
   }
@@ -466,8 +492,10 @@ export function createTurnService({
       };
       step.results.push(result);
       step.outputs[call.id] = outcome.output;
+      const time = step.times[step.blocks.indexOf(call)];
+      if (time) time.endedAt = Date.now();
       const index = parts.findIndex((part) => part.kind === 'tool' && part.id === call.id);
-      const part = partOfBlock(call, outcome.output, true);
+      const part = partOfBlock(call, outcome.output, true, time);
       if (index >= 0 && part) {
         parts[index] = part;
         handle.emit({ type: 'part', index, part });
@@ -493,8 +521,9 @@ export function createTurnService({
       }
       return content;
     };
-    const partial: { blocks: ContentBlock[] } = { blocks: [] };
+    const partial: TimedBlocks = { blocks: [], times: [] };
     let running: AnswerStep | undefined;
+    let tools: ToolRunner | undefined;
 
     try {
       // The level is decided while the message's context is written: Jev reads what was said.
@@ -506,7 +535,12 @@ export function createTurnService({
         ? job.person.content
         : await untilAborted(prepare(job, contentOf), handle.signal);
       if (personContent.memories.length > 0) {
-        const part: AssistantPart = { kind: 'memory', memories: personContent.memories };
+        const part: AssistantPart = {
+          kind: 'memory',
+          memories: personContent.memories,
+          startedAt: null,
+          endedAt: null,
+        };
         parts.push(part);
         handle.emit({ type: 'part', index: 0, part });
       }
@@ -531,10 +565,11 @@ export function createTurnService({
       const level = await untilAborted(deciding, handle.signal);
       messages.updateAnswer(answer.id, { effortLevel: level });
       const uploads = uploadsOf(path, attached);
-      const tools = createToolRunner({
+      tools = createToolRunner({
         settings,
         exa,
         files,
+        memory,
         accountId: conversation.accountId,
         conversationId: conversation.id,
         sandbox: createSandboxSession({
@@ -550,8 +585,18 @@ export function createTurnService({
 
       end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
       for (let count = 0; count < MAX_REQUESTS_PER_ANSWER; count++) {
-        partial.blocks = [];
-        const message = await request(job, level, history, content.steps, parts, handle, partial);
+        Object.assign(partial, { blocks: [], times: [] });
+        const times: (BlockTime | null)[] = [];
+        const message = await request(
+          job,
+          level,
+          history,
+          content.steps,
+          parts,
+          handle,
+          times,
+          partial,
+        );
         const calls = message.content.filter(
           (block): block is ToolUseBlock => block.type === 'tool_use',
         );
@@ -560,7 +605,9 @@ export function createTurnService({
           message.stop_reason === 'model_context_window_exceeded'
         ) {
           const step = interruptedStep(
-            withoutTrailingReasoning(message.content.filter((block) => block.type !== 'tool_use')),
+            withoutTrailingReasoning(
+              timedBlocks(message.content, times, (block) => block.type !== 'tool_use'),
+            ),
           );
           if (step) content.steps.push(step);
           end = {
@@ -573,25 +620,23 @@ export function createTurnService({
           break;
         }
         if (message.stop_reason === 'refusal') {
-          content.steps.push({ blocks: message.content, results: [], outputs: {} });
+          content.steps.push({ blocks: message.content, results: [], outputs: {}, times });
           end = { status: 'failed', error: 'Claude declined to answer this.' };
           break;
         }
         if (message.stop_reason !== 'tool_use' || calls.length === 0) {
-          content.steps.push({ blocks: message.content, results: [], outputs: {} });
+          content.steps.push({ blocks: message.content, results: [], outputs: {}, times });
           end = { status: 'complete', error: null };
           break;
         }
-        running = { blocks: message.content, results: [], outputs: {} };
+        running = { blocks: message.content, results: [], outputs: {}, times };
         await runTools(calls, tools, parts, handle, running);
         content.steps.push(running);
         running = undefined;
         save('running', null);
       }
     } catch (error) {
-      const step = running
-        ? interruptedStep(running.blocks, running)
-        : interruptedStep(partial.blocks);
+      const step = running ? interruptedStep(running, running) : interruptedStep(partial);
       if (step) content.steps.push(step);
       if (handle.signal.aborted || error instanceof APIUserAbortError) {
         end = { status: 'stopped', error: null };
@@ -620,6 +665,7 @@ export function createTurnService({
       );
     });
     handle.emit({ type: 'end', ...end });
+    void memory.answered(conversation, tools?.remembers() ?? false);
   }
 
   return {
@@ -645,6 +691,7 @@ export function createTurnService({
         effort: answer.effort,
         updatedAt: new Date(),
       });
+      memory.activate(asker.accountId, conversation.id);
       const job: Job = {
         apiKey,
         conversation,

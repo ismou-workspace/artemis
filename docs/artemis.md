@@ -71,9 +71,12 @@ A block still arriving shows a placeholder; one of another shape shows its sourc
 With a Hindsight server set, each account has its own memory bank (`artemis-<accountId>`), which people turn on and off in their preferences (on by default). With it on:
 
 - before each answer, memory recalls what it knows about the person from their message, and Claude is given it (the answer shows what was recalled);
-- a conversation idle for 10 minutes is retained, whole, as one document of the bank (`conversation:<id>`), replaced as it goes on. Only conversations held while memory is on are retained.
+- Claude searches memory further (`search_memory`), asks it a question (`ask_memory`, Hindsight's reflect), or saves the conversation at the end of its answer when asked to remember something now (`save_memory`);
+- each account holds one conversation at a time (`active_conversations`): the one it last wrote in. Memory learns from it as soon as the account writes in another one, or after an hour without a message. A conversation is one document of the bank (`conversation:<id>`): memory is given what was said since it last learned from it (`append`), or the whole version shown when people moved to another version (`replace`). It is given what was said, each turn with its time, without reasoning, tools or files. A conversation it couldn't keep (Hindsight failed) is tried again every minute. Only conversations held while memory is on are kept;
+- every bank is set up from a template (`memory-bank.ts`), imported once per process before Artemis first writes to it: what to extract from conversations, which observations to build, how to answer, and four mental models (the person's profile, the people around them, their plans, their preferences). Secrets (passwords, card numbers) are never kept;
+- every night at 5:00, server time (`TZ`), Artemis has Hindsight consolidate each of its banks (`artemis-*`): facts become lasting observations, and the mental models are refreshed. Hindsight's own consolidation after each retain is off ([Artemis external services](https://github.com/ismou-workspace/artemis-external-services)).
 
-People see their memories in Artemis › Settings, and forget one or all of them. Deleting a conversation deletes its document; deleting the account deletes its bank.
+People see their memories in Artemis › Settings › Memory, and forget one or all of them. Forgetting all deletes the bank, documents included: what was forgotten is never learned again, and later messages are. Deleting a conversation deletes its document; deleting the account deletes its bank.
 
 ## Files
 
@@ -81,7 +84,7 @@ People attach up to 10 files of 25 MB at most to a message (`POST /api/files`, `
 
 ## Settings
 
-Artemis › Settings has each person's preferences (instructions given to every conversation, memory, the default effort) and memories. Administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`) also set the outside services there (`ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Saved, a key never comes back: administrators see its last 4 characters, and saving without one keeps it.
+Artemis › Settings has a tab for each person's preferences (General: instructions given to every conversation, memory, the default effort), one for their memories (Memory, when Hindsight is set), and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the outside services (Administration: `ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Saved, a key never comes back: administrators see its last 4 characters, and saving without one keeps it.
 
 | Service      | Set with                                      | Makes Artemis                    |
 | ------------ | --------------------------------------------- | -------------------------------- |

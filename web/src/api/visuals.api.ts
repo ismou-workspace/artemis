@@ -26,3 +26,14 @@ export function lookUpProduct(name: string, link: string | undefined, signal?: A
 export function pictureUrl(pictureId: string) {
   return appPath(fillPath(ARTEMIS_API_PATHS.picture, { pictureId }));
 }
+
+/** A site's icon, as Artemis serves it; `undefined` for an address without a host. */
+export function faviconUrl(pageUrl: string): string | undefined {
+  try {
+    const { protocol, hostname } = new URL(pageUrl);
+    if (protocol !== 'https:' && protocol !== 'http:') return undefined;
+    return appPath(fillPath(ARTEMIS_API_PATHS.favicon, { host: hostname }));
+  } catch {
+    return undefined;
+  }
+}

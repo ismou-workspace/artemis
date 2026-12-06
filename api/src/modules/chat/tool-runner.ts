@@ -5,6 +5,7 @@ import { MAX_STORED_FILE_BYTES } from '@ismou-workspace/contracts';
 import { CommandExitError, FileType, type Sandbox, TimeoutError } from 'e2b';
 import type { z } from 'zod';
 import type { ConversationFileService } from '../files/conversation-file.service';
+import type { MemoryService } from '../memory/memory.service';
 import { SANDBOX_HOME } from '../sandbox/e2b-sandbox.client';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { ExaClient } from '../web-search/exa.client';
@@ -126,6 +127,7 @@ export interface ToolRunnerOptions {
   settings: Pick<ServiceSettingsService, 'find'>;
   exa: ExaClient;
   files: Pick<ConversationFileService, 'share'>;
+  memory: Pick<MemoryService, 'enabledFor' | 'search' | 'ask'>;
   /** The conversation's sandbox for this turn. */
   sandbox: SandboxSession;
   accountId: string;
@@ -137,11 +139,19 @@ export function createToolRunner({
   settings,
   exa,
   files,
+  memory,
   sandbox: session,
   accountId,
   conversationId,
 }: ToolRunnerOptions) {
   let renewalTold = false;
+  let remember = false;
+
+  /** Memory off: not set up, or not wanted. */
+  const memoryOff = () =>
+    failed(
+      'Memory is off: it is not set up in Artemis, or the person turned it off in their settings.',
+    );
 
   /** The sandbox, and a word for Claude when it is a new one, the first time only. */
   async function openSandbox(): Promise<{ sandbox: Sandbox; note: string } | undefined> {
@@ -260,6 +270,32 @@ export function createToolRunner({
     return succeeded(`${opened.note}Wrote ${Buffer.byteLength(input.content)} bytes to ${path}.`);
   }
 
+  async function editFile(input: ToolInput<'edit_file'>) {
+    const opened = await openSandbox();
+    if (!opened) return notSetUp('The sandbox');
+    const path = resolvePath(input.path);
+    const info = await opened.sandbox.files.getInfo(path);
+    if (info.type !== FileType.FILE) return failed(`${path} is not a file.`);
+    if (info.size > MAX_READ_BYTES) {
+      return failed(`${path} is ${info.size} bytes: too large to edit, use run_command.`);
+    }
+    const text = asText(await opened.sandbox.files.read(path, { format: 'bytes' }));
+    if (text === undefined) return failed(`${path} is a binary file: it can't be edited as text.`);
+    const occurrences = text.split(input.old_text).length - 1;
+    if (occurrences === 0) return failed(`old_text is not in ${path}: read the file again.`);
+    if (occurrences > 1) {
+      return failed(
+        `old_text occurs ${occurrences} times in ${path}: give more of the text around it.`,
+      );
+    }
+    // A function, so `$` in the new text is never read as a replacement pattern.
+    await opened.sandbox.files.write(
+      path,
+      text.replace(input.old_text, () => input.new_text),
+    );
+    return succeeded(`${opened.note}Edited ${path}.`);
+  }
+
   async function shareFile(input: ToolInput<'share_file'>) {
     const opened = await openSandbox();
     if (!opened) return notSetUp('The sandbox');
@@ -280,11 +316,32 @@ export function createToolRunner({
       content: await opened.sandbox.files.read(path, { format: 'bytes' }),
     });
     const link = `${FILE_LINK_SCHEME}${file.id}`;
+    const shown = file.contentType.startsWith('image/')
+      ? `show it as ![${file.name}](${link}), or link it as [${file.name}](${link})`
+      : `link it as [${file.name}](${link})`;
+    return succeeded(`${opened.note}Shared “${file.name}” with id ${file.id}: ${shown}.`, {
+      file,
+    });
+  }
+
+  async function searchMemory(input: ToolInput<'search_memory'>) {
+    if (!memory.enabledFor(accountId)) return memoryOff();
+    const found = await memory.search(accountId, input.query);
+    const text = found.map((fact) => `- ${fact}`).join('\n') || 'Nothing found in memory.';
+    return succeeded(text, { output: text });
+  }
+
+  async function askMemory(input: ToolInput<'ask_memory'>) {
+    if (!memory.enabledFor(accountId)) return memoryOff();
+    const answer = (await memory.ask(accountId, input.question)) || 'Memory holds no answer.';
+    return succeeded(answer, { output: answer });
+  }
+
+  async function saveMemory() {
+    if (!memory.enabledFor(accountId)) return memoryOff();
+    remember = true;
     return succeeded(
-      `${opened.note}Shared “${file.name}” with id ${file.id}: link it as [${file.name}](${link}).`,
-      {
-        file,
-      },
+      'The conversation will be saved to memory at the end of your answer: you can tell the person it is remembered.',
     );
   }
 
@@ -294,7 +351,11 @@ export function createToolRunner({
     [TOOL_NAMES.runCommand]: withInput(TOOL_INPUT_SCHEMAS.run_command, runCommand),
     [TOOL_NAMES.readFile]: withInput(TOOL_INPUT_SCHEMAS.read_file, readFile),
     [TOOL_NAMES.writeFile]: withInput(TOOL_INPUT_SCHEMAS.write_file, writeFile),
+    [TOOL_NAMES.editFile]: withInput(TOOL_INPUT_SCHEMAS.edit_file, editFile),
     [TOOL_NAMES.shareFile]: withInput(TOOL_INPUT_SCHEMAS.share_file, shareFile),
+    [TOOL_NAMES.searchMemory]: withInput(TOOL_INPUT_SCHEMAS.search_memory, searchMemory),
+    [TOOL_NAMES.askMemory]: withInput(TOOL_INPUT_SCHEMAS.ask_memory, askMemory),
+    [TOOL_NAMES.saveMemory]: withInput(TOOL_INPUT_SCHEMAS.save_memory, saveMemory),
   };
 
   return {
@@ -307,6 +368,11 @@ export function createToolRunner({
         if (signal.aborted) throw error;
         return failed(errorMessage(error));
       }
+    },
+
+    /** Whether Claude asked, during the turn, to save the conversation to memory now. */
+    remembers(): boolean {
+      return remember;
     },
   };
 }

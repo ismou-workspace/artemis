@@ -65,10 +65,6 @@ export const fr: Translation<ArtemisMessages> = {
     attachmentFailed: (name: string, reason: string) => `${name} n’a pas pu être joint : ${reason}`,
     intro: {
       mascot: 'Artemis',
-      title: (name: string) => `Bonjour, ${name}`,
-      description:
-        'Posez une question, joignez des fichiers, ou demandez une recherche, un graphique ou un script : Artemis répond.',
-      unavailableTitle: 'Artemis n’est pas encore configuré',
       unavailable:
         'Un administrateur doit donner sa clé Claude à Artemis avant qu’il puisse répondre.',
       unavailableForAdministrators:
@@ -89,7 +85,11 @@ export const fr: Translation<ArtemisMessages> = {
       ran: (command: string) => `Exécution de ${command}`,
       opened: (path: string) => `Ouverture de ${path}`,
       wrote: (path: string) => `Écriture de ${path}`,
+      edited: (path: string) => `Modification de ${path}`,
       shared: (name: string) => `Partage de ${name}`,
+      searchedMemory: (query: string) => `Recherche en mémoire « ${query} »`,
+      askedMemory: (question: string) => `Question à la mémoire « ${question} »`,
+      savedMemory: 'Conversation enregistrée en mémoire',
       used: (tool: string) => `Utilisation de ${tool}`,
       exitCode: (code: number) => `Terminée avec le code ${code}.`,
     },
@@ -101,6 +101,11 @@ export const fr: Translation<ArtemisMessages> = {
   settings: {
     title: 'Réglages',
     description: 'Comment Artemis vous répond, et ce dont il se souvient.',
+    tabs: {
+      general: 'Général',
+      memory: 'Mémoire',
+      administration: 'Administration',
+    },
     preferences: {
       title: 'Vos préférences',
       description: 'Elles s’appliquent à chaque conversation que vous commencez.',
@@ -114,7 +119,7 @@ export const fr: Translation<ArtemisMessages> = {
         'À quel point Artemis réfléchit avant de répondre, dans les nouvelles conversations. Vous pouvez en choisir un autre dans chacune.',
       memory: 'Retenir ce que je dis à Artemis',
       memoryHint:
-        'Artemis apprend de vos conversations une fois qu’elles se calment, et s’en souvient ensuite.',
+        'Artemis apprend de chaque conversation une fois que vous la quittez, et s’en souvient ensuite.',
       memoryUnavailable:
         'La mémoire n’est pas configurée : un administrateur donne un serveur Hindsight à Artemis.',
       saved: 'Préférences enregistrées',
@@ -128,7 +133,7 @@ export const fr: Translation<ArtemisMessages> = {
       loading: 'Chargement des souvenirs',
       loadFailed: 'Les souvenirs n’ont pas pu être chargés',
       empty: 'Aucun souvenir pour l’instant',
-      emptyDescription: 'Artemis apprend de vos conversations une fois qu’elles se calment.',
+      emptyDescription: 'Artemis apprend de chaque conversation une fois que vous la quittez.',
       noMatch: 'Aucun souvenir ne correspond',
       showMore: 'Afficher plus',
       forget: 'Oublier',

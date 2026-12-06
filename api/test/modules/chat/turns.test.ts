@@ -115,6 +115,12 @@ describe('turns', () => {
       },
       { kind: 'text', text: 'Found it.' },
     ]);
+    // Each part keeps when it was written: a tool call, from its call to its result.
+    for (const part of answerOf(conversation).parts) {
+      expect(Date.parse(part.endedAt ?? '')).toBeGreaterThanOrEqual(
+        Date.parse(part.startedAt ?? ''),
+      );
+    }
     expect(test.exa.searches[0]).toMatchObject({ query: 'Babbage', numResults: 5 });
 
     const afterTool = messagesOf(test.claude.requests[1]);
@@ -283,7 +289,9 @@ describe('turns', () => {
     expect((await following).at(-1)).toEqual({ type: 'end', status: 'stopped', error: null });
     const answer = answerOf(await test.conversation(ada, conversationId));
     expect(answer.status).toBe('stopped');
-    expect(answer.parts).toEqual([{ kind: 'text', text: 'Partial' }]);
+    expect(answer.parts).toMatchObject([
+      { kind: 'text', text: 'Partial', startedAt: expect.any(String) },
+    ]);
   });
 
   it('says why Claude refused to answer', async () => {

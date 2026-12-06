@@ -42,6 +42,12 @@ export interface PersonContent {
 }
 
 /** One request to Claude while answering, and what its tools gave. */
+/** When a block was written, in milliseconds since the epoch; a tool call ends with its result. */
+export interface BlockTime {
+  startedAt: number;
+  endedAt: number | null;
+}
+
 export interface AnswerStep {
   /** What Claude wrote, as it returned it (reasoning, text, the tools it called). */
   blocks: ContentBlock[];
@@ -49,6 +55,8 @@ export interface AnswerStep {
   results: ToolResultBlockParam[];
   /** What each tool gave, as people see it, by the id Claude gave its call. */
   outputs: Record<string, ToolResult>;
+  /** When each block was written, by its index in `blocks`. */
+  times: (BlockTime | null)[];
 }
 
 /** An answer, as stored: every request it took, so Claude is given it again as it was. */

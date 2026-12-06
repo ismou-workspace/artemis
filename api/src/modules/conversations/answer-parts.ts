@@ -1,6 +1,6 @@
 import type { ContentBlock } from '@anthropic-ai/sdk/resources/messages';
 import type { AssistantPart, ToolResult, ToolStatus } from '@ismou-workspace/artemis-contracts';
-import type { AnswerContent } from './message-content';
+import type { AnswerContent, BlockTime } from './message-content';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -12,22 +12,28 @@ function toolStatus(output: ToolResult | undefined, running: boolean): ToolStatu
   return running ? 'running' : 'failed';
 }
 
+const isoOf = (time: number | null | undefined) =>
+  time == null ? null : new Date(time).toISOString();
+
 /**
  * The part people see for one block Claude wrote: its reasoning, its text, a tool it called
- * with what it gave. Hidden reasoning shows nothing.
+ * with what it gave, and when it was written. Hidden reasoning shows nothing.
  */
 export function partOfBlock(
   block: ContentBlock,
   output: ToolResult | undefined,
   running: boolean,
+  time: BlockTime | null | undefined,
 ): AssistantPart | undefined {
+  const timing = { startedAt: isoOf(time?.startedAt), endedAt: isoOf(time?.endedAt) };
   switch (block.type) {
     case 'thinking':
-      return { kind: 'thinking', text: block.thinking };
+      return { kind: 'thinking', text: block.thinking, ...timing };
     case 'text':
-      return { kind: 'text', text: block.text };
+      return { kind: 'text', text: block.text, ...timing };
     case 'tool_use':
       return {
+        ...timing,
         kind: 'tool',
         id: block.id,
         tool: block.name,
@@ -47,11 +53,13 @@ export function answerParts(
   running: boolean,
 ): AssistantPart[] {
   const parts: AssistantPart[] = [];
-  if (memories.length > 0) parts.push({ kind: 'memory', memories: [...memories] });
+  if (memories.length > 0) {
+    parts.push({ kind: 'memory', memories: [...memories], startedAt: null, endedAt: null });
+  }
   for (const step of content.steps) {
-    for (const block of step.blocks) {
+    for (const [index, block] of step.blocks.entries()) {
       const output = block.type === 'tool_use' ? step.outputs[block.id] : undefined;
-      const part = partOfBlock(block, output, running);
+      const part = partOfBlock(block, output, running, step.times[index]);
       if (part) parts.push(part);
     }
   }

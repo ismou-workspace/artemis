@@ -35,6 +35,20 @@ const PICTURE_TYPES: readonly string[] = [
   'image/avif',
 ];
 
+/** A site's icon is small: a larger file isn't one. */
+const MAX_FAVICON_BYTES = 256 * 1024;
+
+/** The icons Artemis serves: pictures, and the `.ico` format sites' icons come in. */
+const FAVICON_TYPES: readonly string[] = [
+  ...PICTURE_TYPES,
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+];
+
+/** A host name, as an address writes it: letters, digits, dots and dashes. */
+const HOST_NAME =
+  /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
 /** A picture of the web, as Artemis serves it. */
 export interface Picture {
   contentType: string;
@@ -163,6 +177,26 @@ export function createVisualsService({
       } catch (error) {
         logger.debug({ err: error, pictureId }, 'A picture of the web could not be served.');
         throw new HTTPException(502, { message: 'The picture could not be fetched.' });
+      }
+    },
+
+    /** A site's icon, its `/favicon.ico`: public sites only, small pictures only. */
+    async favicon(host: string): Promise<Picture> {
+      const name = host.toLowerCase();
+      if (!HOST_NAME.test(name)) throw new HTTPException(400, { message: 'Not a host name.' });
+      try {
+        const found = await web.get(`https://${name}/favicon.ico`, {
+          accept: 'image/*',
+          maxBytes: MAX_FAVICON_BYTES,
+        });
+        const contentType = found.contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+        if (!FAVICON_TYPES.includes(contentType)) {
+          throw new PublicWebError(`Not an icon Artemis serves (${contentType || 'no type'}).`);
+        }
+        return { contentType, body: found.body };
+      } catch (error) {
+        logger.debug({ err: error, host: name }, 'A site icon could not be served.');
+        throw new HTTPException(404, { message: 'The site has no icon Artemis serves.' });
       }
     },
 

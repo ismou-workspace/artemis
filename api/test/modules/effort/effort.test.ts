@@ -118,7 +118,9 @@ describe("Jev's transcript", () => {
     status: 'complete',
     error: null,
     content: {
-      steps: [{ blocks: [{ type: 'text', text, citations: null }], results: [], outputs: {} }],
+      steps: [
+        { blocks: [{ type: 'text', text, citations: null }], results: [], outputs: {}, times: [] },
+      ],
     },
   });
 

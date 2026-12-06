@@ -9,13 +9,29 @@ export function answerText(content: AnswerContent): string {
     .trim();
 }
 
-/** A version of a conversation as plain text, for memory to learn from. */
-export function transcriptOf(path: readonly MessageRecord[]): string {
-  return path
-    .flatMap((message) => {
-      const person = message.author === 'person';
-      const text = person ? message.content.text.trim() : answerText(message.content);
-      return text ? [`${person ? 'Person' : 'Artemis'}: ${text}`] : [];
-    })
-    .join('\n\n');
+/** One turn of a transcript, as memory reads it. */
+export interface TranscriptTurn {
+  role: 'user' | 'assistant';
+  content: string;
+  /** When it was written (ISO 8601): memory dates "tomorrow" from it. */
+  timestamp: string;
+}
+
+/**
+ * Messages of a conversation as memory learns from them: what was said, each with its time,
+ * without reasoning, tools or files. Messages that said nothing are left out.
+ */
+export function transcriptOf(messages: readonly MessageRecord[]): TranscriptTurn[] {
+  return messages.flatMap((message): TranscriptTurn[] => {
+    const person = message.author === 'person';
+    const content = person ? message.content.text.trim() : answerText(message.content);
+    if (!content) return [];
+    return [
+      {
+        role: person ? 'user' : 'assistant',
+        content,
+        timestamp: message.createdAt.toISOString(),
+      },
+    ];
+  });
 }

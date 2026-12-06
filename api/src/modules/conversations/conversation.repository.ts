@@ -1,6 +1,6 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
 import type { ConversationSummary, Effort } from '@ismou-workspace/artemis-contracts';
-import { and, desc, eq, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { conversations } from './conversation.entity';
 
@@ -64,15 +64,14 @@ export function createConversationRepository(database: ArtemisDatabase) {
         .all();
     },
 
-    /** Conversations idle since before `idleBefore` whose version shown memory hasn't kept. */
-    listToMemorize(idleBefore: Date): ConversationRecord[] {
+    /** Conversations whose version shown memory hasn't kept. */
+    listToMemorize(): ConversationRecord[] {
       return database
         .select()
         .from(conversations)
         .where(
           and(
             isNotNull(conversations.activeLeafId),
-            lt(conversations.updatedAt, idleBefore),
             or(
               isNull(conversations.memorizedLeafId),
               ne(conversations.memorizedLeafId, conversations.activeLeafId),

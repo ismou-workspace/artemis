@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { applyTurnEvent } from '../../../src/features/chat/turn-parts';
 
+const untimed = { startedAt: null, endedAt: null } as const;
+
 const searching = {
+  ...untimed,
   kind: 'tool',
   id: 'toolu_1',
   tool: 'web_search',
@@ -15,7 +18,7 @@ describe('an answer being written', () => {
     let parts = applyTurnEvent([], {
       type: 'part',
       index: 0,
-      part: { kind: 'thinking', text: '' },
+      part: { ...untimed, kind: 'thinking', text: '' },
     });
     parts = applyTurnEvent(parts, { type: 'delta', index: 0, text: 'Search ' });
     parts = applyTurnEvent(parts, { type: 'delta', index: 0, text: 'first.' });
@@ -27,7 +30,7 @@ describe('an answer being written', () => {
     });
 
     expect(parts).toEqual([
-      { kind: 'thinking', text: 'Search first.' },
+      { ...untimed, kind: 'thinking', text: 'Search first.' },
       { ...searching, status: 'done' },
     ]);
   });

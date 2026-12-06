@@ -66,7 +66,7 @@ export function ConversationNavigation() {
   const t = useMessages();
   const navigate = useNavigate();
   const home = useMatch(ARTEMIS_WEB_PATHS.home) !== null;
-  const settings = useMatch(ARTEMIS_WEB_PATHS.settings) !== null;
+  const settings = useMatch({ path: ARTEMIS_WEB_PATHS.settings, end: false }) !== null;
   const openId = useMatch(ARTEMIS_WEB_PATHS.conversation)?.params.conversationId;
   const conversations = useConversations().data;
   const [opened, setOpened] = useState<{

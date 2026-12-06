@@ -17,6 +17,7 @@ import { HTTPException } from 'hono/http-exception';
 import { artemisPlatformConfig, createArtemisApp } from '../../src/artemis.app';
 import { loadArtemisConfig } from '../../src/artemis.config';
 import { openArtemisDatabase } from '../../src/database/artemis-database';
+import type { HindsightClient, Retained } from '../../src/modules/memory/hindsight.client';
 import type { WebFetch, WebResponse } from '../../src/modules/visuals/public-web.gateway';
 
 export const PUBLIC_URL = 'http://localhost:4600';
@@ -239,8 +240,81 @@ export interface WebPage {
 }
 
 export interface ArtemisTestOptions {
-  /** The services the environment names (each one's key), set from the start. */
-  services?: { anthropic?: boolean; exa?: boolean; brave?: boolean; typesafe?: boolean };
+  /** The services the environment names (each one's key or address), set from the start. */
+  services?: {
+    anthropic?: boolean;
+    exa?: boolean;
+    brave?: boolean;
+    typesafe?: boolean;
+    hindsight?: boolean;
+  };
+}
+
+/** The address of the fake Hindsight. */
+export const HINDSIGHT_URL = 'https://memory.example.com';
+
+/**
+ * Hindsight, in memory: what it was given (transcripts, bank templates, consolidations), what it
+ * recalls and answers, and failing every call when told.
+ */
+export function createFakeHindsight() {
+  const state = {
+    retained: [] as { bankId: string; retained: Retained }[],
+    templates: [] as string[],
+    consolidated: [] as string[],
+    /** Banks of the server, Artemis's and others'. */
+    banks: new Set<string>(),
+    recalled: ['Ada likes engines.'],
+    answer: 'Ada works on the Analytical Engine.',
+    fails: false,
+  };
+  const reached = () => {
+    if (state.fails) throw new Error('Hindsight is down.');
+  };
+  const client: HindsightClient = {
+    async recall() {
+      reached();
+      return state.recalled;
+    },
+    async reflect() {
+      reached();
+      return state.answer;
+    },
+    async retain(_server, bankId, retained) {
+      reached();
+      state.banks.add(bankId);
+      state.retained.push({ bankId, retained });
+    },
+    async importTemplate(_server, bankId) {
+      reached();
+      state.banks.add(bankId);
+      state.templates.push(bankId);
+    },
+    async listBanks() {
+      reached();
+      return [...state.banks];
+    },
+    async consolidate(_server, bankId) {
+      reached();
+      state.consolidated.push(bankId);
+    },
+    async list() {
+      reached();
+      return { memories: [], total: 0 };
+    },
+    async invalidate() {
+      reached();
+      return false;
+    },
+    async deleteDocument() {
+      reached();
+    },
+    async deleteBank(_server, bankId) {
+      reached();
+      state.banks.delete(bankId);
+    },
+  };
+  return { state, client };
 }
 
 /**
@@ -261,10 +335,12 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     ...(services.exa && { EXA_API_KEY: 'exa-test-key-5678' }),
     ...(services.brave && { BRAVE_API_KEY: 'brave-test-key-9012' }),
     ...(services.typesafe && { TYPESAFE_API_KEY: 'typesafe-test-key-3456' }),
+    ...(services.hindsight && { HINDSIGHT_URL }),
   });
   const core = createTestCore({ coreUrl: CORE_URL, appId: 'artemis' });
   const claude = createFakeClaude();
   const memory = createMemoryStorage();
+  const hindsight = createFakeHindsight();
 
   const exa = {
     searches: [] as Record<string, unknown>[],
@@ -356,6 +432,7 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     braveFetch: brave.fetch,
     typesafeFetch: typesafe.fetch,
     webFetch: web.fetch,
+    hindsight: hindsight.client,
   });
 
   /** A signed-in account's session cookie; an administrator of the platform's apps or not. */
@@ -444,6 +521,8 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     brave,
     typesafe,
     web,
+    hindsight: hindsight.state,
+    hindsightClient: hindsight.client,
     storage: memory.files,
     signedIn,
     call,

@@ -6,8 +6,12 @@ export const ARTEMIS_WEB_PATHS = {
   home: '/',
   /** One conversation, the version shown. */
   conversation: '/conversations/:conversationId',
-  /** The account's preferences and memory; the outside services for administrators. */
+  /** The settings: the account's preferences. */
   settings: '/settings',
+  /** The settings: what Artemis remembers about the account. */
+  memorySettings: '/settings/memory',
+  /** The settings: the outside services, for administrators of the platform's apps. */
+  adminSettings: '/settings/admin',
 } as const;
 
 export const conversationPath = (conversationId: string) =>

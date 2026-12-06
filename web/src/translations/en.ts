@@ -69,10 +69,6 @@ export const en = {
     attachmentFailed: (name: string, reason: string) => `${name} could not be attached: ${reason}`,
     intro: {
       mascot: 'Artemis',
-      title: (name: string) => `Hello, ${name}`,
-      description:
-        'Ask a question, attach files, or ask for a search, a chart or a script: Artemis answers.',
-      unavailableTitle: 'Artemis is not set up yet',
       unavailable: 'An administrator needs to give Artemis its Claude key before it can answer.',
       unavailableForAdministrators: 'Give Artemis its Claude key in the settings to start.',
       setUp: 'Open the settings',
@@ -91,7 +87,11 @@ export const en = {
       ran: (command: string) => `Ran ${command}`,
       opened: (path: string) => `Opened ${path}`,
       wrote: (path: string) => `Wrote ${path}`,
+      edited: (path: string) => `Edited ${path}`,
       shared: (name: string) => `Shared ${name}`,
+      searchedMemory: (query: string) => `Searched memory for “${query}”`,
+      askedMemory: (question: string) => `Asked memory “${question}”`,
+      savedMemory: 'Saved the conversation to memory',
       used: (tool: string) => `Used ${tool}`,
       exitCode: (code: number) => `Ended with code ${code}.`,
     },
@@ -103,6 +103,11 @@ export const en = {
   settings: {
     title: 'Settings',
     description: 'How Artemis answers you, and what it remembers.',
+    tabs: {
+      general: 'General',
+      memory: 'Memory',
+      administration: 'Administration',
+    },
     preferences: {
       title: 'Your preferences',
       description: 'They apply to every conversation you start.',
@@ -115,8 +120,7 @@ export const en = {
       effortHint:
         'How much Artemis thinks before it answers, in new conversations. You may pick another in each one.',
       memory: 'Remember what I tell Artemis',
-      memoryHint:
-        'Artemis learns from your conversations once they go quiet, and recalls it later.',
+      memoryHint: 'Artemis learns from each conversation once you leave it, and recalls it later.',
       memoryUnavailable: 'Memory is not set up: an administrator gives Artemis a Hindsight server.',
       saved: 'Preferences saved',
       saveFailed: 'Your preferences could not be saved',
@@ -128,7 +132,7 @@ export const en = {
       loading: 'Loading memories',
       loadFailed: 'Memories could not be loaded',
       empty: 'Nothing remembered yet',
-      emptyDescription: 'Artemis learns from your conversations once they go quiet.',
+      emptyDescription: 'Artemis learns from each conversation once you leave it.',
       noMatch: 'No memory matches',
       showMore: 'Show more',
       forget: 'Forget',

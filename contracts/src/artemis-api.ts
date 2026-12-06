@@ -46,6 +46,8 @@ export const ARTEMIS_API_PATHS = {
   picture: '/api/visuals/pictures/:pictureId',
   /** GET `?name=&link=` → `ProductLookup`: a product's page and picture. */
   productLookup: '/api/visuals/products',
+  /** GET → a site's small icon (`/favicon.ico`), served by Artemis: a source's badge shows it. */
+  favicon: '/api/visuals/favicons/:host',
 } as const;
 
 /**
@@ -137,19 +139,32 @@ export const TOOL_NAMES = {
   runCommand: 'run_command',
   readFile: 'read_file',
   writeFile: 'write_file',
+  editFile: 'edit_file',
   shareFile: 'share_file',
+  searchMemory: 'search_memory',
+  askMemory: 'ask_memory',
+  saveMemory: 'save_memory',
 } as const;
+
+/**
+ * When a part was written: the time it began, and the time it ended (a tool's, when its result
+ * came back); `null` while it goes on, or when it wasn't timed (what memory recalled).
+ */
+const PartTimingSchema = z.object({
+  startedAt: z.iso.datetime().nullable(),
+  endedAt: z.iso.datetime().nullable(),
+});
 
 /** One part of an answer, in the order it was written. */
 export const AssistantPartSchema = z.discriminatedUnion('kind', [
   /** What memory recalled about the person before answering. */
-  z.object({ kind: z.literal('memory'), memories: z.array(z.string()) }),
+  PartTimingSchema.extend({ kind: z.literal('memory'), memories: z.array(z.string()) }),
   /** A summary of the assistant's reasoning. */
-  z.object({ kind: z.literal('thinking'), text: z.string() }),
+  PartTimingSchema.extend({ kind: z.literal('thinking'), text: z.string() }),
   /** Text for the person, in Markdown. */
-  z.object({ kind: z.literal('text'), text: z.string() }),
+  PartTimingSchema.extend({ kind: z.literal('text'), text: z.string() }),
   /** A tool it ran, with what it was given and what came of it. */
-  z.object({
+  PartTimingSchema.extend({
     kind: z.literal('tool'),
     id: z.string(),
     tool: z.string(),

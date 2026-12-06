@@ -22,11 +22,17 @@ export const VISUAL_LANGUAGES = {
  */
 export const FILE_LINK_SCHEME = 'artemis-file:';
 
-/** Pictures of something, found on the web: one search per query. */
+/** The shapes of a picture strip's tiles: square (faces, things), photo, wide (places, scenes). */
+export const IMAGE_ASPECT_RATIOS = ['1:1', '5:4', '16:9'] as const;
+
+export type ImageAspectRatio = (typeof IMAGE_ASPECT_RATIOS)[number];
+
+/** Pictures of one subject, found on the web: one search per query, shown in one strip. */
 export const ImageGroupBlockSchema = z.object({
-  queries: z.array(z.string().trim().min(1).max(200)).min(1).max(6),
+  queries: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
   /** How many pictures each query shows. */
-  perQuery: z.number().int().min(1).max(4).default(1),
+  perQuery: z.number().int().min(1).max(8).default(1),
+  aspectRatio: z.enum(IMAGE_ASPECT_RATIOS).default('1:1'),
 });
 
 export type ImageGroupBlock = z.output<typeof ImageGroupBlockSchema>;
@@ -57,7 +63,14 @@ export const SpecSheetBlockSchema = z.object({
   title: z.string().trim().min(1).max(200),
   subtitle: z.string().max(200).optional(),
   rows: z
-    .array(z.object({ label: z.string().min(1).max(100), value: z.string().max(500) }))
+    .array(
+      z.object({
+        label: z.string().min(1).max(100),
+        value: z.string().max(500),
+        /** One of the facts that matter most: highlighted. */
+        emphasis: z.boolean().optional(),
+      }),
+    )
     .min(1)
     .max(40),
 });

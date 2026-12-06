@@ -1,8 +1,11 @@
 import type { RouteObject } from 'react-router';
 import { ARTEMIS_WEB_PATHS } from './app.paths';
 import { ArtemisLayout } from './features/layout/artemis-layout';
+import { SettingsLayout } from './features/settings/settings-layout';
+import { AdminSettingsPage } from './pages/admin-settings.page';
 import { ConversationPage } from './pages/conversation.page';
 import { ErrorPage } from './pages/error.page';
+import { MemorySettingsPage } from './pages/memory-settings.page';
 import { NewConversationPage } from './pages/new-conversation.page';
 import { SettingsPage } from './pages/settings.page';
 
@@ -13,7 +16,15 @@ export const appRoutes: RouteObject[] = [
     children: [
       { path: ARTEMIS_WEB_PATHS.home, Component: NewConversationPage },
       { path: ARTEMIS_WEB_PATHS.conversation, Component: ConversationPage },
-      { path: ARTEMIS_WEB_PATHS.settings, Component: SettingsPage },
+      {
+        path: ARTEMIS_WEB_PATHS.settings,
+        Component: SettingsLayout,
+        children: [
+          { index: true, Component: SettingsPage },
+          { path: ARTEMIS_WEB_PATHS.memorySettings, Component: MemorySettingsPage },
+          { path: ARTEMIS_WEB_PATHS.adminSettings, Component: AdminSettingsPage },
+        ],
+      },
     ],
   },
 ];

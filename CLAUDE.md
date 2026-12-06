@@ -48,7 +48,7 @@ The Git Bash shell can't run pnpm (its PATH points at the wrong Node): use it fo
 
 ## Settings
 
-The outside services are set by administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`) in Artemis › Settings (`ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Saved, a key never comes back: administrators see its last 4 characters, and saving without one keeps it. `GET /api/capabilities` says which are set.
+The outside services are set by administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`) in Artemis › Settings › Administration (`ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Saved, a key never comes back: administrators see its last 4 characters, and saving without one keeps it. `GET /api/capabilities` says which are set.
 
 | Service      | Setting                                       | Without it                                       |
 | ------------ | --------------------------------------------- | ------------------------------------------------ |
@@ -63,4 +63,4 @@ What each takes is `SERVICE_FIELDS` (contracts): the API and the web form both f
 
 When `ANTHROPIC_API_KEY`, `HINDSIGHT_URL` (with `HINDSIGHT_API_KEY`), `E2B_API_KEY` (with `E2B_API_URL`, `E2B_SANDBOX_URL`), `EXA_API_KEY`, `BRAVE_API_KEY` or `TYPESAFE_API_KEY` name a service not yet set, Artemis starts with it (`seed`): a deployment configured once, which administrators change afterwards. In development put them in `api/.env.local`, which git ignores. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 
-Each person's preferences (instructions, memory, default effort) are theirs, in Artemis › Settings too.
+Each person's preferences (instructions, memory, default effort) and memories are theirs, in the other tabs of Artemis › Settings.

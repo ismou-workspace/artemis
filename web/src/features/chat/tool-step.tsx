@@ -9,10 +9,12 @@ import {
   Stack,
 } from '@ismou-workspace/ui';
 import {
+  BrainIcon,
   FileArrowDownIcon,
   FileTextIcon,
   GlobeIcon,
   MagnifyingGlassIcon,
+  NotePencilIcon,
   PencilSimpleLineIcon,
   TerminalWindowIcon,
   WrenchIcon,
@@ -56,10 +58,20 @@ export function ToolStep({ part }: { part: ToolPart }) {
     },
     [TOOL_NAMES.readFile]: { icon: <FileTextIcon />, title: t.opened(path) },
     [TOOL_NAMES.writeFile]: { icon: <PencilSimpleLineIcon />, title: t.wrote(path) },
+    [TOOL_NAMES.editFile]: { icon: <NotePencilIcon />, title: t.edited(path) },
     [TOOL_NAMES.shareFile]: {
       icon: <FileArrowDownIcon />,
       title: t.shared(inputText(part, 'name') || path),
     },
+    [TOOL_NAMES.searchMemory]: {
+      icon: <BrainIcon />,
+      title: t.searchedMemory(inputText(part, 'query')),
+    },
+    [TOOL_NAMES.askMemory]: {
+      icon: <BrainIcon />,
+      title: t.askedMemory(inputText(part, 'question')),
+    },
+    [TOOL_NAMES.saveMemory]: { icon: <BrainIcon />, title: t.savedMemory },
   };
   const { icon, title } = described[part.tool] ?? {
     icon: <WrenchIcon />,

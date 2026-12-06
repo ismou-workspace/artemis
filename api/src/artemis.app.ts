@@ -21,7 +21,8 @@ import { createTypesafeClient } from './modules/effort/typesafe.client';
 import { createConversationFileRepository } from './modules/files/conversation-file.repository';
 import { createConversationFileRoutes } from './modules/files/conversation-file.routes';
 import { createConversationFileService } from './modules/files/conversation-file.service';
-import { createHindsightClient } from './modules/memory/hindsight.client';
+import { createActiveConversationRepository } from './modules/memory/active-conversation.repository';
+import { createHindsightClient, type HindsightClient } from './modules/memory/hindsight.client';
 import { createMemoryRoutes } from './modules/memory/memory.routes';
 import { createMemoryService } from './modules/memory/memory.service';
 import { createAccountPreferenceRepository } from './modules/preferences/account-preference.repository';
@@ -40,8 +41,11 @@ import { createWebLookupRepository } from './modules/visuals/web-lookup.reposito
 import { createWebPictureRepository } from './modules/visuals/web-picture.repository';
 import { createExaClient } from './modules/web-search/exa.client';
 
-/** How often memory learns from the conversations that went quiet. */
-const MEMORY_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+/**
+ * How often memory looks for the conversations people left, and whether it is time for its
+ * nightly consolidation.
+ */
+const MEMORY_SWEEP_INTERVAL_MS = 60 * 1000;
 
 /** How often attachments people gave up on, and stale web lookups, are dropped. */
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
@@ -65,6 +69,8 @@ export interface ArtemisAppOptions {
   typesafeFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to the open web (tests). Defaults to a fetch reaching public addresses only. */
   webFetch?: WebFetch;
+  /** Replaces the Hindsight client (tests). */
+  hindsight?: HindsightClient;
   /** Runs the background work (memory, cleanups) on a timer. Off in tests. */
   background?: boolean;
 }
@@ -104,6 +110,7 @@ export function createArtemisApp({
   braveFetch,
   typesafeFetch,
   webFetch,
+  hindsight = createHindsightClient(),
   background = false,
 }: ArtemisAppOptions) {
   const log = logger ?? createSilentLogger();
@@ -146,11 +153,12 @@ export function createArtemisApp({
     logger: log,
   });
   const memoryService = createMemoryService({
-    hindsight: createHindsightClient(),
+    hindsight,
     settings: settingsService,
     preferences: preferencesService,
     conversations,
     messages,
+    active: createActiveConversationRepository(database),
     turns,
     logger: log,
   });
@@ -203,6 +211,11 @@ export function createArtemisApp({
       timers.push(timer);
     };
     every(MEMORY_SWEEP_INTERVAL_MS, () => memoryService.memorizeIdle(), 'Memorizing conversations');
+    every(
+      MEMORY_SWEEP_INTERVAL_MS,
+      () => memoryService.consolidateNightly(),
+      'Consolidating memory',
+    );
     every(CLEANUP_INTERVAL_MS, () => fileService.sweepUnlinked(), 'Dropping unused attachments');
     every(CLEANUP_INTERVAL_MS, () => visualsService.sweep(), 'Dropping stale web lookups');
   }
