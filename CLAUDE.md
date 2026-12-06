@@ -1,6 +1,6 @@
 # Artemis
 
-An app of Ismou. An assistant to talk with: it answers with Anthropic's Claude, searches and reads the web (Exa), runs code and makes files (E2B), shows pictures and products (Brave Search), remembers each person (Hindsight), and lets TypeSafe pick how much Claude thinks (effort `auto`).
+An app of Ismou. An assistant to talk with, its conversations grouped in projects if people like: it answers with Anthropic's Claude, searches and reads the web (Exa), runs code and makes files (E2B), shows pictures and products (Brave Search), remembers each person (Hindsight), and lets TypeSafe pick how much Claude thinks (effort `auto`).
 
 - `api/`: its server (Hono, `@ismou-workspace/app-server`), which serves the built web client
 - `web/`: its web client (Vite, React, `@ismou-workspace/app-react`, `@ismou-workspace/ui`)

@@ -7,6 +7,7 @@ import { ConversationPage } from './pages/conversation.page';
 import { ErrorPage } from './pages/error.page';
 import { MemorySettingsPage } from './pages/memory-settings.page';
 import { NewConversationPage } from './pages/new-conversation.page';
+import { ProjectPage } from './pages/project.page';
 import { SettingsPage } from './pages/settings.page';
 
 export const appRoutes: RouteObject[] = [
@@ -16,6 +17,7 @@ export const appRoutes: RouteObject[] = [
     children: [
       { path: ARTEMIS_WEB_PATHS.home, Component: NewConversationPage },
       { path: ARTEMIS_WEB_PATHS.conversation, Component: ConversationPage },
+      { path: ARTEMIS_WEB_PATHS.project, Component: ProjectPage },
       {
         path: ARTEMIS_WEB_PATHS.settings,
         Component: SettingsLayout,

@@ -22,6 +22,10 @@ export interface ConversationChatProps {
   conversation?: Conversation;
   /** Shown before the first message. */
   intro?: React.ReactNode;
+  /** Shown under the composer before the first message. */
+  introFooter?: React.ReactNode;
+  /** A new conversation: the project it starts in. */
+  projectId?: string;
   /** Claude is set up: messages can be sent. */
   canSend: boolean;
 }
@@ -30,7 +34,13 @@ export interface ConversationChatProps {
  * A conversation and its composer: the version shown, the answer being written as it is
  * written, and what can be done with each message (copy, edit, write again, other versions).
  */
-export function ConversationChat({ conversation, intro, canSend }: ConversationChatProps) {
+export function ConversationChat({
+  conversation,
+  intro,
+  introFooter,
+  projectId,
+  canSend,
+}: ConversationChatProps) {
   const t = useMessages().chat;
   const conversationId = conversation?.id;
   const messages = conversation?.messages ?? [];
@@ -55,7 +65,14 @@ export function ConversationChat({ conversation, intro, canSend }: ConversationC
     if (conversationId) selectBranch.mutate({ conversationId, messageId });
   };
   const sendMessage = ({ text, fileIds }: ComposedMessage) =>
-    start({ kind: 'message', parentId: last?.id ?? null, text, fileIds, effort: pickedEffort });
+    start({
+      kind: 'message',
+      parentId: last?.id ?? null,
+      text,
+      fileIds,
+      effort: pickedEffort,
+      projectId: conversationId === undefined ? projectId : undefined,
+    });
 
   return (
     <FileDropZone
@@ -86,6 +103,7 @@ export function ConversationChat({ conversation, intro, canSend }: ConversationC
           </Stack>
         }
         intro={messages.length === 0 ? intro : undefined}
+        introFooter={introFooter}
       >
         {messages.map((message, index) => {
           const latest = index === messages.length - 1;

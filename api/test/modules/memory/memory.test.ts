@@ -36,6 +36,7 @@ function setup({ memory = true } = {}) {
     conversations,
     messages: createMessageRepository(test.database),
     active: createActiveConversationRepository(test.database),
+    projects: { find: () => undefined },
     turns: { isRunning: () => false },
     logger: createSilentLogger(),
     timeZone: 'UTC',

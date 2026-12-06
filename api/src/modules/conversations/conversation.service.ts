@@ -2,6 +2,7 @@ import type {
   Conversation,
   ConversationFile,
   ConversationSummary,
+  ConversationUpdate,
   Message,
 } from '@ismou-workspace/artemis-contracts';
 import { HTTPException } from 'hono/http-exception';
@@ -11,6 +12,7 @@ import {
   toConversationFile,
 } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
+import type { ProjectService } from '../projects/project.service';
 import type { SandboxService } from '../sandbox/sandbox.service';
 import { answerParts } from './answer-parts';
 import {
@@ -34,11 +36,13 @@ export interface ConversationServiceOptions {
   turns: Pick<TurnRegistry, 'isRunning' | 'stop'>;
   sandboxes: Pick<SandboxService, 'discard'>;
   memory: Pick<MemoryService, 'forgetConversation'>;
+  projects: Pick<ProjectService, 'getOwned'>;
 }
 
 /**
  * The conversations of each account, read and arranged by their owner only: the version
- * shown, renamed, deleted with everything they left (files, sandbox, what memory kept).
+ * shown, renamed, moved into a project or out of it, deleted with everything they left (files,
+ * sandbox, what memory kept).
  */
 export function createConversationService({
   conversations,
@@ -47,6 +51,7 @@ export function createConversationService({
   turns,
   sandboxes,
   memory,
+  projects,
 }: ConversationServiceOptions) {
   function getRecord(accountId: string, conversationId: string): ConversationRecord {
     const record = conversations.find(conversationId);
@@ -123,10 +128,16 @@ export function createConversationService({
       return view(getRecord(accountId, conversationId));
     },
 
-    rename(accountId: string, conversationId: string, title: string): ConversationSummary {
+    /** Renames the conversation, or moves it into one of the account's projects, or out. */
+    update(accountId: string, conversationId: string, update: ConversationUpdate) {
       const record = getRecord(accountId, conversationId);
-      conversations.update(record.id, { title });
-      return toConversationSummary({ ...record, title });
+      if (update.projectId) projects.getOwned(accountId, update.projectId);
+      const changes = {
+        ...(update.title !== undefined && { title: update.title }),
+        ...(update.projectId !== undefined && { projectId: update.projectId }),
+      };
+      conversations.update(record.id, changes);
+      return toConversationSummary({ ...record, ...changes }) satisfies ConversationSummary;
     },
 
     /** Shows another version of a message, and the conversation from it by its latest answers. */

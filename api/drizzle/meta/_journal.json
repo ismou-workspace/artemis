@@ -15,6 +15,13 @@
       "when": 1796556151852,
       "tag": "0001_active_conversations",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796556730746,
+      "tag": "0002_projects",
+      "breakpoints": true
     }
   ]
 }

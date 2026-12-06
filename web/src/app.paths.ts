@@ -6,6 +6,8 @@ export const ARTEMIS_WEB_PATHS = {
   home: '/',
   /** One conversation, the version shown. */
   conversation: '/conversations/:conversationId',
+  /** A new conversation in a project, over the project's conversations and files. */
+  project: '/projects/:projectId',
   /** The settings: the account's preferences. */
   settings: '/settings',
   /** The settings: what Artemis remembers about the account. */
@@ -16,3 +18,6 @@ export const ARTEMIS_WEB_PATHS = {
 
 export const conversationPath = (conversationId: string) =>
   fillPath(ARTEMIS_WEB_PATHS.conversation, { conversationId });
+
+export const projectPath = (projectId: string) =>
+  fillPath(ARTEMIS_WEB_PATHS.project, { projectId });

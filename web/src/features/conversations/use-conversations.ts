@@ -5,8 +5,8 @@ import {
   deleteConversation,
   fetchConversation,
   fetchConversations,
-  renameConversation,
   selectBranch,
+  updateConversation,
 } from '../../api/conversations.api';
 
 export const conversationQueryKeys = {
@@ -46,7 +46,8 @@ export function useRefreshConversation() {
   );
 }
 
-export function useRenameConversation() {
+/** Renames a conversation, or moves it into a project or out of it. */
+export function useUpdateConversation() {
   const refresh = useRefreshConversation();
   return useMutation({
     mutationFn: ({
@@ -55,7 +56,7 @@ export function useRenameConversation() {
     }: {
       conversationId: string;
       update: ConversationUpdate;
-    }) => renameConversation(conversationId, update),
+    }) => updateConversation(conversationId, update),
     onSuccess: (_summary, { conversationId }) => refresh(conversationId),
   });
 }

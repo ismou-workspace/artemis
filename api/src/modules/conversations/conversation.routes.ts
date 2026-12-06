@@ -18,7 +18,10 @@ export interface ConversationRoutesOptions {
   requirePermissions: Platform['requirePermissions'];
 }
 
-/** The signed-in account's conversations: listed, read, renamed, deleted, shown in another version. */
+/**
+ * The signed-in account's conversations: listed, read, renamed, moved between projects, deleted,
+ * shown in another version.
+ */
 export function createConversationRoutes({
   conversationService,
   requirePermissions,
@@ -47,10 +50,10 @@ export function createConversationRoutes({
       validate('param', ConversationParamsSchema),
       validate('json', ConversationUpdateSchema),
       (context) => {
-        const summary = conversationService.rename(
+        const summary = conversationService.update(
           context.get('current').account.id,
           context.req.valid('param').conversationId,
-          context.req.valid('json').title,
+          context.req.valid('json'),
         );
         return context.json(summary satisfies ConversationSummary);
       },

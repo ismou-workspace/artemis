@@ -18,6 +18,8 @@ export const conversations = sqliteTable(
     accountId: text().notNull(),
     /** Named after its first message; `null` until then. */
     title: text(),
+    /** The project it belongs to (`projects.id`), if any. */
+    projectId: text(),
     /** The effort of its latest answer, which the next one keeps unless told otherwise. */
     effort: text().$type<Effort>().notNull(),
     /**
@@ -37,5 +39,8 @@ export const conversations = sqliteTable(
     createdAt: integer({ mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer({ mode: 'timestamp_ms' }).notNull(),
   },
-  (table) => [index('conversations_account_updated_index').on(table.accountId, table.updatedAt)],
+  (table) => [
+    index('conversations_account_updated_index').on(table.accountId, table.updatedAt),
+    index('conversations_project_index').on(table.projectId),
+  ],
 );

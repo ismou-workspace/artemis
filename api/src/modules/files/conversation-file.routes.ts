@@ -29,7 +29,10 @@ function contentDisposition(disposition: 'inline' | 'attachment', name: string):
 }
 
 /** The headers of a file's content: only what browsers render harmlessly keeps its type. */
-function contentHeaders(file: ConversationFile, stored: Response): Headers {
+export function contentHeaders(
+  file: Pick<ConversationFile, 'name' | 'contentType'>,
+  stored: Response,
+): Headers {
   const type = file.contentType.split(';')[0]?.trim() ?? '';
   const inline = INLINE_TYPES.includes(type);
   const headers = new Headers({

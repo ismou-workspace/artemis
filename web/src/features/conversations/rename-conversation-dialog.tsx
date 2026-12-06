@@ -18,7 +18,7 @@ import {
 import { parseForm } from '@ismou-workspace/web-kit';
 import { type FormEvent, useState } from 'react';
 import { useMessages } from '../../translations';
-import { useRenameConversation } from './use-conversations';
+import { useUpdateConversation } from './use-conversations';
 
 interface RenameFormProps {
   conversation: ConversationSummary;
@@ -27,7 +27,7 @@ interface RenameFormProps {
 
 function RenameForm({ conversation, onRenamed }: RenameFormProps) {
   const t = useMessages();
-  const rename = useRenameConversation();
+  const rename = useUpdateConversation();
   const [title, setTitle] = useState(conversation.title ?? '');
   const [error, setError] = useState<string>();
 

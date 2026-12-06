@@ -12,6 +12,9 @@ export const SANDBOX_UPLOADS_FOLDER = '/home/user/uploads';
 /** The folder commands run in. */
 export const SANDBOX_HOME = '/home/user';
 
+/** Where the files of a conversation's project lie in its sandbox, as they are at each turn. */
+export const SANDBOX_PROJECT_FOLDER = '/home/user/project';
+
 /** The E2B account sandboxes go on: E2B's cloud, or a self-hosted E2B at its addresses. */
 export interface E2bAccount {
   apiKey: string;

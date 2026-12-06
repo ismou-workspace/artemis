@@ -24,7 +24,8 @@ export function fetchConversation(conversationId: string, signal?: AbortSignal) 
   });
 }
 
-export function renameConversation(conversationId: string, update: ConversationUpdate) {
+/** Renames a conversation, or moves it into a project or out of it. */
+export function updateConversation(conversationId: string, update: ConversationUpdate) {
   return fetchJson(
     withId(ARTEMIS_API_PATHS.conversation, conversationId),
     ConversationSummarySchema,

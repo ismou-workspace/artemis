@@ -8,6 +8,8 @@ export { messages } from '../modules/conversations/message.entity';
 export { conversationFiles } from '../modules/files/conversation-file.entity';
 export { activeConversations } from '../modules/memory/active-conversation.entity';
 export { accountPreferences } from '../modules/preferences/account-preference.entity';
+export { projects } from '../modules/projects/project.entity';
+export { projectFiles } from '../modules/projects/project-file.entity';
 export { serviceCredentials } from '../modules/settings/service-credential.entity';
 export { webLookups } from '../modules/visuals/web-lookup.entity';
 export { webPictures } from '../modules/visuals/web-picture.entity';

@@ -9,6 +9,7 @@ export interface ConversationRecord {
   id: string;
   accountId: string;
   title: string | null;
+  projectId: string | null;
   effort: Effort;
   systemPrompt: string;
   tools: Tool[];
@@ -21,18 +22,29 @@ export interface ConversationRecord {
 
 export type NewConversation = Pick<
   ConversationRecord,
-  'accountId' | 'effort' | 'systemPrompt' | 'tools'
+  'accountId' | 'projectId' | 'effort' | 'systemPrompt' | 'tools'
 >;
 
 export type ConversationChanges = Partial<
   Pick<
     ConversationRecord,
-    'title' | 'effort' | 'activeLeafId' | 'memorizedLeafId' | 'sandboxId' | 'updatedAt'
+    | 'title'
+    | 'projectId'
+    | 'effort'
+    | 'activeLeafId'
+    | 'memorizedLeafId'
+    | 'sandboxId'
+    | 'updatedAt'
   >
 >;
 
 export function toConversationSummary(record: ConversationRecord): ConversationSummary {
-  return { id: record.id, title: record.title, updatedAt: record.updatedAt.toISOString() };
+  return {
+    id: record.id,
+    title: record.title,
+    projectId: record.projectId,
+    updatedAt: record.updatedAt.toISOString(),
+  };
 }
 
 export function createConversationRepository(database: ArtemisDatabase) {
@@ -83,6 +95,15 @@ export function createConversationRepository(database: ArtemisDatabase) {
 
     update(conversationId: string, changes: ConversationChanges): void {
       database.update(conversations).set(changes).where(eq(conversations.id, conversationId)).run();
+    },
+
+    /** Takes the project's conversations out of it: the project is deleted. */
+    clearProject(projectId: string): void {
+      database
+        .update(conversations)
+        .set({ projectId: null })
+        .where(eq(conversations.projectId, projectId))
+        .run();
     },
 
     delete(conversationId: string): void {

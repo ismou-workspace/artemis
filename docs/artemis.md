@@ -4,7 +4,7 @@ Artemis is an assistant to talk with. It answers with Anthropic's Claude, search
 
 ## What it declares
 
-Its manifest asks for `account:read` only: signing in needs the account (its name, its language). Conversations, their files and preferences are each account's own, never shared: they are no entities (`types: []`) and need no other permission. Its files lie on the core storage, as private files of the app.
+Its manifest asks for `account:read` only: signing in needs the account (its name, its language). Conversations, projects, their files and preferences are each account's own, never shared: they are no entities (`types: []`) and need no other permission. Its files (attachments, files Claude shares, projects' files) lie on the core storage, as private files of the app.
 
 ## Conversations
 
@@ -12,7 +12,19 @@ A conversation is a tree of messages: editing a message of the person, or retryi
 
 The first message names the conversation: Claude writes a title of six words at most, or the message's start names it when Claude gives none. People rename and delete conversations from the sidebar; deleting one deletes its files and its sandbox.
 
+A conversation may belong to one of the account's projects (`projectId`): it starts in one from the project's page, and people move it into a project or out of it from its menu in the sidebar (`PATCH` with `projectId`).
+
 A conversation keeps the system prompt and tools it started with, word for word: Claude's earlier reasoning (its thinking blocks, the cache) holds only with the same ones. Its context (what memory recalls, which attachments read as text, which services work) is written once, with the person's message, and sent as it was from then on.
+
+## Projects
+
+A project (`ARTEMIS_API_PATHS.projects`) groups conversations of one subject under a name and a colour of the palette, with instructions and files they share. People make, change and delete projects from the sidebar's Projects section; a project's page offers a new conversation in it, over its conversations and its files.
+
+- Its instructions (4,000 characters at most) are given to Claude with each message of its conversations, in their context (`<project_instructions>`), with the list of its files.
+- Its files (100 at most, one per name: a file added under a name already taken replaces it) are added by people (`ARTEMIS_API_PATHS.projectFiles`, 25 MB at most) or saved by Claude from the sandbox (`save_to_project`, 50 MB at most), and kept on the core storage. At each message of a conversation of the project, its sandbox's `/home/user/project` is written again with the project's files as they are: a file Claude changes there is saved only once it saves it.
+- Deleting a project deletes its files; its conversations stay, outside any project.
+
+Memory is not split by project: what Artemis learns in a project's conversation is the person's, and it is told in which project it was said.
 
 ## Turns
 
@@ -41,14 +53,16 @@ People choose the effort of each message; their preferences give new conversatio
 
 Claude is given these tools; each input is checked against its schema (`TOOL_INPUT_SCHEMAS`) before it runs, and a tool whose service isn't set answers so.
 
-| Tool          | What                                                        | Service |
-| ------------- | ----------------------------------------------------------- | ------- |
-| `web_search`  | searches the web: pages with their best passages            | Exa     |
-| `web_fetch`   | reads a web page's text                                     | Exa     |
-| `run_command` | runs a Bash command in the conversation's sandbox (≤ 600 s) | E2B     |
-| `read_file`   | reads a file of the sandbox: text, or a picture shown       | E2B     |
-| `write_file`  | writes a text file in the sandbox                           | E2B     |
-| `share_file`  | gives the person a file of the sandbox, kept with the chat  | E2B     |
+| Tool              | What                                                        | Service |
+| ----------------- | ----------------------------------------------------------- | ------- |
+| `web_search`      | searches the web: pages with their best passages            | Exa     |
+| `web_fetch`       | reads a web page's text                                     | Exa     |
+| `run_command`     | runs a Bash command in the conversation's sandbox (≤ 600 s) | E2B     |
+| `read_file`       | reads a file of the sandbox: text, or a picture shown       | E2B     |
+| `write_file`      | writes a text file in the sandbox                           | E2B     |
+| `edit_file`       | replaces one passage of a text file of the sandbox          | E2B     |
+| `share_file`      | gives the person a file of the sandbox, kept with the chat  | E2B     |
+| `save_to_project` | saves a file of the sandbox to the conversation's project   | E2B     |
 
 Each conversation has its own E2B sandbox, made when Claude first uses it: in E2B's cloud, or on a self-hosted E2B when its address is set (see [Artemis external services](https://github.com/ismou-workspace/artemis-external-services)). It pauses after 10 minutes unused, its files kept, resumes when used again, and is kept paused for 30 days; files the person attached are copied into it (`/home/user/uploads`). A file Claude shares is linked in its text as `artemis-file:<id>`, which the web client turns into the file's address.
 
@@ -101,4 +115,4 @@ What each service takes is `SERVICE_FIELDS` (contracts): its address (none, opti
 
 ## Deleting an account
 
-When the core announces an account's deletion, Artemis deletes its conversations (their sandboxes too), its files, its preferences and its memory bank.
+When the core announces an account's deletion, Artemis deletes its conversations (their sandboxes too), its projects, its files, its preferences and its memory bank.

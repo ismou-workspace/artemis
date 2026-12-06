@@ -77,6 +77,20 @@ export {
   TurnStartedSchema,
 } from './artemis-api';
 export {
+  MAX_PROJECT_FILES,
+  MAX_PROJECT_INSTRUCTIONS_LENGTH,
+  MAX_PROJECT_NAME_LENGTH,
+  PROJECT_COLORS,
+  type Project,
+  type ProjectColor,
+  ProjectColorSchema,
+  type ProjectFile,
+  ProjectFileSchema,
+  type ProjectInput,
+  ProjectInputSchema,
+  ProjectSchema,
+} from './projects';
+export {
   FILE_LINK_SCHEME,
   type ImageGroupBlock,
   ImageGroupBlockSchema,

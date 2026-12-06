@@ -1,11 +1,18 @@
+import { posix } from 'node:path';
 import type { Sandbox } from 'e2b';
-import type { ConversationFileRecord } from '../files/conversation-file.repository';
 import type { SandboxService } from '../sandbox/sandbox.service';
 
-/** A file people attached, and where it goes in the sandbox. */
+/** A file to put in the sandbox, and where. */
 export interface SandboxUpload {
-  file: ConversationFileRecord;
   path: string;
+  content: () => Promise<Uint8Array>;
+}
+
+/** A folder the sandbox holds as it is outside: emptied and written again at each turn. */
+export interface SandboxMirror {
+  folder: string;
+  /** Its files, by name. */
+  files: readonly { name: string; content: () => Promise<Uint8Array> }[];
 }
 
 /** The sandbox a turn uses, opened when a tool first needs it. */
@@ -23,14 +30,15 @@ export interface SandboxSessionOptions {
   sandboxId: string | null;
   /** The attachments of the version answered, put in the sandbox when missing. */
   uploads: readonly SandboxUpload[];
-  content: (file: ConversationFileRecord) => Promise<Uint8Array>;
+  /** The files of the conversation's project, if it is in one. */
+  mirror?: SandboxMirror;
   /** Records the conversation's new sandbox. */
   onCreated: (sandboxId: string) => void;
 }
 
 /**
  * The conversation's sandbox for one turn: resumed (or made) once, on first use, with the files
- * people attached in it.
+ * people attached in it, and its project's files as they are now.
  */
 export function createSandboxSession({
   sandboxes,
@@ -38,7 +46,7 @@ export function createSandboxSession({
   accountId,
   sandboxId,
   uploads,
-  content,
+  mirror,
   onCreated,
 }: SandboxSessionOptions) {
   let opening: Promise<OpenSandbox | undefined> | undefined;
@@ -50,7 +58,14 @@ export function createSandboxSession({
     if (created) onCreated(sandbox.sandboxId);
     for (const upload of uploads) {
       if (created || !(await sandbox.files.exists(upload.path))) {
-        await sandbox.files.write(upload.path, await content(upload.file));
+        await sandbox.files.write(upload.path, await upload.content());
+      }
+    }
+    if (mirror) {
+      if (await sandbox.files.exists(mirror.folder)) await sandbox.files.remove(mirror.folder);
+      await sandbox.files.makeDir(mirror.folder);
+      for (const file of mirror.files) {
+        await sandbox.files.write(posix.join(mirror.folder, file.name), await file.content());
       }
     }
     return { sandbox, renewed: created && sandboxId !== null };

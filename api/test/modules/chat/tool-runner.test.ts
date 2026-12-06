@@ -1,6 +1,6 @@
 import { FileType, type Sandbox } from 'e2b';
 import { describe, expect, it } from 'vitest';
-import { createToolRunner } from '../../../src/modules/chat/tool-runner';
+import { createToolRunner, type ToolRunnerOptions } from '../../../src/modules/chat/tool-runner';
 import type { ExaClient } from '../../../src/modules/web-search/exa.client';
 
 /** A sandbox whose files live in memory: only what the file tools use. */
@@ -23,8 +23,8 @@ function sandboxWith(files: Record<string, string | Uint8Array>) {
         if (!content) throw new Error(`${path} does not exist.`);
         return content;
       },
-      async write(path: string, content: string) {
-        stored.set(path, new TextEncoder().encode(content));
+      async write(path: string, content: string | Uint8Array) {
+        stored.set(path, typeof content === 'string' ? new TextEncoder().encode(content) : content);
       },
     },
   } as unknown as Sandbox;
@@ -32,7 +32,7 @@ function sandboxWith(files: Record<string, string | Uint8Array>) {
   return { sandbox, text };
 }
 
-function runnerFor(sandbox: Sandbox) {
+function runnerFor(sandbox: Sandbox, options: Partial<ToolRunnerOptions> = {}) {
   return createToolRunner({
     settings: { find: () => undefined },
     exa: {} as ExaClient,
@@ -42,9 +42,12 @@ function runnerFor(sandbox: Sandbox) {
       search: () => Promise.resolve([]),
       ask: () => Promise.resolve(''),
     },
+    projects: { save: () => Promise.reject(new Error('No project in these tests.')) },
+    project: undefined,
     sandbox: { get: async () => ({ sandbox, renewed: false }) },
     accountId: 'account',
     conversationId: 'conversation',
+    ...options,
   });
 }
 
@@ -92,5 +95,41 @@ describe('editing a file in the sandbox', () => {
     );
     expect(outcome.isError).toBe(true);
     expect(outcome.content).toContain('binary');
+  });
+});
+
+describe('saving a file to the project', () => {
+  it('keeps it in the project, and in the project folder of the sandbox', async () => {
+    const { sandbox, text } = sandboxWith({ '/home/user/out/report.csv': 'a,b\n1,2\n' });
+    const saved: { projectId: string; name: string; contentType: string }[] = [];
+    const runner = runnerFor(sandbox, {
+      project: { id: 'project', name: 'Garden' },
+      projects: {
+        async save(projectId, file) {
+          saved.push({ projectId, name: file.name, contentType: file.contentType });
+          return {
+            id: 'file',
+            name: file.name,
+            contentType: file.contentType,
+            size: file.content.byteLength,
+            origin: 'assistant',
+            updatedAt: new Date().toISOString(),
+          };
+        },
+      },
+    });
+
+    const outcome = await runner.run('save_to_project', { path: 'out/report.csv' }, signal);
+
+    expect(outcome.isError).toBe(false);
+    expect(saved).toEqual([{ projectId: 'project', name: 'report.csv', contentType: 'text/csv' }]);
+    expect(text('/home/user/project/report.csv')).toBe('a,b\n1,2\n');
+  });
+
+  it('is refused outside a project', async () => {
+    const { sandbox } = sandboxWith({ '/home/user/report.csv': 'a' });
+    const outcome = await runnerFor(sandbox).run('save_to_project', { path: 'report.csv' }, signal);
+    expect(outcome.isError).toBe(true);
+    expect(outcome.content).toBe('This conversation is not in a project.');
   });
 });

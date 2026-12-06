@@ -40,6 +40,10 @@ import type { ConversationFileRecord } from '../files/conversation-file.reposito
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
 import type { PreferencesService } from '../preferences/preferences.service';
+import type { ProjectRecord } from '../projects/project.repository';
+import type { ProjectService } from '../projects/project.service';
+import type { ProjectFileRecord } from '../projects/project-file.repository';
+import { SANDBOX_PROJECT_FOLDER } from '../sandbox/e2b-sandbox.client';
 import type { SandboxService } from '../sandbox/sandbox.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { ExaClient } from '../web-search/exa.client';
@@ -201,15 +205,24 @@ function deltaText(delta: { type: string; text?: string; thinking?: string }): s
 function uploadsOf(
   path: readonly MessageRecord[],
   found: ReadonlyMap<string, ConversationFileRecord>,
+  contentOf: (file: ConversationFileRecord) => Promise<Uint8Array>,
 ): SandboxUpload[] {
   return path.flatMap((message) =>
     message.author === 'person'
       ? message.content.attachments.flatMap((attachment) => {
           const file = found.get(attachment.fileId);
-          return file && attachment.sandboxPath ? [{ file, path: attachment.sandboxPath }] : [];
+          return file && attachment.sandboxPath
+            ? [{ path: attachment.sandboxPath, content: () => contentOf(file) }]
+            : [];
         })
       : [],
   );
+}
+
+/** A conversation's project, with its files as they are now. */
+interface JobProject {
+  record: ProjectRecord;
+  files: ProjectFileRecord[];
 }
 
 /** The messages of the answer so far, after the conversation's history. */
@@ -227,6 +240,7 @@ export interface TurnServiceOptions {
   preferences: Pick<PreferencesService, 'get'>;
   settings: Pick<ServiceSettingsService, 'find' | 'get' | 'capabilities'>;
   memory: Pick<MemoryService, 'recall' | 'enabledFor' | 'search' | 'ask' | 'activate' | 'answered'>;
+  projects: Pick<ProjectService, 'getOwned' | 'find' | 'filesOf' | 'content' | 'save'>;
   effort: Pick<EffortService, 'levelFor'>;
   sandboxes: Pick<SandboxService, 'open' | 'available'>;
   anthropic: AnthropicClient;
@@ -247,6 +261,7 @@ export function createTurnService({
   preferences,
   settings,
   memory,
+  projects,
   effort,
   sandboxes,
   anthropic,
@@ -309,6 +324,7 @@ export function createTurnService({
       record ??
       conversations.create({
         accountId: asker.accountId,
+        projectId: input.projectId ? projects.getOwned(asker.accountId, input.projectId).id : null,
         effort: asked,
         systemPrompt: systemPromptFor({
           name: asker.name,
@@ -371,6 +387,7 @@ export function createTurnService({
   async function prepare(
     job: Job,
     contentOf: (file: ConversationFileRecord) => Promise<Uint8Array>,
+    project: JobProject | undefined,
   ): Promise<PersonContent> {
     const { person, conversation } = job;
     const found = new Map(
@@ -399,6 +416,11 @@ export function createTurnService({
         memory: memory.enabledFor(conversation.accountId),
         memories,
         attachments: entries,
+        project: project && {
+          name: project.record.name,
+          instructions: project.record.instructions,
+          files: project.files,
+        },
       }),
     };
     messages.updatePerson(person.id, content);
@@ -525,6 +547,14 @@ export function createTurnService({
     let running: AnswerStep | undefined;
     let tools: ToolRunner | undefined;
 
+    const projectRecord = conversation.projectId
+      ? projects.find(conversation.projectId)
+      : undefined;
+    const project: JobProject | undefined = projectRecord && {
+      record: projectRecord,
+      files: projects.filesOf(projectRecord.id),
+    };
+
     try {
       // The level is decided while the message's context is written: Jev reads what was said.
       const deciding = effort.levelFor(
@@ -533,7 +563,7 @@ export function createTurnService({
       );
       const personContent = job.person.content.context
         ? job.person.content
-        : await untilAborted(prepare(job, contentOf), handle.signal);
+        : await untilAborted(prepare(job, contentOf, project), handle.signal);
       if (personContent.memories.length > 0) {
         const part: AssistantPart = {
           kind: 'memory',
@@ -564,12 +594,14 @@ export function createTurnService({
       const history = historyFor(path, attachments);
       const level = await untilAborted(deciding, handle.signal);
       messages.updateAnswer(answer.id, { effortLevel: level });
-      const uploads = uploadsOf(path, attached);
+      const uploads = uploadsOf(path, attached, contentOf);
       tools = createToolRunner({
         settings,
         exa,
         files,
         memory,
+        projects,
+        project: project && { id: project.record.id, name: project.record.name },
         accountId: conversation.accountId,
         conversationId: conversation.id,
         sandbox: createSandboxSession({
@@ -578,7 +610,13 @@ export function createTurnService({
           accountId: conversation.accountId,
           sandboxId: conversation.sandboxId,
           uploads,
-          content: contentOf,
+          mirror: project && {
+            folder: SANDBOX_PROJECT_FOLDER,
+            files: project.files.map((file) => ({
+              name: file.name,
+              content: () => projects.content(file),
+            })),
+          },
           onCreated: (sandboxId) => conversations.update(conversation.id, { sandboxId }),
         }),
       });

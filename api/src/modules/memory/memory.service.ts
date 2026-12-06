@@ -11,6 +11,7 @@ import type { MessageRepository } from '../conversations/message.repository';
 import { createMessageTree } from '../conversations/message-tree';
 import { transcriptOf } from '../conversations/transcript';
 import type { PreferencesService } from '../preferences/preferences.service';
+import type { ProjectRepository } from '../projects/project.repository';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { ActiveConversationRepository } from './active-conversation.repository';
 import type { HindsightClient, HindsightServer } from './hindsight.client';
@@ -42,9 +43,10 @@ function operationIdOf(seed: string): string {
 }
 
 /** What memory is told about a conversation it learns from. */
-function contextOf(conversation: ConversationRecord): string {
+function contextOf(conversation: ConversationRecord, projectName: string | undefined): string {
   const named = conversation.title ? `, in the conversation “${conversation.title}”` : '';
-  return `A private conversation between a person and Artemis, their assistant${named}.`;
+  const project = projectName ? `, in their project “${projectName}”` : '';
+  return `A private conversation between a person and Artemis, their assistant${named}${project}.`;
 }
 
 /** The hour and the day it is in `timeZone`. */
@@ -72,6 +74,7 @@ export interface MemoryServiceOptions {
   conversations: ConversationRepository;
   messages: Pick<MessageRepository, 'listByConversation'>;
   active: ActiveConversationRepository;
+  projects: Pick<ProjectRepository, 'find'>;
   turns: Pick<TurnRegistry, 'isRunning'>;
   logger: Logger;
   /** The time zone of the nightly consolidation and of the times memories give: the server's. */
@@ -92,6 +95,7 @@ export function createMemoryService({
   conversations,
   messages,
   active,
+  projects,
   turns,
   logger,
   timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -173,7 +177,10 @@ export function createMemoryService({
           documentId: memoryDocumentOf(conversationId),
           content: JSON.stringify(transcript),
           timestamp: conversation.createdAt,
-          context: contextOf(conversation),
+          context: contextOf(
+            conversation,
+            conversation.projectId ? projects.find(conversation.projectId)?.name : undefined,
+          ),
           strategy: CONVERSATION_STRATEGY,
           updateMode: replace ? 'replace' : 'append',
           // Going back to a version kept before replaces it again: a new operation each time.

@@ -93,6 +93,15 @@ export const TOOL_INPUT_SCHEMAS = {
       .describe('A question about the person, answered from everything you remember of them.'),
   }),
   [TOOL_NAMES.saveMemory]: z.object({}),
+  [TOOL_NAMES.saveToProject]: z.object({
+    path: SandboxPathSchema,
+    name: z
+      .string()
+      .min(1)
+      .max(255)
+      .optional()
+      .describe('Its name in the project (the file name unless given).'),
+  }),
 } as const;
 
 export type ToolName = keyof typeof TOOL_INPUT_SCHEMAS;
@@ -120,6 +129,8 @@ const TOOL_DESCRIPTIONS: Readonly<Record<ToolName, string>> = {
     'Searches your long-term memory of the person, more thoroughly than what was recalled with their message: gives the facts found. Use it when the answer depends on something they told you before.',
   [TOOL_NAMES.askMemory]:
     'Asks your long-term memory a question about the person: it answers from everything it holds, including its kept summaries of their profile, close people, plans and preferences. Slower than search_memory: use it for questions that need several memories put together.',
+  [TOOL_NAMES.saveToProject]:
+    "Saves a file of the sandbox to this conversation's project, in place of the project's file of the same name: the project's other conversations find it in /home/user/project. Only in a conversation of a project.",
   [TOOL_NAMES.saveMemory]:
     'Saves this conversation to your long-term memory at the end of your answer. Use it when the person asks you to remember something now. Do not call it for every message: conversations are saved on their own once the person leaves them.',
 };

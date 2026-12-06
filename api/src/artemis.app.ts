@@ -28,6 +28,10 @@ import { createMemoryService } from './modules/memory/memory.service';
 import { createAccountPreferenceRepository } from './modules/preferences/account-preference.repository';
 import { createPreferencesRoutes } from './modules/preferences/preferences.routes';
 import { createPreferencesService } from './modules/preferences/preferences.service';
+import { createProjectRepository } from './modules/projects/project.repository';
+import { createProjectRoutes } from './modules/projects/project.routes';
+import { createProjectService } from './modules/projects/project.service';
+import { createProjectFileRepository } from './modules/projects/project-file.repository';
 import { createE2bSandboxClient } from './modules/sandbox/e2b-sandbox.client';
 import { createSandboxService } from './modules/sandbox/sandbox.service';
 import { createServiceCredentialRepository } from './modules/settings/service-credential.repository';
@@ -133,6 +137,7 @@ export function createArtemisApp({
     onAccountDeleted: async (accountId) => {
       await conversationService.deleteOwnedBy(accountId);
       await fileService.deleteOwnedBy(accountId);
+      await projectService.deleteOwnedBy(accountId);
       preferencesService.forget(accountId);
       await memoryService.forgetDeletedAccount(accountId);
     },
@@ -144,6 +149,14 @@ export function createArtemisApp({
   });
   const fileService = createConversationFileService({
     files: createConversationFileRepository(database),
+    storage: storage ?? platform.storage,
+    logger: log,
+  });
+  const projects = createProjectRepository(database);
+  const projectService = createProjectService({
+    projects,
+    files: createProjectFileRepository(database),
+    conversations,
     storage: storage ?? platform.storage,
     logger: log,
   });
@@ -159,6 +172,7 @@ export function createArtemisApp({
     conversations,
     messages,
     active: createActiveConversationRepository(database),
+    projects,
     turns,
     logger: log,
   });
@@ -169,6 +183,7 @@ export function createArtemisApp({
     turns,
     sandboxes: sandboxService,
     memory: memoryService,
+    projects: projectService,
   });
   const effortService = createEffortService({
     typesafe: createTypesafeClient({ fetch: typesafeFetch }),
@@ -179,6 +194,7 @@ export function createArtemisApp({
   const turnService = createTurnService({
     conversations,
     messages,
+    projects: projectService,
     files: fileService,
     preferences: preferencesService,
     settings: settingsService,
@@ -235,6 +251,10 @@ export function createArtemisApp({
       }),
       createConversationRoutes({
         conversationService,
+        requirePermissions: platform.requirePermissions,
+      }),
+      createProjectRoutes({
+        projectService,
         requirePermissions: platform.requirePermissions,
       }),
       createTurnRoutes({

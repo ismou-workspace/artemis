@@ -6,7 +6,8 @@ import { CommandExitError, FileType, type Sandbox, TimeoutError } from 'e2b';
 import type { z } from 'zod';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
-import { SANDBOX_HOME } from '../sandbox/e2b-sandbox.client';
+import type { ProjectService } from '../projects/project.service';
+import { SANDBOX_HOME, SANDBOX_PROJECT_FOLDER } from '../sandbox/e2b-sandbox.client';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { ExaClient } from '../web-search/exa.client';
 import {
@@ -128,6 +129,9 @@ export interface ToolRunnerOptions {
   exa: ExaClient;
   files: Pick<ConversationFileService, 'share'>;
   memory: Pick<MemoryService, 'enabledFor' | 'search' | 'ask'>;
+  projects: Pick<ProjectService, 'save'>;
+  /** The conversation's project, if it is in one. */
+  project: { id: string; name: string } | undefined;
   /** The conversation's sandbox for this turn. */
   sandbox: SandboxSession;
   accountId: string;
@@ -140,6 +144,8 @@ export function createToolRunner({
   exa,
   files,
   memory,
+  projects,
+  project,
   sandbox: session,
   accountId,
   conversationId,
@@ -324,6 +330,31 @@ export function createToolRunner({
     });
   }
 
+  async function saveToProject(input: ToolInput<'save_to_project'>) {
+    if (!project) return failed('This conversation is not in a project.');
+    const opened = await openSandbox();
+    if (!opened) return notSetUp('The sandbox');
+    const path = resolvePath(input.path);
+    const info = await opened.sandbox.files.getInfo(path);
+    if (info.type !== FileType.FILE) return failed(`${path} is not a file.`);
+    if (info.size > MAX_STORED_FILE_BYTES) {
+      return failed(`${path} is ${info.size} bytes: a project keeps files up to 50 MB.`);
+    }
+    const name = input.name ?? posix.basename(path);
+    const content = await opened.sandbox.files.read(path, { format: 'bytes' });
+    const saved = await projects.save(project.id, {
+      name,
+      contentType: SHARED_TYPES_BY_EXTENSION[extensionOf(name)] ?? 'application/octet-stream',
+      content,
+    });
+    // The project's folder of this sandbox stays as the project is.
+    const copy = posix.join(SANDBOX_PROJECT_FOLDER, saved.name);
+    if (copy !== path) await opened.sandbox.files.write(copy, content);
+    return succeeded(
+      `${opened.note}Saved “${saved.name}” to the project “${project.name}”: its conversations find it at ${copy}.`,
+    );
+  }
+
   async function searchMemory(input: ToolInput<'search_memory'>) {
     if (!memory.enabledFor(accountId)) return memoryOff();
     const found = await memory.search(accountId, input.query);
@@ -356,6 +387,7 @@ export function createToolRunner({
     [TOOL_NAMES.searchMemory]: withInput(TOOL_INPUT_SCHEMAS.search_memory, searchMemory),
     [TOOL_NAMES.askMemory]: withInput(TOOL_INPUT_SCHEMAS.ask_memory, askMemory),
     [TOOL_NAMES.saveMemory]: withInput(TOOL_INPUT_SCHEMAS.save_memory, saveMemory),
+    [TOOL_NAMES.saveToProject]: withInput(TOOL_INPUT_SCHEMAS.save_to_project, saveToProject),
   };
 
   return {

@@ -48,6 +48,22 @@ export const ARTEMIS_API_PATHS = {
   productLookup: '/api/visuals/products',
   /** GET → a site's small icon (`/favicon.ico`), served by Artemis: a source's badge shows it. */
   favicon: '/api/visuals/favicons/:host',
+  /** GET → `Project[]`, the account's projects by name; POST `ProjectInput` → `Project`. */
+  projects: '/api/projects',
+  /**
+   * PATCH `ProjectInput` → `Project`; DELETE → 204: the project and its files go, its
+   * conversations stay, outside any project.
+   */
+  project: '/api/projects/:projectId',
+  /**
+   * GET → `ProjectFile[]`, by name; POST multipart (`file`) → `ProjectFile`, in place of the
+   * project's file of the same name.
+   */
+  projectFiles: '/api/projects/:projectId/files',
+  /** DELETE → 204: one file of the project. */
+  projectFile: '/api/projects/:projectId/files/:fileId',
+  /** GET → the content of one file of the project. */
+  projectFileContent: '/api/projects/:projectId/files/:fileId/content',
 } as const;
 
 /**
@@ -144,6 +160,7 @@ export const TOOL_NAMES = {
   searchMemory: 'search_memory',
   askMemory: 'ask_memory',
   saveMemory: 'save_memory',
+  saveToProject: 'save_to_project',
 } as const;
 
 /**
@@ -220,6 +237,8 @@ export const ConversationSummarySchema = z.object({
   id: z.string(),
   /** Named after its first message once answered; `null` until then. */
   title: z.string().nullable(),
+  /** The project it belongs to, if any. */
+  projectId: z.string().nullable(),
   updatedAt: z.iso.datetime(),
 });
 
@@ -232,9 +251,15 @@ export const ConversationSchema = ConversationSummarySchema.extend({
 
 export type Conversation = z.infer<typeof ConversationSchema>;
 
-export const ConversationUpdateSchema = z.object({
-  title: z.string().trim().min(1).max(200),
-});
+/** A conversation renamed, or moved into a project (`null`: out of its project). */
+export const ConversationUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    projectId: z.string().nullable().optional(),
+  })
+  .refine((update) => update.title !== undefined || update.projectId !== undefined, {
+    message: 'Give a title, or a project.',
+  });
 
 export type ConversationUpdate = z.infer<typeof ConversationUpdateSchema>;
 
@@ -255,6 +280,8 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
       fileIds: z.array(z.string()).max(MAX_ATTACHMENTS).default([]),
       /** Left out, the conversation's latest effort (or the account's) goes on. */
       effort: EffortSchema.optional(),
+      /** The project a new conversation starts in. */
+      projectId: z.string().optional(),
     })
     .refine((input) => input.text !== '' || input.fileIds.length > 0, {
       message: 'Write something, or attach a file.',
