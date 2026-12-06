@@ -14,7 +14,9 @@ The first message names the conversation: Claude writes a title of six words at 
 
 A conversation may belong to one of the account's projects (`projectId`): it starts in one from the project's page, and people move it into a project or out of it from its menu in the sidebar (`PATCH` with `projectId`).
 
-A conversation keeps the system prompt and tools it started with, word for word: Claude's earlier reasoning (its thinking blocks, the cache) holds only with the same ones. Its context (the date, which services work, the attachments, the project) is written once, with the person's message, and sent as it was from then on.
+A conversation keeps the system prompt and tools it started with, word for word: Claude's earlier reasoning (its thinking blocks, the cache) holds only with the same ones. Its context (the date, which services work, the attachments, the project; for its first message, the person's memory profile) is written once, with the person's message, and sent as it was from then on.
+
+The system prompt (`systemPromptFor`) gives Artemis her personality and teaches her how Artemis shows what she writes: the context of each message, her container and the files she gives, the sources she cites, her memory, her style, and each visual with when and how to use it (an image visual in every answer that presents a subject, a product group then a comparison table to compare products).
 
 ## Projects
 
@@ -36,7 +38,7 @@ The turns run in Artemis's server (`createTurnRegistry`), in memory. An answer s
 
 The web client greets a new conversation with Artemis's mascot (the platform's `Mascot`, as in its icon), which then sits beside the latest answer, thinking while it is written.
 
-An answer is a list of parts, in the order they were written: Claude's thinking (summarized), its text with the sources it cites, and its tool calls with their results, sources and files. The web client folds the steps between two texts into one line (`ChatActivity`), cites sources in the text, and shows the files Claude made under the answer.
+An answer is a list of parts, in the order they were written: Claude's thinking (summarized), its text with the sources it cites, and its tool calls with their results, sources and files. The web client folds the steps between two texts into one line (`ChatActivity`) that counts the time they take ("Working 12s", then "Worked for 1m 32s"), the step under way under it, and each thought with its length ("Thought for 4s"), from the times each part began and ended; it cites sources in the text, and shows the files Claude made under the answer.
 
 ## Model and effort
 
@@ -62,19 +64,19 @@ Each conversation has its own container (`containerId`), made at its first use: 
 
 Claude draws with fenced blocks in its Markdown (`VISUAL_LANGUAGES`), whose JSON the web client checks against their schema (`visual-blocks.ts` in the contracts) before drawing them:
 
-| Block      | Draws                                                                    |
-| ---------- | ------------------------------------------------------------------------ |
-| `images`   | pictures found with Brave Search, for queries Claude writes              |
-| `products` | products, each with its picture, price and page, looked up from its name |
-| `specs`    | a spec sheet: a thing's properties, a label and its value on each line   |
-| `chart`    | a trend chart (`TrendChart`)                                             |
-| `mermaid`  | a diagram (`Diagram`)                                                    |
+| Block      | Draws                                                                        |
+| ---------- | ---------------------------------------------------------------------------- |
+| `images`   | pictures found with Brave Search, for queries Claude writes (`PictureStrip`) |
+| `products` | products, each with its picture, price and page, looked up from its name     |
+| `specs`    | a spec sheet: a thing's properties, a label and its value on each line       |
+| `chart`    | a trend chart (`TrendChart`)                                                 |
+| `mermaid`  | a diagram (`Diagram`)                                                        |
 
-A block still arriving shows a placeholder; one of another shape shows its source. Pictures from outside are never loaded by browsers: Artemis's server fetches them (public addresses only, 10 MB at most, pictures only) and serves them from `/api/visuals/pictures/:pictureId`. Image searches are kept a day, product lookups a week. Pictures in Claude's Markdown that aren't the conversation's own files are dropped.
+An image group shows its pictures in one row, its tiles of the shape Claude chose (`aspectRatio`): for each query, the pictures that fit that shape best of those its search found, then the first of each query in turn, the second of each, and so on. A block still arriving shows a placeholder; one of another shape shows its source. Pictures from outside are never loaded by browsers: Artemis's server fetches them (public addresses only, 10 MB at most, pictures only) and serves them from `/api/visuals/pictures/:pictureId`. Image searches are kept a day, product lookups a week. Pictures in Claude's Markdown that aren't the conversation's own files are dropped.
 
 ## Memory
 
-Each account has its own memory: a folder of Markdown files, `/memories`, kept in Artemis's database (`memory_files`), 100 files of 100,000 characters at most. People turn it on and off in their preferences (on by default). With it on, Claude is given the memory tool, and told to read its memory as a conversation starts and to keep there, by subject, what will help it later; Artemis runs its commands (`view`, `create`, `str_replace`, `insert`, `delete`, `rename`) within that folder only (`createMemoryService`). With it off, new conversations have no memory tool, and a conversation that had it is told memory is off.
+Each account has its own memory: a folder of Markdown files, `/memories`, kept in Artemis's database (`memory_files`), 100 files of 100,000 characters at most. People turn it on and off in their preferences (on by default). With it on, Claude is given the memory tool, and told to keep there, by subject, what will help it later. Its profile of the person (`MEMORY_PROFILE_PATH`, `/memories/profile.md`: who they are, how they like answers) comes with the first message of each conversation, its first `MEMORY_PROFILE_LENGTH` characters (2,000: Claude is told to keep it shorter), with the paths of the other files, which Claude reads when they help: a conversation starts knowing the person, without a call of the tool, and keeps that start as it was (its cache holds); Artemis runs its commands (`view`, `create`, `str_replace`, `insert`, `delete`, `rename`) within that folder only (`createMemoryService`). With it off, new conversations have no memory tool, and a conversation that had it is told memory is off.
 
 People see their memory in Artemis › Settings › Memory (`ARTEMIS_API_PATHS.memoryFiles`): they read and change each file, forget one or all of them. Deleting the account deletes its memory.
 

@@ -368,8 +368,19 @@ export type PreferencesInput = z.input<typeof PreferencesInputSchema>;
 export const MAX_MEMORY_FILE_LENGTH = 100_000;
 
 /**
+ * The file of memory that says who the person is and how they like answers: Claude is given it
+ * as each conversation starts (its first `MEMORY_PROFILE_LENGTH` characters), the others when
+ * it reads them.
+ */
+export const MEMORY_PROFILE_PATH = '/memories/profile.md';
+
+/** How much of the profile a conversation starts with, in characters. */
+export const MEMORY_PROFILE_LENGTH = 2_000;
+
+/**
  * A file of the assistant's memory of an account: Claude writes there what it learns of the
- * person (`/memories` and below), and reads it again as each conversation starts.
+ * person (`/memories` and below); its profile is given as each conversation starts, the others
+ * read when they help.
  */
 export const MemoryFileSchema = z.object({
   id: z.string(),

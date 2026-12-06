@@ -1,5 +1,10 @@
-import type { Capabilities } from '@ismou-workspace/artemis-contracts';
+import {
+  type Capabilities,
+  MEMORY_PROFILE_LENGTH,
+  MEMORY_PROFILE_PATH,
+} from '@ismou-workspace/artemis-contracts';
 import type { Attachment } from '../conversations/message-content';
+import type { MemoryAtStart } from '../memory/memory.service';
 
 /** A file as Claude is told of it. */
 interface DescribedFile {
@@ -28,6 +33,30 @@ export interface TurnContextOptions {
   memory: boolean;
   attachments: readonly { attachment: Attachment; file: DescribedFile }[];
   project?: TurnProject;
+  /** The person's memory as the conversation starts: its first message only, memory on. */
+  remembered?: MemoryAtStart;
+}
+
+/** The profile as a conversation starts with it, and the other files of memory. */
+function memoryLines({ profile, paths }: MemoryAtStart): string[] {
+  const lines =
+    profile === undefined
+      ? [`No memory profile yet: ${MEMORY_PROFILE_PATH} doesn't exist.`]
+      : [
+          `<memory_profile path="${MEMORY_PROFILE_PATH}">`,
+          // It can't close its own block.
+          profile.slice(0, MEMORY_PROFILE_LENGTH).replaceAll('</memory_profile', ''),
+          '</memory_profile>',
+          ...(profile.length > MEMORY_PROFILE_LENGTH
+            ? [
+                `The profile is cut: it is longer than ${MEMORY_PROFILE_LENGTH} characters. Shorten it to its essentials.`,
+              ]
+            : []),
+        ];
+  lines.push(
+    paths.length > 0 ? `Other memory files: ${paths.join(', ')}` : 'No other memory files yet.',
+  );
+  return lines;
 }
 
 function sizeOf(bytes: number): string {
@@ -41,7 +70,7 @@ const describe = ({ name, contentType, size }: DescribedFile) =>
 
 /**
  * What Claude is told along with a person's message, below it: when it is, what works, the
- * files attached, and the project of the conversation.
+ * files attached, the project of the conversation, and, as it starts, the person's memory.
  */
 export function turnContext({
   now,
@@ -49,6 +78,7 @@ export function turnContext({
   memory,
   attachments,
   project,
+  remembered,
 }: TurnContextOptions): string {
   const lines = [
     '<turn_context>',
@@ -56,6 +86,7 @@ export function turnContext({
     `Pictures and products in visuals: ${capabilities.visuals ? 'available' : 'not set up'}`,
     `Memory: ${memory ? 'on' : 'off'}`,
   ];
+  if (memory && remembered) lines.push(...memoryLines(remembered));
   if (attachments.length > 0) {
     lines.push('Attached files, each in your code execution container too:');
     for (const { attachment, file } of attachments) {

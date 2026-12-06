@@ -6,6 +6,7 @@ import {
   type PersonMessage,
   TOOL_NAMES,
   type TurnStarted,
+  VISUAL_LANGUAGES,
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
@@ -103,7 +104,12 @@ describe('turns', () => {
       cache_control: { type: 'ephemeral' },
     });
     expect(request?.container).toBeUndefined();
-    expect(String(request?.system)).toContain('talking with Ada Lovelace');
+    const system = String(request?.system);
+    expect(system).toContain('talking with Ada Lovelace');
+    // It teaches every visual the web client draws, by its fence.
+    for (const language of Object.values(VISUAL_LANGUAGES)) {
+      expect(system).toContain(`\`\`\`${language}\n`);
+    }
     const tools = (request?.tools ?? []) as { name: string; type?: string }[];
     expect(tools.map(({ type, name }) => type ?? name)).toEqual([
       'web_search_20260209',

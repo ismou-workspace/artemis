@@ -129,9 +129,17 @@ export const fr: Translation<ArtemisMessages> = {
     },
     activity: {
       working: 'En cours',
+      workingFor: (duration: string) => `En cours depuis ${duration}`,
+      workedFor: (duration: string) => `A travaillé ${duration}`,
       thought: 'Réflexion',
+      thoughtFor: (duration: string) => `A réfléchi ${duration}`,
+      thoughtBriefly: 'A réfléchi moins d’une seconde',
       thinking: 'Réflexion',
+      thinkingFor: (duration: string) => `Réfléchit depuis ${duration}`,
       steps: (count: number) => plural(count, '1 étape', `${count} étapes`),
+      /** « 12 s », « 5 min 32 s ». */
+      duration: (seconds: number) =>
+        seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`,
     },
     tools: {
       searched: (query: string) => `Recherche « ${query} »`,

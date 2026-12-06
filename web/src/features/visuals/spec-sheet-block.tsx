@@ -12,7 +12,7 @@ export function SpecSheetBlockView({ block }: { block: SpecSheetBlock }) {
       <DescriptionList>
         {block.rows.map((row, index) => (
           // Labels may repeat (two "Port" lines): the position tells them apart.
-          <DescriptionItem key={index} label={row.label}>
+          <DescriptionItem key={index} label={row.label} emphasis={row.emphasis}>
             {row.value}
           </DescriptionItem>
         ))}

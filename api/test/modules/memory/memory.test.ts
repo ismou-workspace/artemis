@@ -2,12 +2,15 @@ import {
   ARTEMIS_API_PATHS,
   type Conversation,
   MAX_MEMORY_FILE_LENGTH,
+  MEMORY_PROFILE_LENGTH,
+  MEMORY_PROFILE_PATH,
   type MemoryFile,
   type MemoryFileContent,
   TOOL_NAMES,
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
+import { turnContext } from '../../../src/modules/chat/turn-context';
 import {
   createMemoryService,
   type MemoryCommand,
@@ -219,6 +222,67 @@ describe('memory', () => {
       expect.objectContaining({ kind: 'tool', tool: TOOL_NAMES.memory }),
     );
     expect((await listOf(test, ada)).map(({ path }) => path)).toEqual(['/memories/ada.md']);
+  });
+
+  it('starts each conversation with its profile, naming the other files', async () => {
+    const { test, ada, started } = await remembered();
+    /** Every text the person's latest message gives Claude, in the request at `index`. */
+    const latestTexts = (index: number) => {
+      const messages = (test.claude.requests[index]?.messages ?? []) as { content: unknown }[];
+      const texts: string[] = [];
+      JSON.stringify(messages.at(-1)?.content, (key, value) => {
+        if (key === 'text' && typeof value === 'string') texts.push(value);
+        return value;
+      });
+      return texts.join('\n');
+    };
+    expect(latestTexts(0)).toContain(
+      `No memory profile yet: ${MEMORY_PROFILE_PATH} doesn't exist.\nNo other memory files yet.`,
+    );
+
+    const profile = 'Ada Lovelace, a mathematician.\nLikes short answers.';
+    test.claude.script.push(
+      {
+        blocks: [
+          {
+            type: 'tool_use',
+            id: 'toolu_profile',
+            name: TOOL_NAMES.memory,
+            input: { command: 'create', path: MEMORY_PROFILE_PATH, file_text: profile },
+          },
+        ],
+        stopReason: 'tool_use',
+      },
+      { blocks: [{ type: 'text', text: 'Noted.' }] },
+    );
+    const later = test.claude.requests.length;
+    await test.send(
+      ada,
+      { kind: 'message', parentId: started.messageId, text: "I'm a mathematician." },
+      started.conversationId,
+    );
+    // Later messages bring no memory: the conversation has its start's.
+    expect(latestTexts(later)).not.toContain('memory_profile');
+
+    const next = test.claude.requests.length;
+    await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });
+    expect(latestTexts(next)).toContain(
+      `<memory_profile path="${MEMORY_PROFILE_PATH}">\n${profile}\n</memory_profile>\nOther memory files: /memories/ada.md`,
+    );
+  });
+
+  it('gives a conversation the start of a profile too long, asking to shorten it', () => {
+    const start = 'a'.repeat(MEMORY_PROFILE_LENGTH);
+    const context = turnContext({
+      now: new Date(0),
+      capabilities: { assistant: true, visuals: true, dictation: true },
+      memory: true,
+      attachments: [],
+      remembered: { profile: `${start}and more`, paths: [] },
+    });
+
+    expect(context).toContain(`\n${start}\n</memory_profile>\nThe profile is cut:`);
+    expect(context).not.toContain('and more');
   });
 
   it('is read, changed and erased by its owner only', async () => {

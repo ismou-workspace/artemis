@@ -35,6 +35,8 @@ export {
   MAX_INSTRUCTIONS_LENGTH,
   MAX_MEMORY_FILE_LENGTH,
   MAX_MESSAGE_LENGTH,
+  MEMORY_PROFILE_LENGTH,
+  MEMORY_PROFILE_PATH,
   type MemoryFile,
   type MemoryFileContent,
   MemoryFileContentSchema,
@@ -92,6 +94,8 @@ export {
 } from './projects';
 export {
   FILE_LINK_SCHEME,
+  IMAGE_ASPECT_RATIOS,
+  type ImageAspectRatio,
   type ImageGroupBlock,
   ImageGroupBlockSchema,
   type ProductGroupBlock,

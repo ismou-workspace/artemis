@@ -136,11 +136,18 @@ export function AssistantMessageView({
 
   return (
     <ChatMessage author="assistant" avatar={avatar} footer={footer}>
-      {segments.length === 0 && running && <AnswerActivity parts={[]} active />}
+      {segments.length === 0 && running && (
+        <AnswerActivity parts={[]} active startedAt={message.createdAt} />
+      )}
       {segments.map((segment, index) => {
         const last = index === segments.length - 1;
         return segment.kind === 'activity' ? (
-          <AnswerActivity key={segment.start} parts={segment.parts} active={running && last} />
+          <AnswerActivity
+            key={segment.start}
+            parts={segment.parts}
+            active={running && last}
+            startedAt={index === 0 ? message.createdAt : undefined}
+          />
         ) : (
           <AnswerMarkdown
             key={segment.start}

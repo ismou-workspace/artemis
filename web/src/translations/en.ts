@@ -131,9 +131,17 @@ export const en = {
     },
     activity: {
       working: 'Working',
+      workingFor: (duration: string) => `Working ${duration}`,
+      workedFor: (duration: string) => `Worked for ${duration}`,
       thought: 'Thought',
+      thoughtFor: (duration: string) => `Thought for ${duration}`,
+      thoughtBriefly: 'Thought for less than a second',
       thinking: 'Thinking',
+      thinkingFor: (duration: string) => `Thinking ${duration}`,
       steps: (count: number) => plural(count, '1 step', `${count} steps`),
+      /** "12s", "5m 32s". */
+      duration: (seconds: number) =>
+        seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
     },
     tools: {
       searched: (query: string) => `Searched “${query}”`,

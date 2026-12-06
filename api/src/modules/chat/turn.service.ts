@@ -240,7 +240,7 @@ export interface TurnServiceOptions {
   >;
   preferences: Pick<PreferencesService, 'get'>;
   settings: Pick<ServiceSettingsService, 'get' | 'capabilities'>;
-  memory: Pick<MemoryService, 'enabledFor' | 'run'>;
+  memory: Pick<MemoryService, 'enabledFor' | 'run' | 'atStart'>;
   projects: Pick<
     ProjectService,
     'getOwned' | 'find' | 'filesOf' | 'content' | 'save' | 'setClaudeFileId'
@@ -426,6 +426,7 @@ export function createTurnService({
       }
     }
 
+    const remembers = memory.enabledFor(conversation.accountId);
     const content: PersonContent = {
       ...person.content,
       attachments: entries.map((entry) => entry.attachment),
@@ -433,7 +434,12 @@ export function createTurnService({
       context: turnContext({
         now: new Date(),
         capabilities: settings.capabilities(),
-        memory: memory.enabledFor(conversation.accountId),
+        memory: remembers,
+        // A conversation starts with the person's memory as it is then: it stays its context.
+        remembered:
+          remembers && person.parentId === null
+            ? memory.atStart(conversation.accountId)
+            : undefined,
         attachments: entries,
         project: project && {
           name: project.record.name,

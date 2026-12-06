@@ -10,6 +10,9 @@ import type { Effort } from '@ismou-workspace/artemis-contracts';
  */
 export const CHAT_MODEL = 'claude-haiku-5-5';
 
+/** `CHAT_MODEL` as people name it: what Artemis tells Claude it is. */
+export const CHAT_MODEL_NAME = 'Claude Haiku 5.5';
+
 /** The most an answer writes in one request, reasoning included. */
 const MAX_ANSWER_TOKENS = 64_000;
 

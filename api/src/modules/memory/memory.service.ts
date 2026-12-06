@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import {
   MAX_MEMORY_FILE_LENGTH,
+  MEMORY_PROFILE_PATH,
   type MemoryFile,
   type MemoryFileContent,
 } from '@ismou-workspace/artemis-contracts';
@@ -100,6 +101,14 @@ const tooLong = (path: string) =>
   refused(
     `Error: ${path} would be longer than ${MAX_MEMORY_FILE_LENGTH} characters: keep it shorter.`,
   );
+
+/** What a conversation starts with of the person's memory. */
+export interface MemoryAtStart {
+  /** The profile (`MEMORY_PROFILE_PATH`), whole; none until Claude writes it. */
+  profile: string | undefined;
+  /** The paths of the other files, by path. */
+  paths: string[];
+}
 
 export interface MemoryServiceOptions {
   files: MemoryFileRepository;
@@ -285,6 +294,15 @@ export function createMemoryService({ files, preferences }: MemoryServiceOptions
         case 'rename':
           return rename(accountId, path, other ?? path);
       }
+    },
+
+    /** What a conversation of the account starts with: its profile, and where the rest lies. */
+    atStart(accountId: string): MemoryAtStart {
+      const all = files.listByAccount(accountId);
+      return {
+        profile: all.find((file) => file.path === MEMORY_PROFILE_PATH)?.content,
+        paths: all.map((file) => file.path).filter((path) => path !== MEMORY_PROFILE_PATH),
+      };
     },
 
     /** The account's files of memory, by path. */

@@ -125,6 +125,11 @@ function describe(
   }
 }
 
+/** What a tool step says it did, in a few words. */
+export function toolTitle(part: ToolPart, t: ToolMessages): string {
+  return describe(part, t).title;
+}
+
 /** One tool the assistant ran: what it did, and what came of it. */
 export function ToolStep({ part }: { part: ToolPart }) {
   const t = useMessages().chat.tools;
