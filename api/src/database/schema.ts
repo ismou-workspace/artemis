@@ -1,0 +1,12 @@
+import { platformTables } from '@ismou-workspace/app-server';
+
+/* Every table of Artemis. Import as a namespace: `import * as schema`. */
+
+export const { appKeys, appSessions, appSignInAttempts } = platformTables;
+export { conversations } from '../modules/conversations/conversation.entity';
+export { messages } from '../modules/conversations/message.entity';
+export { conversationFiles } from '../modules/files/conversation-file.entity';
+export { accountPreferences } from '../modules/preferences/account-preference.entity';
+export { serviceCredentials } from '../modules/settings/service-credential.entity';
+export { webLookups } from '../modules/visuals/web-lookup.entity';
+export { webPictures } from '../modules/visuals/web-picture.entity';

@@ -1,0 +1,127 @@
+import {
+  type ChatModel,
+  ChatModelSchema,
+  type Conversation,
+  DEFAULT_CHAT_MODEL,
+  type TurnInput,
+} from '@ismou-workspace/artemis-contracts';
+import { ChatThread, ErrorAlert, FileDropZone, Stack } from '@ismou-workspace/ui';
+import type * as React from 'react';
+import { useState } from 'react';
+import { useMessages } from '../../translations';
+import { useSelectBranch } from '../conversations/use-conversations';
+import { usePreferences } from '../settings/use-preferences';
+import { AssistantMessageView } from './assistant-message';
+import { type ComposedMessage, MessageComposer } from './message-composer';
+import { PersonMessageView } from './person-message';
+import { useAttachments } from './use-attachments';
+import { useSendTurn, useStopTurn } from './use-send-turn';
+import { useTurnEvents } from './use-turn-events';
+
+export interface ConversationChatProps {
+  /** The conversation; none for a new one, which its first message starts. */
+  conversation?: Conversation;
+  /** Shown before the first message. */
+  intro?: React.ReactNode;
+  /** Claude is set up: messages can be sent. */
+  canSend: boolean;
+}
+
+/**
+ * A conversation and its composer: the version shown, the answer being written as it is
+ * written, and what can be done with each message (copy, edit, write again, other versions).
+ */
+export function ConversationChat({ conversation, intro, canSend }: ConversationChatProps) {
+  const t = useMessages().chat;
+  const conversationId = conversation?.id;
+  const messages = conversation?.messages ?? [];
+  const last = messages.at(-1);
+  const running = last?.author === 'assistant' && last.status === 'running';
+
+  const preferences = usePreferences();
+  const [pickedModel, setPickedModel] = useState<ChatModel>();
+  // The model of the latest answer, then the account's; one the person picks from then on.
+  const lastModel = ChatModelSchema.safeParse(
+    messages.findLast((message) => message.author === 'assistant')?.model,
+  ).data;
+  const model = pickedModel ?? lastModel ?? preferences.data?.model ?? DEFAULT_CHAT_MODEL;
+
+  const attachments = useAttachments();
+  const send = useSendTurn(conversationId);
+  const stop = useStopTurn();
+  const selectBranch = useSelectBranch();
+  const liveParts = useTurnEvents(conversationId, running);
+  const busy = running || send.isPending;
+
+  const start = (input: TurnInput) => send.mutate(input);
+  const showVersion = (messageId: string) => {
+    if (conversationId) selectBranch.mutate({ conversationId, messageId });
+  };
+  const sendMessage = ({ text, fileIds }: ComposedMessage) =>
+    start({ kind: 'message', parentId: last?.id ?? null, text, fileIds, model: pickedModel });
+
+  return (
+    <FileDropZone
+      label={t.dropFiles}
+      disabled={!canSend}
+      onDrop={(picked) => attachments.add(picked.map(({ file }) => file))}
+    >
+      <ChatThread
+        followKey={last?.id}
+        composer={
+          <Stack gap="sm">
+            <ErrorAlert
+              title={t.sendFailed}
+              error={send.error ?? stop.error ?? selectBranch.error}
+            />
+            <MessageComposer
+              attachments={attachments}
+              model={model}
+              onModelChange={setPickedModel}
+              running={running}
+              onSend={sendMessage}
+              onStop={() => {
+                if (conversationId) stop.mutate(conversationId);
+              }}
+              disabled={!canSend || send.isPending}
+              autoFocus
+            />
+          </Stack>
+        }
+      >
+        {messages.length === 0 && intro}
+        {messages.map((message, index) => {
+          const latest = index === messages.length - 1;
+          return message.author === 'person' ? (
+            <PersonMessageView
+              key={message.id}
+              message={message}
+              latest={latest}
+              busy={busy || !canSend}
+              onSelectVersion={showVersion}
+              onEdit={(text) =>
+                start({
+                  kind: 'message',
+                  parentId: message.parentId,
+                  text,
+                  fileIds: message.files.map((file) => file.id),
+                  model: pickedModel,
+                })
+              }
+            />
+          ) : (
+            <AssistantMessageView
+              key={message.id}
+              message={message}
+              parts={latest && liveParts ? liveParts : message.parts}
+              latest={latest}
+              busy={busy || !canSend}
+              onSelectVersion={showVersion}
+              onRetry={() => start({ kind: 'retry', messageId: message.id, model: pickedModel })}
+            />
+          );
+        })}
+      </ChatThread>
+    </FileDropZone>
+  );
+}

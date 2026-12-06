@@ -1,0 +1,31 @@
+# Artemis
+
+An assistant to talk with: it answers with Anthropic's Claude, searches the web, runs code, makes files, and remembers each person. An app of [Ismou](https://github.com/ismou-workspace/core): see [`docs/artemis.md`](docs/artemis.md), and the platform's documentation in [the SDK](https://github.com/ismou-workspace/sdk/tree/main/docs).
+
+## Install
+
+In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators set its outside services: Anthropic (needed), and Hindsight, E2B, Exa and Brave Search for memory, code, the web and pictures.
+
+## Develop
+
+Node 26 and pnpm 11, and [the core](https://github.com/ismou-workspace/core) running with its own `pnpm dev`.
+
+```sh
+pnpm install
+pnpm dev   # http://localhost:5179, proxying its API on 4600
+```
+
+Open it: it offers to enroll it in the core. Then:
+
+```sh
+pnpm lint && pnpm typecheck && pnpm test
+pnpm build && pnpm package   # dist/: its marketplace bundle and package file
+```
+
+## Release
+
+Set the version in `ismou-app.json`, commit, then tag it (`v0.2.0`) and push the tag: its workflow attaches the bundle to a GitHub release, names it in `ismou-app.json` on `main` and publishes `ghcr.io/ismou-workspace/artemis`.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,131 @@
+import {
+  ARTEMIS_API_PATHS,
+  type ImageResult,
+  type ProductLookup,
+} from '@ismou-workspace/artemis-contracts';
+import { fillPath } from '@ismou-workspace/contracts';
+import { describe, expect, it } from 'vitest';
+import { createArtemisTest } from '../../support/artemis-test-app';
+
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+const encoder = new TextEncoder();
+
+const imagesPath = (query: string) =>
+  `${ARTEMIS_API_PATHS.imageSearch}?${new URLSearchParams({ query, count: '2' })}`;
+const productPath = (params: Record<string, string>) =>
+  `${ARTEMIS_API_PATHS.productLookup}?${new URLSearchParams(params)}`;
+const picturePath = (pictureId: string) => fillPath(ARTEMIS_API_PATHS.picture, { pictureId });
+
+function setup() {
+  const test = createArtemisTest({ services: { anthropic: true, brave: true } });
+  return { test, ada: test.signedIn() };
+}
+
+describe('pictures of the web', () => {
+  it('are found through Brave Search, once a day for the same query', async () => {
+    const { test, ada } = setup();
+
+    const response = await test.call('GET', imagesPath('Mont Saint-Michel'), ada);
+    expect(response.status).toBe(200);
+    const [image] = (await response.json()) as ImageResult[];
+    expect(image).toMatchObject({
+      title: 'Mont Saint-Michel',
+      pageUrl: 'https://example.org/mont',
+      width: 1200,
+      height: 800,
+    });
+    expect(image?.pictureId).not.toBe(image?.thumbnailId);
+    expect(test.brave.requests[0]?.searchParams.get('safesearch')).toBe('strict');
+
+    await test.call('GET', imagesPath('mont saint-michel'), ada);
+    expect(test.brave.requests).toHaveLength(1);
+  });
+
+  it('are served by Artemis, the browser never reaching the site', async () => {
+    const { test, ada } = setup();
+    test.web.pages.set('https://imgs.example.net/thumb.jpg', { type: 'image/jpeg', body: JPEG });
+    const [image] = (await (
+      await test.call('GET', imagesPath('Mont'), ada)
+    ).json()) as ImageResult[];
+
+    const picture = await test.call('GET', picturePath(image?.thumbnailId ?? ''), ada);
+
+    expect(picture.status).toBe(200);
+    expect(picture.headers.get('content-type')).toBe('image/jpeg');
+    expect(picture.headers.get('cache-control')).toBe('private, max-age=86400');
+    expect(picture.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+    expect(new Uint8Array(await picture.arrayBuffer())).toEqual(JPEG);
+    expect(test.web.requested).toEqual(['https://imgs.example.net/thumb.jpg']);
+  });
+
+  it('are refused when no picture a browser draws safely, or nowhere to be found', async () => {
+    const { test, ada } = setup();
+    test.web.pages.set('https://example.org/mont.jpg', {
+      type: 'image/svg+xml',
+      body: encoder.encode('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>'),
+    });
+    const [image] = (await (
+      await test.call('GET', imagesPath('Mont'), ada)
+    ).json()) as ImageResult[];
+
+    expect((await test.call('GET', picturePath(image?.pictureId ?? ''), ada)).status).toBe(502);
+    expect((await test.call('GET', picturePath(image?.thumbnailId ?? ''), ada)).status).toBe(502);
+    expect((await test.call('GET', picturePath('unknown'), ada)).status).toBe(404);
+  });
+
+  it('need Brave Search', async () => {
+    const test = createArtemisTest();
+    expect((await test.call('GET', imagesPath('Mont'), test.signedIn())).status).toBe(503);
+  });
+});
+
+describe('products', () => {
+  it('show the picture their page names', async () => {
+    const { test, ada } = setup();
+    test.web.pages.set('https://shop.example.com/kettle', {
+      type: 'text/html; charset=utf-8',
+      body: encoder.encode(
+        '<html><head><meta property="og:image" content="/kettle.jpg"></head></html>',
+      ),
+    });
+    test.web.pages.set('https://shop.example.com/kettle.jpg', { type: 'image/jpeg', body: JPEG });
+
+    const response = await test.call('GET', productPath({ name: 'Kettle' }), ada);
+
+    const product = (await response.json()) as ProductLookup;
+    expect(product.link).toBe('https://shop.example.com/kettle');
+    expect(product.pictureId).not.toBeNull();
+    const picture = await test.call('GET', picturePath(product.pictureId ?? ''), ada);
+    expect(new Uint8Array(await picture.arrayBuffer())).toEqual(JPEG);
+  });
+
+  it('fall back on a picture Brave Search finds, when their page names none', async () => {
+    const { test, ada } = setup();
+    test.web.pages.set('https://imgs.example.net/thumb.jpg', { type: 'image/jpeg', body: JPEG });
+    test.web.pages.set('https://example.org/mont.jpg', { type: 'image/jpeg', body: JPEG });
+
+    const response = await test.call(
+      'GET',
+      productPath({ name: 'Kettle', link: 'https://shop.example.com/other' }),
+      ada,
+    );
+
+    const product = (await response.json()) as ProductLookup;
+    expect(product.link).toBe('https://shop.example.com/other');
+    expect(test.brave.requests.map((url) => url.pathname)).toEqual(['/res/v1/images/search']);
+    expect((await test.call('GET', picturePath(product.pictureId ?? ''), ada)).status).toBe(200);
+  });
+
+  it('never follow a page off the public internet', async () => {
+    const { test, ada } = setup();
+
+    const response = await test.call(
+      'GET',
+      productPath({ name: 'Router', link: 'http://192.168.1.1/admin' }),
+      ada,
+    );
+
+    expect(response.status).toBe(200);
+    expect(test.web.requested).toEqual([]);
+  });
+});

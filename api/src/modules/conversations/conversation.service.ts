@@ -1,0 +1,152 @@
+import type {
+  Conversation,
+  ConversationFile,
+  ConversationSummary,
+  Message,
+} from '@ismou-workspace/artemis-contracts';
+import { HTTPException } from 'hono/http-exception';
+import type { TurnRegistry } from '../chat/turn-registry';
+import {
+  type ConversationFileService,
+  toConversationFile,
+} from '../files/conversation-file.service';
+import type { MemoryService } from '../memory/memory.service';
+import type { SandboxService } from '../sandbox/sandbox.service';
+import { answerParts } from './answer-parts';
+import {
+  type ConversationRecord,
+  type ConversationRepository,
+  toConversationSummary,
+} from './conversation.repository';
+import type { MessageRecord, MessageRepository } from './message.repository';
+import { createMessageTree } from './message-tree';
+
+export const conversationNotFound = () =>
+  new HTTPException(404, { message: 'Conversation not found.' });
+
+export const turnRunning = () =>
+  new HTTPException(409, { message: 'An answer is being written: wait for it, or stop it.' });
+
+export interface ConversationServiceOptions {
+  conversations: ConversationRepository;
+  messages: MessageRepository;
+  files: Pick<ConversationFileService, 'findMany' | 'deleteByConversation'>;
+  turns: Pick<TurnRegistry, 'isRunning' | 'stop'>;
+  sandboxes: Pick<SandboxService, 'discard'>;
+  memory: Pick<MemoryService, 'forgetConversation'>;
+}
+
+/**
+ * The conversations of each account, read and arranged by their owner only: the version
+ * shown, renamed, deleted with everything they left (files, sandbox, what memory kept).
+ */
+export function createConversationService({
+  conversations,
+  messages,
+  files,
+  turns,
+  sandboxes,
+  memory,
+}: ConversationServiceOptions) {
+  function getRecord(accountId: string, conversationId: string): ConversationRecord {
+    const record = conversations.find(conversationId);
+    if (!record || record.accountId !== accountId) throw conversationNotFound();
+    return record;
+  }
+
+  /** The conversation as its owner sees it: the version shown, every message's versions named. */
+  function view(record: ConversationRecord): Conversation {
+    const tree = createMessageTree(messages.listByConversation(record.id));
+    const path = tree.pathTo(record.activeLeafId);
+    const attachedIds = path.flatMap((message) =>
+      message.author === 'person' ? message.content.attachments.map((file) => file.fileId) : [],
+    );
+    const attached = new Map<string, ConversationFile>(
+      files.findMany(attachedIds).map((file) => [file.id, toConversationFile(file)]),
+    );
+    const toMessage = (message: MessageRecord, parent: MessageRecord | undefined): Message => {
+      const base = {
+        id: message.id,
+        parentId: message.parentId,
+        versionIds: tree.versionIdsOf(message),
+        createdAt: message.createdAt.toISOString(),
+      };
+      if (message.author === 'person') {
+        return {
+          ...base,
+          author: 'person',
+          text: message.content.text,
+          files: message.content.attachments.flatMap((file) => attached.get(file.fileId) ?? []),
+        };
+      }
+      const memories = parent?.author === 'person' ? parent.content.memories : [];
+      return {
+        ...base,
+        author: 'assistant',
+        model: message.model,
+        status: message.status,
+        error: message.error,
+        parts: answerParts(message.content, memories, message.status === 'running'),
+      };
+    };
+    return {
+      ...toConversationSummary(record),
+      messages: path.map((message, index) => toMessage(message, path[index - 1])),
+    };
+  }
+
+  /** Deletes a conversation once its answer stopped, with what it left outside Artemis. */
+  async function remove(record: ConversationRecord): Promise<void> {
+    await turns.stop(record.id);
+    // Read again: the turn may have given it a sandbox meanwhile.
+    const latest = conversations.find(record.id) ?? record;
+    messages.deleteByConversation(record.id);
+    conversations.delete(record.id);
+    await Promise.all([
+      files.deleteByConversation(record.id),
+      latest.sandboxId ? sandboxes.discard(latest.sandboxId) : undefined,
+      memory.forgetConversation(record.accountId, record.id),
+    ]);
+  }
+
+  return {
+    getRecord,
+    view,
+
+    list(accountId: string): ConversationSummary[] {
+      return conversations.listByAccount(accountId).map(toConversationSummary);
+    },
+
+    get(accountId: string, conversationId: string): Conversation {
+      return view(getRecord(accountId, conversationId));
+    },
+
+    rename(accountId: string, conversationId: string, title: string): ConversationSummary {
+      const record = getRecord(accountId, conversationId);
+      conversations.update(record.id, { title });
+      return toConversationSummary({ ...record, title });
+    },
+
+    /** Shows another version of a message, and the conversation from it by its latest answers. */
+    selectBranch(accountId: string, conversationId: string, messageId: string): Conversation {
+      const record = getRecord(accountId, conversationId);
+      if (turns.isRunning(record.id)) throw turnRunning();
+      const tree = createMessageTree(messages.listByConversation(record.id));
+      const leaf = tree.latestLeafFrom(messageId);
+      if (!leaf) throw new HTTPException(404, { message: 'Message not found.' });
+      conversations.update(record.id, { activeLeafId: leaf.id });
+      return view({ ...record, activeLeafId: leaf.id });
+    },
+
+    async delete(accountId: string, conversationId: string): Promise<void> {
+      await remove(getRecord(accountId, conversationId));
+    },
+
+    /** The account is gone: so are its conversations. */
+    async deleteOwnedBy(accountId: string): Promise<void> {
+      for (const record of conversations.listByAccount(accountId)) await remove(record);
+    },
+  };
+}
+
+export type ConversationService = ReturnType<typeof createConversationService>;

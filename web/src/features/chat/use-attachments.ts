@@ -1,0 +1,75 @@
+import {
+  type ConversationFile,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS,
+} from '@ismou-workspace/artemis-contracts';
+import { useState } from 'react';
+import { uploadFile } from '../../api/files.api';
+
+/** A file attached to the message being written: on its way, ready, or refused. */
+export interface PendingAttachment {
+  key: string;
+  name: string;
+  contentType: string;
+  status: 'uploading' | 'ready' | 'tooLarge' | 'failed';
+  /** Once uploaded. */
+  file?: ConversationFile;
+  /** Why the upload failed, as the server said. */
+  error?: string;
+}
+
+/**
+ * The files attached to the message being written, each uploaded as soon as it is picked. The
+ * message goes once they are all ready; a refused one stays, outlined, until removed. A file
+ * uploaded then removed is left to the server, which drops attachments never sent.
+ */
+export function useAttachments() {
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+
+  const update = (key: string, change: Partial<PendingAttachment>) =>
+    setAttachments((current) =>
+      current.map((attachment) =>
+        attachment.key === key ? { ...attachment, ...change } : attachment,
+      ),
+    );
+
+  function add(files: readonly File[]) {
+    const picked = files.slice(0, Math.max(0, MAX_ATTACHMENTS - attachments.length));
+    const added = picked.map(
+      (file): PendingAttachment => ({
+        key: crypto.randomUUID(),
+        name: file.name,
+        contentType: file.type,
+        status: file.size > MAX_ATTACHMENT_BYTES ? 'tooLarge' : 'uploading',
+      }),
+    );
+    setAttachments((current) => [...current, ...added]);
+    added.forEach((attachment, index) => {
+      const file = picked[index];
+      if (attachment.status !== 'uploading' || !file) return;
+      uploadFile(file).then(
+        (uploaded) => update(attachment.key, { status: 'ready', file: uploaded }),
+        (error: unknown) =>
+          update(attachment.key, {
+            status: 'failed',
+            error: error instanceof Error ? error.message : undefined,
+          }),
+      );
+    });
+  }
+
+  return {
+    attachments,
+    add,
+    remove: (key: string) =>
+      setAttachments((current) => current.filter((attachment) => attachment.key !== key)),
+    clear: () => setAttachments([]),
+    /** Every file is uploaded: the message may go. */
+    ready: attachments.every((attachment) => attachment.status === 'ready'),
+    /** No more files may be attached. */
+    full: attachments.length >= MAX_ATTACHMENTS,
+    fileIds: attachments.flatMap((attachment) => (attachment.file ? [attachment.file.id] : [])),
+  };
+}
+
+export type Attachments = ReturnType<typeof useAttachments>;

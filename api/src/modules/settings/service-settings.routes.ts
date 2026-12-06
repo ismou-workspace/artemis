@@ -1,0 +1,63 @@
+import type { Platform } from '@ismou-workspace/app-server';
+import {
+  ARTEMIS_API_PATHS,
+  type Capabilities,
+  ServiceInputSchema,
+  ServiceSchema,
+  type ServiceSetting,
+} from '@ismou-workspace/artemis-contracts';
+import { validate } from '@ismou-workspace/server-kit';
+import { Hono } from 'hono';
+import { z } from 'zod';
+import type { ServiceSettingsService } from './service-settings.service';
+
+export interface ServiceSettingsRoutesOptions {
+  settingsService: ServiceSettingsService;
+  requirePermissions: Platform['requirePermissions'];
+  /** Administrators of the platform's apps only. */
+  requireAdministrator: Platform['requireAdministrator'];
+}
+
+const ServiceParamsSchema = z.object({ service: ServiceSchema });
+
+/**
+ * The outside services Artemis reaches: what every account learns of them (which ones it can
+ * use), and what administrators see and set of them (never a key, only its last characters).
+ */
+export function createServiceSettingsRoutes({
+  settingsService,
+  requirePermissions,
+  requireAdministrator,
+}: ServiceSettingsRoutesOptions) {
+  return new Hono()
+    .get(ARTEMIS_API_PATHS.capabilities, requirePermissions(), (context) =>
+      context.json(settingsService.capabilities() satisfies Capabilities),
+    )
+    .get(ARTEMIS_API_PATHS.services, requireAdministrator, (context) => {
+      context.header('Cache-Control', 'no-store');
+      return context.json(settingsService.settings() satisfies ServiceSetting[]);
+    })
+    .put(
+      ARTEMIS_API_PATHS.service,
+      requireAdministrator,
+      validate('param', ServiceParamsSchema),
+      validate('json', ServiceInputSchema),
+      (context) => {
+        const setting = settingsService.update(
+          context.req.valid('param').service,
+          context.req.valid('json'),
+          context.get('current').account.id,
+        );
+        return context.json(setting satisfies ServiceSetting);
+      },
+    )
+    .delete(
+      ARTEMIS_API_PATHS.service,
+      requireAdministrator,
+      validate('param', ServiceParamsSchema),
+      (context) => {
+        settingsService.clear(context.req.valid('param').service);
+        return context.body(null, 204);
+      },
+    );
+}

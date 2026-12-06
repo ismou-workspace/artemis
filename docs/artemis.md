@@ -1,0 +1,91 @@
+# Artemis
+
+Artemis is an assistant to talk with. It answers with Anthropic's Claude, searches and reads the web, runs code and makes files in a sandbox, shows pictures, products, charts and diagrams, and remembers each person across conversations. Each outside service it reaches (Anthropic, Hindsight, E2B, Exa, Brave Search) is set by administrators: what that service needs (a key, an address) stays in Artemis. It knows no other app.
+
+## What it declares
+
+Its manifest asks for `account:read` only: signing in needs the account (its name, its language). Conversations, their files and preferences are each account's own, never shared: they are no entities (`types: []`) and need no other permission. Its files lie on the core storage, as private files of the app.
+
+## Conversations
+
+A conversation is a tree of messages: editing a message of the person, or retrying an answer, starts a branch beside the earlier one. The conversation keeps the leaf it shows (`activeLeafId`); `PUT /api/conversations/:conversationId/branch` (`ARTEMIS_API_PATHS.branch`) shows another, and each message lists its versions. Claude is sent the path from the root to that leaf (`createMessageTree`, `conversationHistoryOf`).
+
+The first message names the conversation: Claude writes a title of six words at most, or the message's start names it when Claude gives none. People rename and delete conversations from the sidebar; deleting one deletes its files and its sandbox.
+
+A conversation keeps the system prompt and tools it started with, word for word: Claude's earlier reasoning (its thinking blocks, the cache) holds only with the same ones. Its context (what memory recalls, which attachments read as text, which services work) is written once, with the person's message, and sent as it was from then on.
+
+## Turns
+
+A turn is the answer to one message.
+
+1. `POST /api/conversations/:conversationId/turns` (`ARTEMIS_API_PATHS.turns`) saves the person's message (a new one, an edit or a retry) and starts the answer; `POST /api/conversations` (`ARTEMIS_API_PATHS.conversations`) does so for a first message, in a new conversation. It answers at once with the conversation and both messages' ids. One turn runs per conversation at a time: another answers `409`.
+2. `GET /api/conversations/:conversationId/turn` (`ARTEMIS_API_PATHS.turn`) follows it as server-sent events (`event: turn`, a `TurnEvent` each): parts started (`part`), text added to them (`delta`), the title, the end. Each connection replays the turn from its start, so a reload or a second tab catches up. A comment every 15 seconds keeps proxies from closing it. The turn runs on whether anyone follows it or not.
+3. `DELETE` on the same path stops it: the answer keeps what was written, marked `stopped`.
+
+The turns run in Artemis's server (`createTurnRegistry`), in memory. An answer still running when the server stops is marked `failed` at the next start.
+
+An answer is a list of parts, in the order they were written: what memory recalled (`memory`), Claude's thinking (summarized), its text, and its tool calls with their results and sources. The web client folds the steps between two texts into one line (`ChatActivity`), and shows the sources under the text that used them.
+
+## Models
+
+Anthropic's Claude only (`CHAT_MODELS`: Opus 5.5, by default, Sonnet 5.5, Haiku 5.5), with adaptive thinking, summarized, and prompt caching. People choose the model of each message; their preferences give new conversations theirs. Anthropic's server tools are never used: every tool is Artemis's own.
+
+## Tools
+
+Claude is given these tools; each input is checked against its schema (`TOOL_INPUT_SCHEMAS`) before it runs, and a tool whose service isn't set answers so.
+
+| Tool          | What                                                        | Service |
+| ------------- | ----------------------------------------------------------- | ------- |
+| `web_search`  | searches the web: pages with their best passages            | Exa     |
+| `web_fetch`   | reads a web page's text                                     | Exa     |
+| `run_command` | runs a Bash command in the conversation's sandbox (≤ 600 s) | E2B     |
+| `read_file`   | reads a file of the sandbox: text, or a picture shown       | E2B     |
+| `write_file`  | writes a text file in the sandbox                           | E2B     |
+| `share_file`  | gives the person a file of the sandbox, kept with the chat  | E2B     |
+
+Each conversation has its own E2B sandbox, made when Claude first uses it. It pauses after 10 minutes unused, its files kept, resumes when used again, and is kept paused for 30 days; files the person attached are copied into it (`/home/user/uploads`). A file Claude shares is linked in its text as `artemis-file:<id>`, which the web client turns into the file's address.
+
+## Visuals
+
+Claude draws with fenced blocks in its Markdown (`VISUAL_LANGUAGES`), whose JSON the web client checks against their schema (`visual-blocks.ts` in the contracts) before drawing them:
+
+| Block      | Draws                                                                    |
+| ---------- | ------------------------------------------------------------------------ |
+| `images`   | pictures found with Brave Search, for queries Claude writes              |
+| `products` | products, each with its picture, price and page, looked up from its name |
+| `specs`    | a spec sheet: a thing's properties, a label and its value on each line   |
+| `chart`    | a trend chart (`TrendChart`)                                             |
+| `mermaid`  | a diagram (`Diagram`)                                                    |
+
+A block still arriving shows a placeholder; one of another shape shows its source. Pictures from outside are never loaded by browsers: Artemis's server fetches them (public addresses only, 10 MB at most, pictures only) and serves them from `/api/visuals/pictures/:pictureId`. Image searches are kept a day, product lookups a week. Pictures in Claude's Markdown that aren't Artemis's own files are dropped.
+
+## Memory
+
+With a Hindsight server set, each account has its own memory bank (`artemis-<accountId>`), which people turn on and off in their preferences (on by default). With it on:
+
+- before each answer, memory recalls what it knows about the person from their message, and Claude is given it (the answer shows what was recalled);
+- a conversation idle for 10 minutes is retained, whole, as one document of the bank (`conversation:<id>`), replaced as it goes on. Only conversations held while memory is on are retained.
+
+People see their memories in Artemis › Settings, and forget one or all of them. Deleting a conversation deletes its document; deleting the account deletes its bank.
+
+## Files
+
+People attach up to 10 files of 25 MB at most to a message (`POST /api/files`, `ARTEMIS_API_PATHS.files`). Text files are given to Claude as text, pictures and PDF as they are; Claude reaches the others in the sandbox. An attachment never sent is dropped after a day. A file is served only to its owner (`/api/files/:fileId/content`), as an attachment unless it is a picture.
+
+## Settings
+
+Artemis › Settings has each person's preferences (instructions given to every conversation, memory, the default model) and memories. Administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`) also set the outside services there (`ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Saved, a key never comes back: administrators see its last 4 characters, and saving without one keeps it.
+
+| Service      | Set with                    | Makes Artemis                    |
+| ------------ | --------------------------- | -------------------------------- |
+| Anthropic    | a key                       | answer: nothing works without it |
+| Hindsight    | an address, and maybe a key | remember people                  |
+| E2B          | a key                       | run code and make files          |
+| Exa          | a key                       | search and read the web          |
+| Brave Search | a key                       | show pictures and products       |
+
+`GET /api/capabilities` says which are set; the web client offers only what works. When `ANTHROPIC_API_KEY`, `HINDSIGHT_URL` (with `HINDSIGHT_API_KEY`), `E2B_API_KEY`, `EXA_API_KEY` or `BRAVE_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
+
+## Deleting an account
+
+When the core announces an account's deletion, Artemis deletes its conversations (their sandboxes too), its files, its preferences and its memory bank.

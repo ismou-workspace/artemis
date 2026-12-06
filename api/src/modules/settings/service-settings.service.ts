@@ -1,0 +1,162 @@
+import {
+  ADDRESSED_SERVICE,
+  type Capabilities,
+  SERVICES,
+  type Service,
+  type ServiceInputSchema,
+  type ServiceSetting,
+} from '@ismou-workspace/artemis-contracts';
+import { HTTPException } from 'hono/http-exception';
+import type { z } from 'zod';
+import type {
+  ServiceCredentialRecord,
+  ServiceCredentialRepository,
+} from './service-credential.repository';
+
+/** How many last characters of a key administrators see, to recognize it. */
+const KEY_HINT_LENGTH = 4;
+
+/** What Artemis needs to reach a service. */
+export interface ServiceCredentials {
+  /** Its address, for Hindsight. */
+  url: string | null;
+  /** Its key; Hindsight may have none. */
+  key: string | null;
+}
+
+/** A service as the environment may set it at first (`seed`). */
+export interface ServiceSeed {
+  url?: string;
+  key?: string;
+}
+
+export type ServiceSeeds = Partial<Record<Service, ServiceSeed | undefined>>;
+
+const SERVICE_NAMES: Readonly<Record<Service, string>> = {
+  anthropic: 'Claude (Anthropic)',
+  hindsight: 'Hindsight',
+  e2b: 'E2B',
+  exa: 'Exa',
+  brave: 'Brave Search',
+};
+
+export interface ServiceSettingsServiceOptions {
+  credentials: ServiceCredentialRepository;
+}
+
+/**
+ * The outside services Artemis reaches (Claude, Hindsight, E2B, Exa, Brave Search), set by
+ * administrators of the platform's apps for every account: none at first (unless the
+ * environment names them). Claude is the one Artemis can't answer without; each other one adds
+ * what it does (memory, a sandbox, the web, pictures).
+ */
+export function createServiceSettingsService({
+  credentials: repository,
+}: ServiceSettingsServiceOptions) {
+  const toSetting = (
+    service: Service,
+    record: ServiceCredentialRecord | undefined,
+  ): ServiceSetting => ({
+    service,
+    configured: record !== undefined,
+    url: record?.url ?? null,
+    keyHint: record?.key ? record.key.slice(-KEY_HINT_LENGTH) : null,
+    updatedAt: record?.updatedAt.toISOString() ?? null,
+  });
+
+  function find(service: Service): ServiceCredentials | undefined {
+    const record = repository.find(service);
+    return record && { url: record.url, key: record.key };
+  }
+
+  return {
+    settings(): ServiceSetting[] {
+      return SERVICES.map((service) => toSetting(service, repository.find(service)));
+    },
+
+    /** How to reach the service now, if an administrator set it. */
+    find,
+
+    /** How to reach the service now; a 503 until an administrator set it. */
+    get(service: Service): ServiceCredentials {
+      const found = find(service);
+      if (!found) {
+        throw new HTTPException(503, {
+          message: `Artemis has no ${SERVICE_NAMES[service]} yet: an administrator sets it in its settings.`,
+        });
+      }
+      return found;
+    },
+
+    capabilities(): Capabilities {
+      const configured = (service: Service) => repository.find(service) !== undefined;
+      return {
+        assistant: configured('anthropic'),
+        memory: configured('hindsight'),
+        sandbox: configured('e2b'),
+        webSearch: configured('exa'),
+        visuals: configured('brave'),
+      };
+    },
+
+    /**
+     * Sets a service. Without a key, the saved one stays; Hindsight needs its address, and may
+     * go without a key (a server of one's own, on a private network).
+     */
+    update(
+      service: Service,
+      input: z.output<typeof ServiceInputSchema>,
+      updatedBy: string,
+    ): ServiceSetting {
+      const saved = repository.find(service);
+      const addressed = service === ADDRESSED_SERVICE;
+      if (!addressed && input.url !== undefined) {
+        throw new HTTPException(400, {
+          message: `${SERVICE_NAMES[service]} has no address to set.`,
+        });
+      }
+      const url = addressed ? (input.url ?? saved?.url ?? null) : null;
+      const key = input.key ?? saved?.key ?? null;
+      if (addressed && !url) {
+        throw new HTTPException(400, { message: 'Give the address of the Hindsight server.' });
+      }
+      if (!addressed && !key) {
+        throw new HTTPException(400, { message: `Give the key of ${SERVICE_NAMES[service]}.` });
+      }
+      const record: ServiceCredentialRecord = {
+        service,
+        url,
+        key,
+        updatedBy,
+        updatedAt: new Date(),
+      };
+      repository.replace(record);
+      return toSetting(service, record);
+    },
+
+    /** Forgets a service: what it adds stops until it is set again. */
+    clear(service: Service): void {
+      repository.delete(service);
+    },
+
+    /**
+     * Sets the services the environment names when they are not set yet: a deployment
+     * configured once; administrators change them in the settings afterwards.
+     */
+    seed(seeds: ServiceSeeds): void {
+      for (const service of SERVICES) {
+        const seed = seeds[service];
+        if (!seed || repository.find(service)) continue;
+        repository.replace({
+          service,
+          url: seed.url ?? null,
+          key: seed.key ?? null,
+          updatedBy: 'environment',
+          updatedAt: new Date(),
+        });
+      }
+    },
+  };
+}
+
+export type ServiceSettingsService = ReturnType<typeof createServiceSettingsService>;

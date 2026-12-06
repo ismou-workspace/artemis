@@ -1,0 +1,7 @@
+{
+  "id": "artemis",
+  "name": "Artemis",
+  "description": "An assistant to talk with: it searches the web, runs code, makes files, and remembers you.",
+  "version": "0.1.0",
+  "icon": "icon.svg"
+}

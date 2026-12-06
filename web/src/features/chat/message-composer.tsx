@@ -1,0 +1,146 @@
+import { type ChatModel, MAX_ATTACHMENT_BYTES } from '@ismou-workspace/artemis-contracts';
+import {
+  AttachmentChip,
+  Button,
+  Caption,
+  ChatComposer,
+  Inline,
+  Stack,
+  useFilePicker,
+} from '@ismou-workspace/ui';
+import { PaperclipIcon } from '@phosphor-icons/react';
+import { useState } from 'react';
+import { fileContentUrl } from '../../api/files.api';
+import { useMessages } from '../../translations';
+import { ModelSelect } from './model-select';
+import type { Attachments, PendingAttachment } from './use-attachments';
+
+/** What the composer sends. */
+export interface ComposedMessage {
+  text: string;
+  fileIds: string[];
+}
+
+function AttachmentView({
+  attachment,
+  onRemove,
+}: {
+  attachment: PendingAttachment;
+  onRemove: () => void;
+}) {
+  const { file } = attachment;
+  const image = file?.contentType.startsWith('image/');
+  return (
+    <AttachmentChip
+      name={attachment.name}
+      contentType={attachment.contentType}
+      thumbnailUrl={file && image ? fileContentUrl(file.id) : undefined}
+      uploading={attachment.status === 'uploading'}
+      invalid={attachment.status === 'tooLarge' || attachment.status === 'failed'}
+      onRemove={onRemove}
+    />
+  );
+}
+
+const BYTES_PER_MEGABYTE = 1024 * 1024;
+
+/** Why a file can't go, if it can't. */
+function useRefusal(attachments: readonly PendingAttachment[]): string | undefined {
+  const t = useMessages().chat;
+  const refused = attachments.find(
+    (attachment) => attachment.status === 'tooLarge' || attachment.status === 'failed',
+  );
+  if (!refused) return undefined;
+  return refused.status === 'tooLarge'
+    ? t.attachmentTooLarge(refused.name, MAX_ATTACHMENT_BYTES / BYTES_PER_MEGABYTE)
+    : t.attachmentFailed(refused.name, refused.error ?? t.unknownError);
+}
+
+export interface MessageComposerProps {
+  attachments: Attachments;
+  /** The model that answers. */
+  model: ChatModel;
+  onModelChange: (model: ChatModel) => void;
+  /** An answer is being written: sending waits, stopping is offered. */
+  running: boolean;
+  onSend: (message: ComposedMessage) => void;
+  onStop: () => void;
+  /** Sending is impossible (Claude is not set up), or under way. */
+  disabled?: boolean;
+  autoFocus?: boolean;
+}
+
+/** Where the person writes: the text, the files attached, the model that answers. */
+export function MessageComposer({
+  attachments,
+  model,
+  onModelChange,
+  running,
+  onSend,
+  onStop,
+  disabled = false,
+  autoFocus = false,
+}: MessageComposerProps) {
+  const t = useMessages().chat;
+  const [text, setText] = useState('');
+  const refusal = useRefusal(attachments.attachments);
+  const picker = useFilePicker({
+    onPick: (picked) => attachments.add(picked.map(({ file }) => file)),
+  });
+  const something = text.trim() !== '' || attachments.attachments.length > 0;
+
+  function submit() {
+    if (!something || !attachments.ready || running || disabled) return;
+    onSend({ text: text.trim(), fileIds: attachments.fileIds });
+    setText('');
+    attachments.clear();
+  }
+
+  return (
+    <>
+      {picker.input}
+      <ChatComposer
+        value={text}
+        onValueChange={setText}
+        onSubmit={submit}
+        running={running}
+        onStop={onStop}
+        canSubmit={something && attachments.ready && !disabled}
+        onPasteFiles={attachments.add}
+        placeholder={t.placeholder}
+        autoFocus={autoFocus}
+        attachments={
+          attachments.attachments.length > 0 && (
+            <Stack gap="xs">
+              <Inline gap="xs" wrap>
+                {attachments.attachments.map((attachment) => (
+                  <AttachmentView
+                    key={attachment.key}
+                    attachment={attachment}
+                    onRemove={() => attachments.remove(attachment.key)}
+                  />
+                ))}
+              </Inline>
+              {refusal && <Caption>{refusal}</Caption>}
+            </Stack>
+          )
+        }
+        tools={
+          <Inline gap="xs">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t.attach}
+              title={t.attach}
+              disabled={attachments.full}
+              onClick={picker.open}
+            >
+              <PaperclipIcon />
+            </Button>
+            <ModelSelect size="sm" model={model} onModelChange={onModelChange} />
+          </Inline>
+        }
+      />
+    </>
+  );
+}

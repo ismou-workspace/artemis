@@ -1,0 +1,42 @@
+{
+  "name": "@ismou-workspace/artemis-api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file=.env.development --env-file-if-exists=.env.local --watch --import tsx src/main.ts | pino-pretty",
+    "build": "ismou-bundle-server src/main.ts dist/server.mjs --external better-sqlite3",
+    "package": "ismou-pack-app .. ../dist",
+    "start": "node --enable-source-maps dist/server.mjs",
+    "db:generate": "drizzle-kit generate",
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "catalog:",
+    "@ismou-workspace/app-server": "catalog:",
+    "@ismou-workspace/artemis-contracts": "workspace:^",
+    "@ismou-workspace/contracts": "catalog:",
+    "@ismou-workspace/server-kit": "catalog:",
+    "@vectorize-io/hindsight-client": "catalog:",
+    "better-sqlite3": "catalog:",
+    "drizzle-orm": "catalog:",
+    "e2b": "catalog:",
+    "exa-js": "catalog:",
+    "hono": "catalog:",
+    "ipaddr.js": "catalog:",
+    "node-html-parser": "catalog:",
+    "undici": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@ismou-workspace/tsconfig": "catalog:",
+    "@ismou-workspace/ui": "catalog:",
+    "@types/node": "catalog:",
+    "drizzle-kit": "catalog:",
+    "pino-pretty": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
