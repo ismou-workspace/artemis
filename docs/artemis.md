@@ -24,7 +24,7 @@ A turn is the answer to one message.
 
 The turns run in Artemis's server (`createTurnRegistry`), in memory. An answer still running when the server stops is marked `failed` at the next start.
 
-The web client greets a new conversation with Artemis's mascot (the platform's `Mascot`, green-eyed as in its icon), which then sits beside the latest answer, thinking while it is written.
+The web client greets a new conversation with Artemis's mascot (the platform's `Mascot`, as in its icon), which then sits beside the latest answer, thinking while it is written.
 
 An answer is a list of parts, in the order they were written: what memory recalled (`memory`), Claude's thinking (summarized), its text, and its tool calls with their results and sources. The web client folds the steps between two texts into one line (`ChatActivity`), and shows the sources under the text that used them.
 

@@ -4,9 +4,6 @@ import { Link } from 'react-router';
 import { ARTEMIS_WEB_PATHS } from '../../app.paths';
 import { useMessages } from '../../translations';
 
-/** The mascot's eyes, green as in Artemis's icon. */
-export const MASCOT_EYES = 'var(--green)';
-
 /** Before the first message: Artemis's mascot, and a welcome or why it can't answer yet. */
 export function ChatIntro({ canSend }: { canSend: boolean }) {
   const t = useMessages().chat.intro;
@@ -14,7 +11,7 @@ export function ChatIntro({ canSend }: { canSend: boolean }) {
 
   return (
     <>
-      <Mascot size={96} eyeColor={MASCOT_EYES} label={t.mascot} />
+      <Mascot size={96} label={t.mascot} />
       <Text strong asChild>
         <h2>{canSend ? t.title(account.name) : t.unavailableTitle}</h2>
       </Text>

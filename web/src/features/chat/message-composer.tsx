@@ -8,7 +8,7 @@ import {
   Stack,
   useFilePicker,
 } from '@ismou-workspace/ui';
-import { PaperclipIcon } from '@phosphor-icons/react';
+import { PlusIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { fileContentUrl } from '../../api/files.api';
 import { useMessages } from '../../translations';
@@ -135,7 +135,7 @@ export function MessageComposer({
               disabled={attachments.full}
               onClick={picker.open}
             >
-              <PaperclipIcon />
+              <PlusIcon />
             </Button>
             <EffortSelect size="sm" effort={effort} onEffortChange={onEffortChange} />
           </Inline>

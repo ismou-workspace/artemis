@@ -11,7 +11,6 @@ import { useMessages } from '../../translations';
 import { useSelectBranch } from '../conversations/use-conversations';
 import { usePreferences } from '../settings/use-preferences';
 import { AssistantMessageView } from './assistant-message';
-import { MASCOT_EYES } from './chat-intro';
 import { type ComposedMessage, MessageComposer } from './message-composer';
 import { PersonMessageView } from './person-message';
 import { useAttachments } from './use-attachments';
@@ -114,9 +113,7 @@ export function ConversationChat({ conversation, intro, canSend }: ConversationC
               parts={latest && liveParts ? liveParts : message.parts}
               latest={latest}
               busy={busy || !canSend}
-              avatar={
-                latest ? <Mascot size={28} eyeColor={MASCOT_EYES} thinking={running} /> : null
-              }
+              avatar={latest ? <Mascot size={28} thinking={running} /> : null}
               onSelectVersion={showVersion}
               onRetry={() => start({ kind: 'retry', messageId: message.id, effort: pickedEffort })}
             />
