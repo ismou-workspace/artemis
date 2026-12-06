@@ -20,10 +20,12 @@
     "@ismou-workspace/server-kit": "catalog:",
     "better-sqlite3": "catalog:",
     "drizzle-orm": "catalog:",
+    "fflate": "catalog:",
     "hono": "catalog:",
     "ipaddr.js": "catalog:",
     "node-html-parser": "catalog:",
     "undici": "catalog:",
+    "yaml": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

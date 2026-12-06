@@ -48,10 +48,20 @@ describe("Artemis's outside services", () => {
       (await (
         await test.call('GET', ARTEMIS_API_PATHS.capabilities, test.signedIn())
       ).json()) as Capabilities;
-    expect(await capabilities()).toEqual({ assistant: true, visuals: false, dictation: false });
+    expect(await capabilities()).toEqual({
+      assistant: true,
+      visuals: false,
+      dictation: false,
+      imageGeneration: false,
+    });
 
     await test.call('PUT', servicePath('brave'), administrator, { key: BRAVE_KEY });
-    expect(await capabilities()).toEqual({ assistant: true, visuals: true, dictation: false });
+    expect(await capabilities()).toEqual({
+      assistant: true,
+      visuals: true,
+      dictation: false,
+      imageGeneration: false,
+    });
   });
 
   it('is set by an administrator, its key in place of the one it had', async () => {
@@ -98,7 +108,7 @@ describe("Artemis's outside services", () => {
 
     expect(await status('brave', {})).toBe(400);
     expect(await status('brave', { key: 'short' })).toBe(400);
-    expect(await status('exa', { key: BRAVE_KEY })).toBe(400);
+    expect(await status('unknown', { key: BRAVE_KEY })).toBe(400);
   });
 
   it('is removed by an administrator: Artemis no longer answers without Claude', async () => {

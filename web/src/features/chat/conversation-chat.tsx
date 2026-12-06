@@ -2,6 +2,7 @@ import {
   type Conversation,
   DEFAULT_EFFORT,
   type Effort,
+  type TemporaryMode,
   type TurnInput,
 } from '@ismou-workspace/artemis-contracts';
 import { ChatThread, ErrorAlert, FileDropZone, Mascot, Stack } from '@ismou-workspace/ui';
@@ -14,6 +15,7 @@ import { AssistantMessageView } from './assistant-message';
 import { LongConversationNote } from './long-conversation-note';
 import { type ComposedMessage, MessageComposer } from './message-composer';
 import { PersonMessageView } from './person-message';
+import { TemporaryChatNote, useKeepAlive } from './temporary-chat';
 import { useAttachments } from './use-attachments';
 import { useSendTurn, useStopTurn } from './use-send-turn';
 import { useTurnEvents } from './use-turn-events';
@@ -27,6 +29,8 @@ export interface ConversationChatProps {
   introFooter?: React.ReactNode;
   /** A new conversation: the project it starts in. */
   projectId?: string;
+  /** A new conversation: how it is temporary, if it is. */
+  temporary?: TemporaryMode;
   /** Claude is set up: messages can be sent. */
   canSend: boolean;
 }
@@ -40,6 +44,7 @@ export function ConversationChat({
   intro,
   introFooter,
   projectId,
+  temporary,
   canSend,
 }: ConversationChatProps) {
   const t = useMessages().chat;
@@ -60,11 +65,13 @@ export function ConversationChat({
   const selectBranch = useSelectBranch();
   const liveParts = useTurnEvents(conversationId, running);
   const busy = running || send.isPending;
+  useKeepAlive(conversationId, conversation?.temporary != null);
 
   const start = (input: TurnInput) => send.mutate(input);
   const showVersion = (messageId: string) => {
     if (conversationId) selectBranch.mutate({ conversationId, messageId });
   };
+  const fresh = conversationId === undefined;
   const sendMessage = ({ text, fileIds }: ComposedMessage) =>
     start({
       kind: 'message',
@@ -72,7 +79,8 @@ export function ConversationChat({
       text,
       fileIds,
       effort: pickedEffort,
-      projectId: conversationId === undefined ? projectId : undefined,
+      projectId: fresh ? projectId : undefined,
+      temporary: fresh ? temporary : undefined,
     });
 
   return (
@@ -106,7 +114,12 @@ export function ConversationChat({
         intro={messages.length === 0 ? intro : undefined}
         introFooter={introFooter}
         note={
-          conversation && <LongConversationNote key={conversation.id} conversation={conversation} />
+          conversation && (
+            <>
+              {conversation.temporary && <TemporaryChatNote mode={conversation.temporary} />}
+              <LongConversationNote key={conversation.id} conversation={conversation} />
+            </>
+          )
         }
       >
         {messages.map((message, index) => {

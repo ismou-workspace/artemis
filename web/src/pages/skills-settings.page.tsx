@@ -1,0 +1,60 @@
+import { MAX_SKILL_BYTES, MAX_SKILLS } from '@ismou-workspace/artemis-contracts';
+import {
+  Alert,
+  AlertTitle,
+  Button,
+  Caption,
+  ErrorAlert,
+  SettingsSection,
+  Stack,
+  useFilePicker,
+} from '@ismou-workspace/ui';
+import { UploadSimpleIcon, WarningCircleIcon } from '@phosphor-icons/react';
+import { useState } from 'react';
+import { SkillList } from '../features/settings/skill-list';
+import { useSkills, useUploadSkill } from '../features/settings/use-skills';
+import { useMessages } from '../translations';
+
+/** The settings' skills tab: the account's own skills, added, turned off and on, removed. */
+export function SkillsSettingsPage() {
+  const t = useMessages().settings.skills;
+  const skills = useSkills();
+  const upload = useUploadSkill();
+  const [tooLarge, setTooLarge] = useState(false);
+  const picker = useFilePicker({
+    onPick: ([picked]) => {
+      if (!picked) return;
+      const large = picked.file.size > MAX_SKILL_BYTES;
+      setTooLarge(large);
+      if (!large) upload.mutate(picked.file);
+    },
+  });
+  const full = (skills.data?.length ?? 0) >= MAX_SKILLS;
+
+  return (
+    <SettingsSection title={t.title} description={t.description}>
+      <SkillList />
+      {tooLarge && (
+        <Alert variant="danger">
+          <WarningCircleIcon />
+          <AlertTitle>{t.tooLarge(MAX_SKILL_BYTES / 1024 / 1024)}</AlertTitle>
+        </Alert>
+      )}
+      <ErrorAlert title={t.uploadFailed} error={upload.error} />
+      <Stack gap="xs">
+        <Button
+          variant="outline"
+          className="self-start"
+          loading={upload.isPending}
+          disabled={!skills.data || full}
+          onClick={picker.open}
+        >
+          <UploadSimpleIcon />
+          {t.add}
+        </Button>
+        {picker.input}
+        <Caption>{full ? t.full(MAX_SKILLS) : t.addHint}</Caption>
+      </Stack>
+    </SettingsSection>
+  );
+}

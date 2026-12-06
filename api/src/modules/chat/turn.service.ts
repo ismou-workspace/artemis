@@ -2,6 +2,7 @@ import { APIError, APIUserAbortError } from '@anthropic-ai/sdk';
 import type {
   Message as ClaudeMessage,
   ContentBlock,
+  SkillParams,
   ToolResultBlockParam,
   ToolUseBlock,
   Usage,
@@ -9,6 +10,7 @@ import type {
 import type {
   AssistantPart,
   ConversationFile,
+  Effort,
   ToolResult,
   TurnInputSchema,
   TurnStarted,
@@ -40,11 +42,13 @@ import { createMessageTree } from '../conversations/message-tree';
 import type { ConversationFileRecord } from '../files/conversation-file.repository';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
+import type { OpenAiGateway } from '../openai/openai.gateway';
 import type { PreferencesService } from '../preferences/preferences.service';
 import type { ProjectRecord } from '../projects/project.repository';
 import type { ProjectService } from '../projects/project.service';
 import type { ProjectFileRecord } from '../projects/project-file.repository';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
+import type { SkillService } from '../skills/skill.service';
 import { type AnthropicClient, CHAT_MODEL } from './anthropic.client';
 import { chatTools } from './chat-tools';
 import { asText, attachmentModeOf, historyFor } from './conversation-history';
@@ -138,6 +142,18 @@ function containerRefused(error: unknown): boolean {
     error instanceof APIError &&
     (error.status === 400 || error.status === 404) &&
     /container/i.test(error.message)
+  );
+}
+
+/**
+ * Whether Claude refused the skills of the conversation's container (one its key can't reach any
+ * more): a request without them goes on.
+ */
+function skillsRefused(error: unknown): boolean {
+  return (
+    error instanceof APIError &&
+    (error.status === 400 || error.status === 404) &&
+    /skill/i.test(error.message)
   );
 }
 
@@ -236,11 +252,20 @@ export interface TurnServiceOptions {
   messages: MessageRepository;
   files: Pick<
     ConversationFileService,
-    'attachable' | 'link' | 'findMany' | 'content' | 'keep' | 'setClaudeFileId' | 'findByName'
+    | 'attachable'
+    | 'link'
+    | 'findMany'
+    | 'content'
+    | 'keep'
+    | 'setClaudeFileId'
+    | 'findByName'
+    | 'freeName'
   >;
   preferences: Pick<PreferencesService, 'get'>;
-  settings: Pick<ServiceSettingsService, 'get' | 'capabilities'>;
+  settings: Pick<ServiceSettingsService, 'get' | 'find' | 'capabilities'>;
   memory: Pick<MemoryService, 'enabledFor' | 'run' | 'atStart'>;
+  skills: Pick<SkillService, 'forConversation' | 'usable'>;
+  openai: Pick<OpenAiGateway, 'drawImage'>;
   projects: Pick<
     ProjectService,
     'getOwned' | 'find' | 'filesOf' | 'content' | 'save' | 'setClaudeFileId'
@@ -263,11 +288,48 @@ export function createTurnService({
   preferences,
   settings,
   memory,
+  skills,
+  openai,
   projects,
   anthropic,
   turns,
   logger,
 }: TurnServiceOptions) {
+  /**
+   * A new conversation, with what Claude is given in all of it: its system prompt, its tools
+   * and its skills. A temporary one not personalized knows nothing of the person; a temporary
+   * one is in no project.
+   */
+  function startConversation(
+    asker: Asker,
+    input: Extract<TurnInput, { kind: 'message' }>,
+    effort: Effort,
+  ): ConversationRecord {
+    const preferred = preferences.get(asker.accountId);
+    const temporary = input.temporary ?? null;
+    const personal = temporary !== 'unpersonalized';
+    const remembers = personal && preferred.memory;
+    const images = settings.capabilities().imageGeneration;
+    return conversations.create({
+      accountId: asker.accountId,
+      projectId:
+        input.projectId && !temporary
+          ? projects.getOwned(asker.accountId, input.projectId).id
+          : null,
+      effort,
+      systemPrompt: systemPromptFor({
+        name: personal ? asker.name : null,
+        instructions: personal ? preferred.instructions : '',
+        memory: remembers,
+        images,
+        temporary,
+      }),
+      tools: chatTools({ memory: remembers, images }),
+      skills: skills.forConversation(asker.accountId, personal),
+      temporary,
+    });
+  }
+
   /** Checks a turn's input against the conversation, and saves its messages. */
   function saveMessages(
     asker: Asker,
@@ -300,19 +362,7 @@ export function createTurnService({
       });
     }
     const attached = files.attachable(asker.accountId, record?.id ?? null, input.fileIds);
-    const conversation =
-      record ??
-      conversations.create({
-        accountId: asker.accountId,
-        projectId: input.projectId ? projects.getOwned(asker.accountId, input.projectId).id : null,
-        effort,
-        systemPrompt: systemPromptFor({
-          name: asker.name,
-          instructions: preferred.instructions,
-          memory: preferred.memory,
-        }),
-        tools: chatTools({ memory: preferred.memory }),
-      });
+    const conversation = record ?? startConversation(asker, input, effort);
     files.link(
       attached.map((file) => file.id),
       conversation.id,
@@ -426,7 +476,9 @@ export function createTurnService({
       }
     }
 
-    const remembers = memory.enabledFor(conversation.accountId);
+    // A temporary conversation not personalized knows nothing of the person's memory.
+    const remembers =
+      conversation.temporary !== 'unpersonalized' && memory.enabledFor(conversation.accountId);
     const content: PersonContent = {
       ...person.content,
       attachments: entries.map((entry) => entry.attachment),
@@ -495,6 +547,7 @@ export function createTurnService({
   async function request(
     job: Job,
     container: string | null,
+    loaded: SkillParams[],
     path: readonly MessageRecord[],
     steps: readonly AnswerStep[],
     parts: AssistantPart[],
@@ -511,6 +564,7 @@ export function createTurnService({
         tools: conversation.tools,
         messages: historyFor(path, steps),
         container,
+        skills: loaded,
       },
       handle.signal,
     );
@@ -642,6 +696,7 @@ export function createTurnService({
     let streaming: Streaming | undefined;
     let running: AnswerStep | undefined;
     let container = conversations.find(conversation.id)?.containerId ?? null;
+    let loaded = skills.usable(conversation.skills);
 
     const projectRecord = conversation.projectId
       ? projects.find(conversation.projectId)
@@ -663,7 +718,10 @@ export function createTurnService({
         memory,
         files,
         projects,
+        settings,
+        openai,
         project: project && { id: project.record.id, name: project.record.name },
+        temporary: conversation.temporary !== null,
         accountId: conversation.accountId,
         conversationId: conversation.id,
       });
@@ -673,12 +731,32 @@ export function createTurnService({
         streaming = { times: [], outputs: {}, keeping: [], partial: { blocks: [], times: [] } };
         let message: ClaudeMessage;
         try {
-          message = await request(job, container, path, content.steps, parts, handle, streaming);
+          message = await request(
+            job,
+            container,
+            loaded,
+            path,
+            content.steps,
+            parts,
+            handle,
+            streaming,
+          );
         } catch (error) {
-          if (!container || !containerRefused(error)) throw error;
-          // Its container expired: a new one comes with the request again.
-          container = null;
-          conversations.update(conversation.id, { containerId: null });
+          if (loaded.length > 0 && skillsRefused(error)) {
+            // Claude can't load its skills (another workspace's key): it goes on without them.
+            logger.warn(
+              { err: error, conversationId: conversation.id },
+              'Claude refused the skills of a conversation: it goes on without them.',
+            );
+            loaded = [];
+            conversations.update(conversation.id, { skills: [] });
+          } else if (container && containerRefused(error)) {
+            // Its container expired: a new one comes with the request again.
+            container = null;
+            conversations.update(conversation.id, { containerId: null });
+          } else {
+            throw error;
+          }
           count--;
           continue;
         }
@@ -783,10 +861,13 @@ export function createTurnService({
       }
 
       const { conversation, person, answer } = saveMessages(asker, record, input);
+      const now = new Date();
       conversations.update(conversation.id, {
         activeLeafId: answer.id,
         effort: answer.effort,
-        updatedAt: new Date(),
+        updatedAt: now,
+        // A temporary conversation someone writes in is shown.
+        ...(conversation.temporary && { keptAliveAt: now }),
       });
       const job: Job = {
         apiKey,

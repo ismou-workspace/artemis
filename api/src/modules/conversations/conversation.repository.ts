@@ -1,6 +1,10 @@
-import type { ToolUnion } from '@anthropic-ai/sdk/resources/messages';
-import type { ConversationSummary, Effort } from '@ismou-workspace/artemis-contracts';
-import { desc, eq } from 'drizzle-orm';
+import type { SkillParams, ToolUnion } from '@anthropic-ai/sdk/resources/messages';
+import type {
+  ConversationSummary,
+  Effort,
+  TemporaryMode,
+} from '@ismou-workspace/artemis-contracts';
+import { and, desc, eq, isNotNull, lt } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { conversations } from './conversation.entity';
 
@@ -13,6 +17,9 @@ export interface ConversationRecord {
   effort: Effort;
   systemPrompt: string;
   tools: ToolUnion[];
+  skills: SkillParams[];
+  temporary: TemporaryMode | null;
+  keptAliveAt: Date | null;
   activeLeafId: string | null;
   containerId: string | null;
   createdAt: Date;
@@ -21,13 +28,20 @@ export interface ConversationRecord {
 
 export type NewConversation = Pick<
   ConversationRecord,
-  'accountId' | 'projectId' | 'effort' | 'systemPrompt' | 'tools'
+  'accountId' | 'projectId' | 'effort' | 'systemPrompt' | 'tools' | 'skills' | 'temporary'
 >;
 
 export type ConversationChanges = Partial<
   Pick<
     ConversationRecord,
-    'title' | 'projectId' | 'effort' | 'activeLeafId' | 'containerId' | 'updatedAt'
+    | 'title'
+    | 'projectId'
+    | 'effort'
+    | 'activeLeafId'
+    | 'containerId'
+    | 'skills'
+    | 'keptAliveAt'
+    | 'updatedAt'
   >
 >;
 
@@ -36,6 +50,7 @@ export function toConversationSummary(record: ConversationRecord): ConversationS
     id: record.id,
     title: record.title,
     projectId: record.projectId,
+    temporary: record.temporary,
     updatedAt: record.updatedAt.toISOString(),
   };
 }
@@ -46,7 +61,12 @@ export function createConversationRepository(database: ArtemisDatabase) {
       const now = new Date();
       return database
         .insert(conversations)
-        .values({ ...conversation, createdAt: now, updatedAt: now })
+        .values({
+          ...conversation,
+          keptAliveAt: conversation.temporary ? now : null,
+          createdAt: now,
+          updatedAt: now,
+        })
         .returning()
         .get();
     },
@@ -59,13 +79,22 @@ export function createConversationRepository(database: ArtemisDatabase) {
         .get();
     },
 
-    /** The account's conversations, latest first. */
+    /** The account's conversations, latest first: the temporary ones too. */
     listByAccount(accountId: string): ConversationRecord[] {
       return database
         .select()
         .from(conversations)
         .where(eq(conversations.accountId, accountId))
         .orderBy(desc(conversations.updatedAt))
+        .all();
+    },
+
+    /** The temporary conversations no page showed since `before`. */
+    listLeftTemporary(before: Date): ConversationRecord[] {
+      return database
+        .select()
+        .from(conversations)
+        .where(and(isNotNull(conversations.temporary), lt(conversations.keptAliveAt, before)))
         .all();
     },
 

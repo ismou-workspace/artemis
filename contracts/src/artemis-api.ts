@@ -26,6 +26,11 @@ export const ARTEMIS_API_PATHS = {
   turn: '/api/conversations/:conversationId/turn',
   /** PUT `BranchSelection` → `Conversation`: shows another version of a message. */
   branch: '/api/conversations/:conversationId/branch',
+  /**
+   * POST → 204: a page still shows this temporary conversation, which stays an hour more
+   * (`TEMPORARY_CONVERSATION_TTL_MS`).
+   */
+  keepAlive: '/api/conversations/:conversationId/keep-alive',
   /** POST multipart (`file`) → `ConversationFile`: a file to attach to the next message. */
   files: '/api/files',
   /** GET → the file's content: an attachment, or a file the assistant made. */
@@ -44,6 +49,13 @@ export const ARTEMIS_API_PATHS = {
    * the assistant's memory.
    */
   memoryFile: '/api/memory-files/:fileId',
+  /**
+   * GET → `Skill[]`, the account's skills by name; POST multipart (`file`: a `.zip` of the skill's
+   * folder, or its `SKILL.md` alone) → `Skill`, in place of the account's skill of the same name.
+   */
+  skills: '/api/skills',
+  /** PATCH `SkillUpdate` → `Skill`; DELETE → 204: one skill of the account. */
+  skill: '/api/skills/:skillId',
   /** GET → `ServiceSetting[]`, for administrators of the platform's apps only. */
   services: '/api/settings/services',
   /** PUT `ServiceInput` → `ServiceSetting`; DELETE → 204: one outside service. */
@@ -92,8 +104,13 @@ export const CapabilitiesSchema = z.object({
   assistant: z.boolean(),
   /** Brave Search is set: Artemis shows pictures and products. */
   visuals: z.boolean(),
-  /** Groq is set: people dictate their messages (Whisper Large v3). */
+  /**
+   * Groq or OpenAI is set: people dictate their messages (Groq's Whisper Large v3, or else
+   * OpenAI's GPT-Transcribe).
+   */
   dictation: z.boolean(),
+  /** OpenAI is set: Artemis draws and edits pictures (GPT Image). */
+  imageGeneration: z.boolean(),
 });
 
 export type Capabilities = z.infer<typeof CapabilitiesSchema>;
@@ -160,6 +177,8 @@ export const TOOL_NAMES = {
   textEditor: 'text_editor_code_execution',
   memory: 'memory',
   saveToProject: 'save_to_project',
+  /** A picture drawn, or edited, by OpenAI's GPT Image. */
+  generateImage: 'generate_image',
 } as const;
 
 /**
@@ -243,12 +262,32 @@ export type PersonMessage = Extract<Message, { author: 'person' }>;
 
 export type AssistantMessage = Extract<Message, { author: 'assistant' }>;
 
+/**
+ * A temporary conversation: kept out of the conversations listed and of the assistant's memory,
+ * deleted once no page showed it for an hour. `personalized`, the assistant knows the person
+ * (their name, instructions, memory, skills) without remembering anything new; `unpersonalized`,
+ * it knows nothing of them.
+ */
+export const TEMPORARY_MODES = ['personalized', 'unpersonalized'] as const;
+
+export const TemporaryModeSchema = z.enum(TEMPORARY_MODES);
+
+export type TemporaryMode = z.infer<typeof TemporaryModeSchema>;
+
+/** How long a temporary conversation stays once no page shows it. */
+export const TEMPORARY_CONVERSATION_TTL_MS = 60 * 60 * 1000;
+
+/** How often a page showing a temporary conversation keeps it (`keepAlive`). */
+export const KEEP_ALIVE_INTERVAL_MS = 5 * 60 * 1000;
+
 export const ConversationSummarySchema = z.object({
   id: z.string(),
   /** Named after its first message once answered; `null` until then. */
   title: z.string().nullable(),
   /** The project it belongs to, if any. */
   projectId: z.string().nullable(),
+  /** How it is temporary; `null` for a conversation kept. */
+  temporary: TemporaryModeSchema.nullable(),
   updatedAt: z.iso.datetime(),
 });
 
@@ -292,10 +331,16 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
       effort: EffortSchema.optional(),
       /** The project a new conversation starts in. */
       projectId: z.string().optional(),
+      /** A new conversation that is temporary, and how (never in a project). */
+      temporary: TemporaryModeSchema.optional(),
     })
     .refine((input) => input.text !== '' || input.fileIds.length > 0, {
       message: 'Write something, or attach a file.',
       path: ['text'],
+    })
+    .refine((input) => !(input.temporary && input.projectId), {
+      message: 'A temporary conversation is in no project.',
+      path: ['temporary'],
     }),
   z.object({
     kind: z.literal('retry'),
@@ -405,7 +450,7 @@ export const MemoryFileInputSchema = z.object({
 export type MemoryFileInput = z.infer<typeof MemoryFileInputSchema>;
 
 /** The outside services Artemis reaches, each set by administrators with its key. */
-export const SERVICES = ['anthropic', 'brave', 'groq'] as const;
+export const SERVICES = ['anthropic', 'brave', 'groq', 'openai'] as const;
 
 export const ServiceSchema = z.enum(SERVICES);
 
@@ -466,7 +511,7 @@ export const ProductLookupSchema = z.object({
 
 export type ProductLookup = z.infer<typeof ProductLookupSchema>;
 
-/** The longest recording people dictate at once (what Groq takes). */
+/** The longest recording people dictate at once (what Groq and OpenAI take). */
 export const MAX_DICTATION_BYTES = 25 * 1024 * 1024;
 
 /** What the person dictated, as text. */

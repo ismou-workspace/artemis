@@ -25,6 +25,7 @@ const SERVICE_NAMES: Readonly<Record<Service, string>> = {
   anthropic: 'Claude (Anthropic)',
   brave: 'Brave Search',
   groq: 'Groq',
+  openai: 'OpenAI',
 };
 
 export interface ServiceSettingsServiceOptions {
@@ -32,10 +33,10 @@ export interface ServiceSettingsServiceOptions {
 }
 
 /**
- * The outside services Artemis reaches (Claude, Brave Search, Groq), set by administrators of the
- * platform's apps for every account with their keys: none at first (unless the environment
- * names them). Claude is the one Artemis can't answer without; Brave Search adds pictures and
- * products, Groq dictation.
+ * The outside services Artemis reaches (Claude, Brave Search, Groq, OpenAI), set by
+ * administrators of the platform's apps for every account with their keys: none at first (unless
+ * the environment names them). Claude is the one Artemis can't answer without; Brave Search adds
+ * pictures and products, Groq dictation, OpenAI pictures drawn (and dictation without Groq).
  */
 export function createServiceSettingsService({
   credentials: repository,
@@ -75,10 +76,12 @@ export function createServiceSettingsService({
     },
 
     capabilities(): Capabilities {
+      const set = (service: Service) => repository.find(service) !== undefined;
       return {
-        assistant: repository.find('anthropic') !== undefined,
-        visuals: repository.find('brave') !== undefined,
-        dictation: repository.find('groq') !== undefined,
+        assistant: set('anthropic'),
+        visuals: set('brave'),
+        dictation: set('groq') || set('openai'),
+        imageGeneration: set('openai'),
       };
     },
 

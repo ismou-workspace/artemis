@@ -11,10 +11,12 @@ import {
 import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
 import {
+  containerIdOf,
   createArtemisTest,
   GRACE,
   NEW_CONTAINER,
   type ScriptedBlock,
+  skillsOf,
 } from '../../support/artemis-test-app';
 
 type RequestMessage = { role: string; content: Record<string, unknown>[] };
@@ -103,7 +105,15 @@ describe('turns', () => {
       output_config: { effort: DEFAULT_EFFORT },
       cache_control: { type: 'ephemeral' },
     });
-    expect(request?.container).toBeUndefined();
+    // A new container, with Anthropic's skills.
+    expect(containerIdOf(request)).toBeUndefined();
+    expect(skillsOf(request)).toEqual(
+      ['xlsx', 'pptx', 'docx', 'pdf'].map((skill_id) => ({
+        type: 'anthropic',
+        skill_id,
+        version: 'latest',
+      })),
+    );
     const system = String(request?.system);
     expect(system).toContain('talking with Ada Lovelace');
     // It teaches every visual the web client draws, by its fence.
@@ -160,7 +170,7 @@ describe('turns', () => {
       { kind: 'message', parentId: answerOf(conversation).id, text: 'Again' },
       started.conversationId,
     );
-    expect(test.claude.requests[1]?.container).toBe(NEW_CONTAINER);
+    expect(containerIdOf(test.claude.requests[1])).toBe(NEW_CONTAINER);
 
     test.claude.expired.add(NEW_CONTAINER);
     test.claude.container = 'container_fresh';
@@ -170,17 +180,14 @@ describe('turns', () => {
       started.conversationId,
     );
     expect(answerOf(last.conversation).status).toBe('complete');
-    expect(test.claude.requests.slice(2).map((request) => request.container)).toEqual([
-      NEW_CONTAINER,
-      undefined,
-    ]);
+    expect(test.claude.requests.slice(2).map(containerIdOf)).toEqual([NEW_CONTAINER, undefined]);
 
     await test.send(
       ada,
       { kind: 'message', parentId: answerOf(last.conversation).id, text: 'And now?' },
       started.conversationId,
     );
-    expect(test.claude.requests.at(-1)?.container).toBe('container_fresh');
+    expect(containerIdOf(test.claude.requests.at(-1))).toBe('container_fresh');
   });
 
   it('searches the web with Claude, the pages found and cited shown', async () => {

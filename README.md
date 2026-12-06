@@ -4,7 +4,7 @@ An assistant to talk with: it answers with Anthropic's Claude, searches the web,
 
 ## Install
 
-In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators set its outside services: Anthropic (needed), Brave Search for pictures and products, and Groq for dictation.
+In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators set its outside services: Anthropic (needed), Brave Search for pictures and products, Groq for dictation, and OpenAI to draw pictures (and for dictation, without Groq).
 
 ## Develop
 

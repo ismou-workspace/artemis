@@ -9,9 +9,9 @@ import { createArtemisTest, PUBLIC_URL } from '../../support/artemis-test-app';
 /** A recording, as the browser's recorder makes it. */
 const recording = (bytes = 'voice') => new File([bytes], 'dictation.webm', { type: 'audio/webm' });
 
-/** Artemis with Groq, and a dictation of the signed-in account. */
-function setup({ groq = true } = {}) {
-  const test = createArtemisTest({ services: { anthropic: true, groq } });
+/** Artemis with Groq (or OpenAI), and a dictation of the signed-in account. */
+function setup({ groq = true, openai = false } = {}) {
+  const test = createArtemisTest({ services: { anthropic: true, groq, openai } });
   const ada = test.signedIn();
   const dictate = (audio: File | undefined, locale?: string) => {
     const form = new FormData();
@@ -56,7 +56,33 @@ describe('dictation', () => {
     expect((await dictate(recording('a'.repeat(MAX_DICTATION_BYTES + 1)))).status).toBe(413);
   });
 
-  it('needs Groq set up, and says when it refuses its key', async () => {
+  it("turns it into text with OpenAI's GPT-Transcribe when Groq isn't set", async () => {
+    const { test, dictate } = setup({ groq: false, openai: true });
+
+    const response = await dictate(recording(), 'fr');
+    expect((await response.json()) as Transcription).toEqual({ text: 'Bonjour Artemis.' });
+    const [sent] = test.openai.requests;
+    expect(sent?.url).toBe('https://api.openai.com/v1/audio/transcriptions');
+    expect(sent?.authorization).toBe('Bearer sk-openai-test-key-7890');
+    const form = sent?.body as FormData;
+    expect(form.get('model')).toBe('gpt-transcribe');
+    expect(form.get('prompt')).toBe(
+      'Ada Lovelace parle avec Artemis, l’assistant de son Ismou Workspace.',
+    );
+
+    // Groq, set too, comes first.
+    const both = setup({ groq: true, openai: true });
+    await both.dictate(recording());
+    expect(both.test.groq.requests).toHaveLength(1);
+    expect(both.test.openai.requests).toHaveLength(0);
+
+    test.openai.refuses = true;
+    const refused = await dictate(recording());
+    expect(refused.status).toBe(502);
+    expect(await refused.text()).toContain("OpenAI refused Artemis's key");
+  });
+
+  it('needs Groq or OpenAI set up, and says when Groq refuses its key', async () => {
     expect((await setup({ groq: false }).dictate(recording())).status).toBe(503);
 
     const { test, dictate } = setup();

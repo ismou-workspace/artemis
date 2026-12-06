@@ -43,12 +43,12 @@ export function toConversationFile(record: ConversationFileRecord): Conversation
   };
 }
 
-/** A file the assistant made with its code execution tool, kept with its conversation. */
+/** A file the assistant made (with its code execution tool, or drawn), kept with its conversation. */
 export interface MadeFile {
   accountId: string;
   conversationId: string;
-  /** The file in Claude's Files API. */
-  claudeFileId: string;
+  /** The file in Claude's Files API, when it made it there. */
+  claudeFileId: string | null;
   name: string;
   contentType: string;
   content: Uint8Array;
@@ -146,6 +146,21 @@ export function createConversationFileService({
     /** The conversation's latest file named `name`: one the assistant made, or an attachment. */
     findByName(conversationId: string, name: string): ConversationFileRecord | undefined {
       return files.findByName(conversationId, name);
+    },
+
+    /**
+     * `name`, or, when the conversation has a file of that name, the first free one numbered
+     * before its extension (`fox-2.png`).
+     */
+    freeName(conversationId: string, name: string): string {
+      const own = fileNameOf(name);
+      const dot = own.lastIndexOf('.');
+      const [stem, extension] = dot > 0 ? [own.slice(0, dot), own.slice(dot)] : [own, ''];
+      let candidate = own;
+      for (let number = 2; files.findByName(conversationId, candidate); number++) {
+        candidate = `${stem}-${number}${extension}`;
+      }
+      return candidate;
     },
 
     /**

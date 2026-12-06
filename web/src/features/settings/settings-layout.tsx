@@ -16,7 +16,7 @@ function SettingsTab({ to, children }: { to: string; children: ReactNode }) {
 }
 
 /**
- * Artemis's settings, in tabs: the account's own (its preferences, its memory) apart from what
+ * Artemis's settings, in tabs: the account's own (its preferences, memory, skills) apart from what
  * administrators of the platform's apps set for everyone.
  */
 export function SettingsLayout() {
@@ -31,6 +31,7 @@ export function SettingsLayout() {
           <TabNav label={t.title}>
             <SettingsTab to={ARTEMIS_WEB_PATHS.settings}>{t.tabs.general}</SettingsTab>
             <SettingsTab to={ARTEMIS_WEB_PATHS.memorySettings}>{t.tabs.memory}</SettingsTab>
+            <SettingsTab to={ARTEMIS_WEB_PATHS.skillsSettings}>{t.tabs.skills}</SettingsTab>
             {administrator && (
               <SettingsTab to={ARTEMIS_WEB_PATHS.adminSettings}>
                 {t.tabs.administration}

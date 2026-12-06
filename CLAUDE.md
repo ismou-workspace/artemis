@@ -1,6 +1,6 @@
 # Artemis
 
-An app of Ismou. An assistant to talk with, its conversations grouped in projects if people like: it answers with Anthropic's Claude, which searches and reads the web, runs code and makes files in a container, and remembers each person; it shows pictures and products (Brave Search), and writes down what people dictate (Groq's Whisper).
+An app of Ismou. An assistant to talk with, its conversations grouped in projects if people like: it answers with Anthropic's Claude, which searches and reads the web, runs code and makes files in a container, follows Agent Skills, and remembers each person; it shows pictures and products (Brave Search), draws pictures (OpenAI's GPT Image), and writes down what people dictate (Groq's Whisper, or OpenAI's GPT-Transcribe without Groq). Conversations may be temporary.
 
 - `api/`: its server (Hono, `@ismou-workspace/app-server`), which serves the built web client
 - `web/`: its web client (Vite, React, `@ismou-workspace/app-react`, `@ismou-workspace/ui`)
@@ -38,9 +38,10 @@ The Git Bash shell can't run pnpm (its PATH points at the wrong Node): use it fo
 - Biome also formats Markdown: run `pnpm format` before `pnpm lint`, docs included.
 - Apps never know each other: other apps' entities come through the core. Artemis uses none: conversations are each account's own.
 - The platform's packages come from npm (`@ismou-workspace/*`, versions in `pnpm-workspace.yaml`'s catalog): a change to them goes to the SDK first, is released, then bumped here.
-- Claude's tools (`chat-tools.ts`) are Anthropic's own (web search, web fetch, code execution) and Artemis's (memory, `save_to_project`), whose input is checked against its schema before it runs.
-- A conversation keeps the system prompt and tools it started with, and each message's context as it was first written: change them for new conversations only.
-- Tests reach no outside service: `createArtemisTest` (`api/test/support`) gives fakes of Claude (its Files API too), Brave, Groq, the web and the core storage.
+- Claude's tools (`chat-tools.ts`) are Anthropic's own (web search, web fetch, code execution) and Artemis's (memory, `save_to_project`, `generate_image`), whose input is checked against its schema before it runs.
+- Skills (`modules/skills`) go to Anthropic's Skills API; a conversation is given Anthropic's and the person's own, each pinned to its version when it starts.
+- A conversation keeps the system prompt, tools and skills it started with, and each message's context as it was first written: change them for new conversations only.
+- Tests reach no outside service: `createArtemisTest` (`api/test/support`) gives fakes of Claude (its Files and Skills APIs too), Brave, Groq, OpenAI, the web and the core storage.
 - One model answers (`CHAT_MODEL`, Haiku 5.5): Claude's thinking holds only with the model that wrote it. People choose its effort (`EFFORTS`: low, medium, high, max).
 - Releasing: set the version in `ismou-app.json`, commit, then tag it (`v0.2.0`) and push the tag (see `README.md`).
 - The GitHub remotes are SHA-256 repositories: a fresh clone is fine, but a repository created with `git init` must use `--object-format=sha256` to push there.
@@ -53,8 +54,9 @@ The outside services are set by administrators of the platform's apps (`ismou_ap
 | ------------ | ------- | ------------------------------------------------ |
 | Anthropic    | a key   | Artemis can't answer                             |
 | Brave Search | a key   | no pictures, products found from their page only |
-| Groq         | a key   | no dictation                                     |
+| Groq         | a key   | dictation through OpenAI, if set                 |
+| OpenAI       | a key   | no pictures drawn; no dictation without Groq     |
 
-When `ANTHROPIC_API_KEY`, `BRAVE_API_KEY` or `GROQ_API_KEY` name a service not yet set, Artemis starts with it (`seed`): a deployment configured once, which administrators change afterwards. In development put them in `api/.env.local`, which git ignores. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
+When `ANTHROPIC_API_KEY`, `BRAVE_API_KEY`, `GROQ_API_KEY` or `OPENAI_API_KEY` name a service not yet set, Artemis starts with it (`seed`): a deployment configured once, which administrators change afterwards. In development put them in `api/.env.local`, which git ignores. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 
-Each person's preferences (instructions, memory, default effort) and memory are theirs, in the other tabs of Artemis › Settings.
+Each person's preferences (instructions, memory, default effort), memory and skills are theirs, in the other tabs of Artemis › Settings.

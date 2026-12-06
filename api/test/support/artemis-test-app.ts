@@ -56,6 +56,20 @@ export interface ScriptedMessage {
 /** The container the fake Claude starts when a request names none, unless a test sets another. */
 export const NEW_CONTAINER = 'container_new';
 
+/** The container a request names (alone, or with its skills); none for a new one. */
+export function containerIdOf(request: Record<string, unknown> | undefined): string | undefined {
+  const container = request?.container;
+  if (typeof container === 'string') return container;
+  const id = (container as { id?: unknown } | undefined)?.id;
+  return typeof id === 'string' ? id : undefined;
+}
+
+/** The skills a request loads in its container. */
+export function skillsOf(request: Record<string, unknown> | undefined): unknown[] {
+  const container = request?.container as { skills?: unknown[] } | string | undefined;
+  return typeof container === 'object' ? (container.skills ?? []) : [];
+}
+
 function citationOf({ url, title }: ScriptedCitation) {
   return {
     type: 'web_search_result_location',
@@ -176,6 +190,8 @@ function createFakeClaude() {
     title: 'Analytical engines' as string | undefined,
     /** Whether Claude refuses Artemis's key. */
     refuses: false,
+    /** Whether Claude refuses to load skills (another workspace's). */
+    refusesSkills: false,
     /** The container a request naming none gets. */
     container: NEW_CONTAINER,
     /** Containers that expired: a request naming one is refused. */
@@ -184,6 +200,74 @@ function createFakeClaude() {
     files: new Map<string, ClaudeFile>(),
     /** The files Artemis deleted. */
     deleted: [] as string[],
+    /** The skills of its Skills API, by id: each version's file names, in order. */
+    skills: new Map<string, { id: string; files: string[] }[]>(),
+    /** The skills Artemis deleted. */
+    deletedSkills: [] as string[],
+  };
+
+  /** Claude's Skills API: skills uploaded (a new one, a new version), listed, deleted. */
+  const skillsApi = async (url: URL, init: RequestInit | undefined): Promise<Response> => {
+    const [, , , skillId, versions, versionId] = url.pathname.split('/');
+    const method = init?.method ?? 'GET';
+    const uploaded = async () => {
+      const form = init?.body as FormData;
+      return [...form.values()].flatMap((value) => (value instanceof File ? [value.name] : []));
+    };
+    if (!skillId && method === 'POST') {
+      const id = `skill_${randomUUID()}`;
+      const version = { id: `version_${randomUUID()}`, files: await uploaded() };
+      state.skills.set(id, [version]);
+      return Response.json({
+        id,
+        type: 'skill',
+        display_name: 'skill',
+        latest_version_id: version.id,
+        source: { type: 'custom' },
+        created_at: '2026-12-06T00:00:00Z',
+        updated_at: '2026-12-06T00:00:00Z',
+      });
+    }
+    const skill = skillId ? state.skills.get(skillId) : undefined;
+    if (!skillId || !skill) {
+      return Response.json(
+        { type: 'error', error: { type: 'not_found_error', message: 'Skill not found.' } },
+        { status: 404 },
+      );
+    }
+    if (versions && method === 'POST') {
+      const version = { id: `version_${randomUUID()}`, files: await uploaded() };
+      skill.push(version);
+      return Response.json({ id: version.id, type: 'skill_version', skill_id: skillId });
+    }
+    if (versions && method === 'GET') {
+      return Response.json({
+        data: skill.map((version) => ({ id: version.id, type: 'skill_version' })),
+        next_page: null,
+      });
+    }
+    if (versions && versionId && method === 'DELETE') {
+      state.skills.set(
+        skillId,
+        skill.filter((version) => version.id !== versionId),
+      );
+      return Response.json({ id: versionId, type: 'skill_version_deleted' });
+    }
+    if (method === 'DELETE') {
+      if (skill.length > 0) {
+        return Response.json(
+          {
+            type: 'error',
+            error: { type: 'invalid_request_error', message: 'Delete its versions first.' },
+          },
+          { status: 400 },
+        );
+      }
+      state.skills.delete(skillId);
+      state.deletedSkills.push(skillId);
+      return Response.json({ id: skillId, type: 'skill_deleted' });
+    }
+    return Response.json({ id: skillId, type: 'skill' });
   };
 
   /** A file Claude made with its code execution tool: its id, for a scripted result. */
@@ -239,6 +323,7 @@ function createFakeClaude() {
       );
     }
     if (url.pathname.startsWith('/v1/files')) return filesApi(url, init);
+    if (url.pathname.startsWith('/v1/skills')) return skillsApi(url, init);
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     const signal = init?.signal ?? undefined;
     if (!body.stream) {
@@ -255,7 +340,16 @@ function createFakeClaude() {
       });
     }
     state.requests.push(body);
-    const container = typeof body.container === 'string' ? body.container : state.container;
+    if (state.refusesSkills && skillsOf(body).length > 0) {
+      return Response.json(
+        {
+          type: 'error',
+          error: { type: 'invalid_request_error', message: 'Skill not found in this workspace.' },
+        },
+        { status: 400 },
+      );
+    }
+    const container = containerIdOf(body) ?? state.container;
     if (state.expired.has(container)) {
       return Response.json(
         {
@@ -341,13 +435,13 @@ export interface WebPage {
 
 export interface ArtemisTestOptions {
   /** The services the environment names the keys of, set from the start. */
-  services?: { anthropic?: boolean; brave?: boolean; groq?: boolean };
+  services?: { anthropic?: boolean; brave?: boolean; groq?: boolean; openai?: boolean };
 }
 
 /**
  * Artemis with a test core, the core storage in memory, and fake outside services: Claude
- * answering from a script (with its Files API), Brave Search, Groq and the open web answering
- * what each test says.
+ * answering from a script (with its Files and Skills APIs), Brave Search, Groq, OpenAI and the
+ * open web answering what each test says.
  */
 export function createArtemisTest({ services = { anthropic: true } }: ArtemisTestOptions = {}) {
   const { database } = openArtemisDatabase({
@@ -362,6 +456,7 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     ...(services.anthropic && { ANTHROPIC_API_KEY: 'sk-ant-test-key-1234' }),
     ...(services.brave && { BRAVE_API_KEY: 'brave-test-key-9012' }),
     ...(services.groq && { GROQ_API_KEY: 'gsk-test-key-3456' }),
+    ...(services.openai && { OPENAI_API_KEY: 'sk-openai-test-key-7890' }),
   });
   const secrets = createSecretBox(loadSecretKey({ databasePath: IN_MEMORY_DATABASE }));
   const core = createTestCore({ coreUrl: CORE_URL, appId: 'artemis' });
@@ -407,6 +502,35 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     }) as typeof globalThis.fetch,
   };
 
+  /**
+   * OpenAI: it hears `text` in every recording, draws `picture` (PNG bytes) for every prompt,
+   * and keeps what it was sent.
+   */
+  const openai = {
+    text: 'Bonjour Artemis.',
+    picture: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]),
+    /** Whether OpenAI refuses Artemis's key. */
+    refuses: false,
+    requests: [] as { url: string; authorization: string | null; body: FormData | unknown }[],
+    fetch: (async (input, init) => {
+      const url = String(input);
+      const authorization = new Headers(init?.headers).get('authorization');
+      const body =
+        init?.body instanceof FormData ? init.body : JSON.parse(String(init?.body ?? 'null'));
+      openai.requests.push({ url, authorization, body });
+      if (openai.refuses) {
+        return Response.json(
+          { error: { message: 'Incorrect API key provided.' } },
+          { status: 401 },
+        );
+      }
+      if (url.endsWith('/audio/transcriptions')) return Response.json({ text: ` ${openai.text} ` });
+      return Response.json({
+        data: [{ b64_json: Buffer.from(openai.picture).toString('base64') }],
+      });
+    }) as typeof globalThis.fetch,
+  };
+
   /** The open web: pages and pictures by address. */
   const pages = new Map<string, WebPage>();
   const requested: string[] = [];
@@ -420,7 +544,7 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
   };
   const web = { pages, requested, fetch: webFetch };
 
-  const { app, stop } = createArtemisApp({
+  const { app, stop, sweepTemporary } = createArtemisApp({
     database,
     config,
     secrets,
@@ -429,6 +553,7 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     anthropicFetch: claude.fetch,
     braveFetch: brave.fetch,
     groqFetch: groq.fetch,
+    openaiFetch: openai.fetch,
     webFetch: web.fetch,
   });
 
@@ -511,6 +636,7 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
   return {
     app,
     stop,
+    sweepTemporary,
     core,
     database,
     claude: claude.state,
@@ -518,6 +644,7 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     claudeMade: claude.made,
     brave,
     groq,
+    openai,
     web,
     storage: memory.files,
     signedIn,

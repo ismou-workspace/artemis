@@ -3,6 +3,7 @@ import {
   createPlatform,
   type PlatformConfig,
 } from '@ismou-workspace/app-server';
+import { KEEP_ALIVE_INTERVAL_MS } from '@ismou-workspace/artemis-contracts';
 import {
   createApiApp,
   createSilentLogger,
@@ -31,6 +32,7 @@ import { createConversationFileService } from './modules/files/conversation-file
 import { createMemoryRoutes } from './modules/memory/memory.routes';
 import { createMemoryService } from './modules/memory/memory.service';
 import { createMemoryFileRepository } from './modules/memory/memory-file.repository';
+import { createOpenAiGateway } from './modules/openai/openai.gateway';
 import { createAccountPreferenceRepository } from './modules/preferences/account-preference.repository';
 import { createPreferencesRoutes } from './modules/preferences/preferences.routes';
 import { createPreferencesService } from './modules/preferences/preferences.service';
@@ -41,6 +43,9 @@ import { createProjectFileRepository } from './modules/projects/project-file.rep
 import { createServiceCredentialRepository } from './modules/settings/service-credential.repository';
 import { createServiceSettingsRoutes } from './modules/settings/service-settings.routes';
 import { createServiceSettingsService } from './modules/settings/service-settings.service';
+import { createSkillRepository } from './modules/skills/skill.repository';
+import { createSkillRoutes } from './modules/skills/skill.routes';
+import { createSkillService } from './modules/skills/skill.service';
 import { createBraveGateway } from './modules/visuals/brave.gateway';
 import { createPublicWebGateway, type WebFetch } from './modules/visuals/public-web.gateway';
 import { createVisualsRoutes } from './modules/visuals/visuals.routes';
@@ -68,6 +73,8 @@ export interface ArtemisAppOptions {
   braveFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to Groq (tests). Defaults to the global `fetch`. */
   groqFetch?: typeof globalThis.fetch;
+  /** Outbound HTTP to OpenAI (tests). Defaults to the global `fetch`. */
+  openaiFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to the open web (tests). Defaults to a fetch reaching public addresses only. */
   webFetch?: WebFetch;
   /** Runs the background work (cleanups) on a timer. Off in tests. */
@@ -91,11 +98,13 @@ export function artemisPlatformConfig(
 
 /**
  * Composition root of Artemis: an assistant each account talks with. Claude answers with its own
- * tools (it searches and reads the web, runs code and makes files at Anthropic) and Artemis's (its
- * memory of each person, saving to projects), Brave Search finds the pictures and products it
- * shows, and Groq's Whisper turns what people dictate into text: the outside services
- * administrators set in its settings.
- * Conversations and their files are each account's own, the files on the core storage.
+ * tools (it searches and reads the web, runs code and makes files at Anthropic, with its skills)
+ * and Artemis's (its memory of each person, saving to projects, pictures OpenAI draws), Brave
+ * Search finds the pictures and products it shows, and Groq's Whisper (or OpenAI's
+ * GPT-Transcribe) turns what people dictate into text: the outside services administrators set
+ * in its settings.
+ * Conversations, their files and skills are each account's own, the files on the core storage;
+ * temporary conversations go once no page showed them for an hour.
  *
  * `stop` ends the answers being written (each saves what it wrote) and the background work.
  */
@@ -109,6 +118,7 @@ export function createArtemisApp({
   anthropicFetch,
   braveFetch,
   groqFetch,
+  openaiFetch,
   webFetch,
   background = false,
 }: ArtemisAppOptions) {
@@ -135,10 +145,18 @@ export function createArtemisApp({
       await projectService.deleteOwnedBy(accountId);
       preferencesService.forget(accountId);
       memoryService.forgetAll(accountId);
+      await skillService.deleteOwnedBy(accountId);
     },
   });
 
   const anthropic = createAnthropicClient({ fetch: anthropicFetch });
+  const openai = createOpenAiGateway({ fetch: openaiFetch });
+  const skillService = createSkillService({
+    skills: createSkillRepository(database),
+    anthropic,
+    settings: settingsService,
+    logger: log,
+  });
   const claudeFiles = createClaudeFiles({ anthropic, settings: settingsService, logger: log });
   const turns = createTurnRegistry();
   const preferencesService = createPreferencesService({
@@ -177,6 +195,8 @@ export function createArtemisApp({
     preferences: preferencesService,
     settings: settingsService,
     memory: memoryService,
+    skills: skillService,
+    openai,
     anthropic,
     turns,
     logger: log,
@@ -192,6 +212,7 @@ export function createArtemisApp({
 
   const dictationService = createDictationService({
     groq: createGroqGateway({ fetch: groqFetch }),
+    openai,
     settings: settingsService,
   });
 
@@ -208,6 +229,11 @@ export function createArtemisApp({
     };
     every(CLEANUP_INTERVAL_MS, () => fileService.sweepUnlinked(), 'Dropping unused attachments');
     every(CLEANUP_INTERVAL_MS, () => visualsService.sweep(), 'Dropping stale web lookups');
+    every(
+      KEEP_ALIVE_INTERVAL_MS,
+      () => conversationService.sweepTemporary(),
+      'Deleting temporary conversations left',
+    );
   }
 
   const app = createApiApp({
@@ -242,6 +268,7 @@ export function createArtemisApp({
         requirePermissions: platform.requirePermissions,
       }),
       createMemoryRoutes({ memoryService, requirePermissions: platform.requirePermissions }),
+      createSkillRoutes({ skillService, requirePermissions: platform.requirePermissions }),
       createVisualsRoutes({ visualsService, requirePermissions: platform.requirePermissions }),
       createDictationRoutes({
         dictationService,
@@ -256,6 +283,8 @@ export function createArtemisApp({
 
   return {
     app,
+    /** Deletes the temporary conversations left now: the background work does it every 5 minutes. */
+    sweepTemporary: (now?: number) => conversationService.sweepTemporary(now),
     /** Ends the answers being written and the background work. */
     stop(): Promise<void> {
       for (const timer of timers) clearInterval(timer);

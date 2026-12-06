@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { ToolUnion } from '@anthropic-ai/sdk/resources/messages';
-import type { Effort } from '@ismou-workspace/artemis-contracts';
+import type { SkillParams, ToolUnion } from '@anthropic-ai/sdk/resources/messages';
+import type { Effort, TemporaryMode } from '@ismou-workspace/artemis-contracts';
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
@@ -30,6 +30,15 @@ export const conversations = sqliteTable(
     systemPrompt: text().notNull(),
     /** The tools Claude is given, in every request of the conversation, exactly as at its start. */
     tools: text({ mode: 'json' }).$type<ToolUnion[]>().notNull(),
+    /**
+     * The skills loaded in its container, pinned as at its start (those its owner deleted
+     * since are left out).
+     */
+    skills: text({ mode: 'json' }).$type<SkillParams[]>().notNull().default([]),
+    /** How it is temporary: kept out of the list and of memory; `null` for one kept. */
+    temporary: text().$type<TemporaryMode>(),
+    /** When a page last showed it, temporary: an hour later without one, it is deleted. */
+    keptAliveAt: integer({ mode: 'timestamp_ms' }),
     /** The last message of the version shown (`messages.id`). */
     activeLeafId: text(),
     /**
@@ -43,5 +52,6 @@ export const conversations = sqliteTable(
   (table) => [
     index('conversations_account_updated_index').on(table.accountId, table.updatedAt),
     index('conversations_project_index').on(table.projectId),
+    index('conversations_temporary_index').on(table.temporary, table.keptAliveAt),
   ],
 );

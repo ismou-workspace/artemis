@@ -31,6 +31,7 @@ function conversationOf(promptTokens: number | null, id = 'conversation'): Conve
     id,
     title: 'Engines',
     projectId: null,
+    temporary: null,
     createdAt: new Date(0).toISOString(),
     updatedAt: new Date(0).toISOString(),
     messages: [answer],

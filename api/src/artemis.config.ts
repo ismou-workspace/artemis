@@ -33,6 +33,7 @@ const ArtemisEnvironmentSchema = z.object({
   ANTHROPIC_API_KEY: optionalText(),
   BRAVE_API_KEY: optionalText(),
   GROQ_API_KEY: optionalText(),
+  OPENAI_API_KEY: optionalText(),
   DATABASE_PATH: z.string().min(1).default('./data/artemis.db'),
   /** The key sealing the services' keys in the database; by default, a file beside it. */
   SECRET_KEY: secretKeyVariable(),
@@ -55,6 +56,7 @@ export function loadArtemisConfig(environment = process.env) {
       anthropic: variables.ANTHROPIC_API_KEY,
       brave: variables.BRAVE_API_KEY,
       groq: variables.GROQ_API_KEY,
+      openai: variables.OPENAI_API_KEY,
     } satisfies ServiceSeeds,
     databasePath: variables.DATABASE_PATH,
     secretKey: variables.SECRET_KEY,

@@ -8,6 +8,13 @@
       "when": 1796568311659,
       "tag": "0000_artemis",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796584224185,
+      "tag": "0001_skills_temporary_conversations",
+      "breakpoints": true
     }
   ]
 }

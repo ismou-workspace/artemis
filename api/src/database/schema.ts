@@ -11,5 +11,6 @@ export { accountPreferences } from '../modules/preferences/account-preference.en
 export { projects } from '../modules/projects/project.entity';
 export { projectFiles } from '../modules/projects/project-file.entity';
 export { serviceCredentials } from '../modules/settings/service-credential.entity';
+export { skills } from '../modules/skills/skill.entity';
 export { webLookups } from '../modules/visuals/web-lookup.entity';
 export { webPictures } from '../modules/visuals/web-picture.entity';

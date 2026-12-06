@@ -9,6 +9,7 @@ import { MemorySettingsPage } from './pages/memory-settings.page';
 import { NewConversationPage } from './pages/new-conversation.page';
 import { ProjectPage } from './pages/project.page';
 import { SettingsPage } from './pages/settings.page';
+import { SkillsSettingsPage } from './pages/skills-settings.page';
 
 export const appRoutes: RouteObject[] = [
   {
@@ -24,6 +25,7 @@ export const appRoutes: RouteObject[] = [
         children: [
           { index: true, Component: SettingsPage },
           { path: ARTEMIS_WEB_PATHS.memorySettings, Component: MemorySettingsPage },
+          { path: ARTEMIS_WEB_PATHS.skillsSettings, Component: SkillsSettingsPage },
           { path: ARTEMIS_WEB_PATHS.adminSettings, Component: AdminSettingsPage },
         ],
       },

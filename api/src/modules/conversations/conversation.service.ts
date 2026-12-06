@@ -1,9 +1,10 @@
-import type {
-  Conversation,
-  ConversationFile,
-  ConversationSummary,
-  ConversationUpdate,
-  Message,
+import {
+  type Conversation,
+  type ConversationFile,
+  type ConversationSummary,
+  type ConversationUpdate,
+  type Message,
+  TEMPORARY_CONVERSATION_TTL_MS,
 } from '@ismou-workspace/artemis-contracts';
 import { HTTPException } from 'hono/http-exception';
 import type { TurnRegistry } from '../chat/turn-registry';
@@ -37,8 +38,9 @@ export interface ConversationServiceOptions {
 
 /**
  * The conversations of each account, read and arranged by their owner only: the version
- * shown, renamed, moved into a project or out of it, deleted with their files. (Their code
- * execution container expires at Anthropic on its own.)
+ * shown, renamed, moved into a project or out of it, deleted with their files; temporary ones
+ * deleted once no page showed them for an hour. (Their code execution container expires at
+ * Anthropic on its own.)
  */
 export function createConversationService({
   conversations,
@@ -104,17 +106,44 @@ export function createConversationService({
     getRecord,
     view,
 
+    /** The account's conversations, latest first: temporary ones are never listed. */
     list(accountId: string): ConversationSummary[] {
-      return conversations.listByAccount(accountId).map(toConversationSummary);
+      return conversations
+        .listByAccount(accountId)
+        .filter((record) => record.temporary === null)
+        .map(toConversationSummary);
     },
 
     get(accountId: string, conversationId: string): Conversation {
       return view(getRecord(accountId, conversationId));
     },
 
+    /** A page still shows this temporary conversation: it stays an hour more. */
+    keepAlive(accountId: string, conversationId: string): void {
+      const record = getRecord(accountId, conversationId);
+      if (record.temporary === null) {
+        throw new HTTPException(400, { message: 'This conversation is not temporary.' });
+      }
+      conversations.update(record.id, { keptAliveAt: new Date() });
+    },
+
+    /**
+     * Deletes the temporary conversations no page showed for an hour, unless an answer is
+     * being written.
+     */
+    async sweepTemporary(now = Date.now()): Promise<void> {
+      const left = conversations.listLeftTemporary(new Date(now - TEMPORARY_CONVERSATION_TTL_MS));
+      for (const record of left) {
+        if (!turns.isRunning(record.id)) await remove(record);
+      }
+    },
+
     /** Renames the conversation, or moves it into one of the account's projects, or out. */
     update(accountId: string, conversationId: string, update: ConversationUpdate) {
       const record = getRecord(accountId, conversationId);
+      if (update.projectId && record.temporary !== null) {
+        throw new HTTPException(400, { message: 'A temporary conversation is in no project.' });
+      }
       if (update.projectId) projects.getOwned(accountId, update.projectId);
       const changes = {
         ...(update.title !== undefined && { title: update.title }),

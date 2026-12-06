@@ -27,6 +27,7 @@ export {
   type ImageResult,
   ImageResultSchema,
   ImageSearchQuerySchema,
+  KEEP_ALIVE_INTERVAL_MS,
   LONG_PROMPT_TOKENS,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
@@ -63,6 +64,10 @@ export {
   ServiceSettingSchema,
   type Source,
   SourceSchema,
+  TEMPORARY_CONVERSATION_TTL_MS,
+  TEMPORARY_MODES,
+  type TemporaryMode,
+  TemporaryModeSchema,
   TOOL_NAMES,
   TOOL_STATUSES,
   type ToolResult,
@@ -92,6 +97,16 @@ export {
   ProjectInputSchema,
   ProjectSchema,
 } from './projects';
+export {
+  MAX_SKILL_BYTES,
+  MAX_SKILL_DESCRIPTION_LENGTH,
+  MAX_SKILL_NAME_LENGTH,
+  MAX_SKILLS,
+  type Skill,
+  SkillSchema,
+  type SkillUpdate,
+  SkillUpdateSchema,
+} from './skills';
 export {
   FILE_LINK_SCHEME,
   IMAGE_ASPECT_RATIOS,

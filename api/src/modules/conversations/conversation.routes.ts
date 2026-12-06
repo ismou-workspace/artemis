@@ -20,7 +20,7 @@ export interface ConversationRoutesOptions {
 
 /**
  * The signed-in account's conversations: listed, read, renamed, moved between projects, deleted,
- * shown in another version.
+ * shown in another version; a temporary one kept while a page shows it.
  */
 export function createConversationRoutes({
   conversationService,
@@ -64,6 +64,18 @@ export function createConversationRoutes({
       validate('param', ConversationParamsSchema),
       async (context) => {
         await conversationService.delete(
+          context.get('current').account.id,
+          context.req.valid('param').conversationId,
+        );
+        return context.body(null, 204);
+      },
+    )
+    .post(
+      ARTEMIS_API_PATHS.keepAlive,
+      requirePermissions(),
+      validate('param', ConversationParamsSchema),
+      (context) => {
+        conversationService.keepAlive(
           context.get('current').account.id,
           context.req.valid('param').conversationId,
         );

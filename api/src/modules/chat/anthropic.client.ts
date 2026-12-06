@@ -1,7 +1,13 @@
 import Anthropic, { NotFoundError, toFile } from '@anthropic-ai/sdk';
 import type { MessageStream } from '@anthropic-ai/sdk/lib/MessageStream';
-import type { MessageParam, ToolUnion } from '@anthropic-ai/sdk/resources/messages';
+import type {
+  MessageCreateParamsContainer,
+  MessageParam,
+  SkillParams,
+  ToolUnion,
+} from '@anthropic-ai/sdk/resources/messages';
 import type { Effort } from '@ismou-workspace/artemis-contracts';
+import type { SkillPackageFile } from '../skills/skill-package';
 
 /**
  * The model that answers, and names conversations: Claude Haiku, quick and cheap enough for
@@ -34,6 +40,20 @@ export interface AnswerRequest {
   messages: MessageParam[];
   /** The conversation's code execution container, once it has one. */
   container: string | null;
+  /** The skills loaded in its container. */
+  skills: SkillParams[];
+}
+
+/** A skill in Claude's Skills API: its id, and the version just uploaded. */
+export interface UploadedSkill {
+  skillId: string;
+  versionId: string;
+}
+
+/** The container of a request: the conversation's, with its skills. */
+function containerOf({ container, skills }: AnswerRequest): MessageCreateParamsContainer | null {
+  if (skills.length === 0) return container;
+  return { ...(container && { id: container }), skills };
 }
 
 /** A file of Claude's, as Artemis keeps it. */
@@ -62,6 +82,7 @@ export function createAnthropicClient({ fetch }: AnthropicClientOptions = {}) {
      * summary of it; the conversation is cached from one request to the next.
      */
     stream(apiKey: string, request: AnswerRequest, signal: AbortSignal): MessageStream {
+      const container = containerOf(request);
       return clientOf(apiKey).messages.stream(
         {
           model: request.model,
@@ -72,7 +93,7 @@ export function createAnthropicClient({ fetch }: AnthropicClientOptions = {}) {
           thinking: { type: 'adaptive', display: 'summarized' },
           output_config: { effort: request.effort },
           cache_control: { type: 'ephemeral' },
-          ...(request.container && { container: request.container }),
+          ...(container && { container }),
         },
         { signal },
       );
@@ -129,6 +150,43 @@ export function createAnthropicClient({ fetch }: AnthropicClientOptions = {}) {
           result.status === 'rejected' && !(result.reason instanceof NotFoundError),
       );
       if (failed) throw failed.reason;
+    },
+
+    /**
+     * Uploads a skill's files to Claude's Skills API: a new skill, or, given `skillId`, a new
+     * version of it.
+     */
+    async uploadSkill(
+      apiKey: string,
+      files: readonly SkillPackageFile[],
+      skillId?: string,
+    ): Promise<UploadedSkill> {
+      const client = clientOf(apiKey);
+      const uploads = await Promise.all(files.map((file) => toFile(file.content, file.path)));
+      if (skillId) {
+        const version = await client.skills.versions.create(skillId, { files: uploads });
+        return { skillId, versionId: version.id };
+      }
+      const skill = await client.skills.create({ files: uploads });
+      return { skillId: skill.id, versionId: skill.latest_version_id };
+    },
+
+    /** Deletes a skill of the Skills API, its versions first; one already gone is no error. */
+    async deleteSkill(apiKey: string, skillId: string): Promise<void> {
+      const client = clientOf(apiKey);
+      try {
+        // Listed whole first: deleting while paging would skip some.
+        const versions: string[] = [];
+        for await (const version of client.skills.versions.list(skillId)) {
+          versions.push(version.id);
+        }
+        for (const version of versions) {
+          await client.skills.versions.delete(version, { skill_id: skillId });
+        }
+        await client.skills.delete(skillId);
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+      }
     },
   };
 }

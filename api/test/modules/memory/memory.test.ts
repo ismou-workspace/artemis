@@ -275,7 +275,7 @@ describe('memory', () => {
     const start = 'a'.repeat(MEMORY_PROFILE_LENGTH);
     const context = turnContext({
       now: new Date(0),
-      capabilities: { assistant: true, visuals: true, dictation: true },
+      capabilities: { assistant: true, visuals: true, dictation: true, imageGeneration: false },
       memory: true,
       attachments: [],
       remembered: { profile: `${start}and more`, paths: [] },

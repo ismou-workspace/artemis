@@ -129,6 +129,21 @@ export const en = {
       unavailableForAdministrators: 'Give Artemis its Claude key in the settings to start.',
       setUp: 'Open the settings',
     },
+    temporary: {
+      title: 'Temporary chat',
+      modes: {
+        off: 'Off',
+        personalized: 'Personalized',
+        unpersonalized: 'Not personalized',
+      },
+      hints: {
+        personalized: 'Artemis knows you, remembers nothing',
+        unpersonalized: 'Artemis knows nothing about you',
+      },
+      notPersonalized: 'Not personalized',
+      notice: 'Not saved to your history or memory, and deleted an hour after you leave it.',
+      anonymous: 'Artemis knows nothing about you here.',
+    },
     activity: {
       working: 'Working',
       workingFor: (duration: string) => `Working ${duration}`,
@@ -157,6 +172,7 @@ export const en = {
       memoryForgot: (name: string) => `Forgot ${name}`,
       memoryRenamed: (from: string, to: string) => `Renamed ${from} to ${to} in its memory`,
       savedToProject: (name: string) => `Saved ${name} to the project`,
+      drewImage: (name: string) => `Drew ${name}`,
       used: (tool: string) => `Used ${tool}`,
       exitCode: (code: number) => `Ended with code ${code}.`,
     },
@@ -171,6 +187,7 @@ export const en = {
     tabs: {
       general: 'General',
       memory: 'Memory',
+      skills: 'Skills',
       administration: 'Administration',
     },
     preferences: {
@@ -206,6 +223,27 @@ export const en = {
       tooLong: (max: number) => `At most ${max} characters.`,
       saveFailed: 'The file could not be saved',
     },
+    skills: {
+      title: 'Skills',
+      description:
+        'Instructions, scripts and resources Artemis uses for specific tasks, each in a folder with a SKILL.md file. Anthropic’s skills also let it create Excel, PowerPoint, Word and PDF files.',
+      add: 'Add a skill',
+      addHint:
+        'A .zip of the skill’s folder, or just its SKILL.md. A skill with the same name as an existing one replaces it.',
+      loading: 'Loading skills',
+      loadFailed: 'The skills could not be loaded',
+      empty: 'You have no skills yet',
+      emptyDescription: 'Add one to show Artemis how you want a task done.',
+      off: 'Off',
+      turnOn: (name: string) => `Turn ${name} on`,
+      turnOff: (name: string) => `Turn ${name} off`,
+      remove: (name: string) => `Remove ${name}`,
+      tooLarge: (megabytes: number) => `A skill can’t be larger than ${megabytes} MB.`,
+      full: (max: number) => `You can’t have more than ${max} skills: remove one first.`,
+      uploadFailed: 'The skill could not be added',
+      updateFailed: 'The skill could not be changed',
+      removeFailed: 'The skill could not be removed',
+    },
     forgetAll: {
       sectionTitle: 'Forget everything',
       sectionDescription: 'Artemis forgets all it remembers about you. Your conversations stay.',
@@ -224,17 +262,21 @@ export const en = {
         anthropic: 'Claude',
         brave: 'Brave Search',
         groq: 'Groq',
+        openai: 'OpenAI',
       } satisfies Record<Service, string>,
       descriptions: {
         anthropic:
           'Anthropic’s Claude answers, searches and reads the web, runs code, makes files and remembers. Artemis needs it to work at all.',
         brave: 'Image search: Artemis shows pictures and products.',
         groq: 'Speech to text (Whisper Large v3): people dictate their messages.',
+        openai:
+          'Pictures drawn and edited (GPT Image), and speech to text (GPT-Transcribe) when Groq isn’t set.',
       } satisfies Record<Service, string>,
       removeDescriptions: {
         anthropic: 'Artemis stops answering until Claude is set again.',
         brave: 'Answers stop showing pictures and products.',
-        groq: 'People stop dictating their messages.',
+        groq: 'People stop dictating their messages, unless OpenAI is set.',
+        openai: 'Artemis stops drawing pictures; dictation stops too, unless Groq is set.',
       } satisfies Record<Service, string>,
       configured: 'Set up',
       notConfigured: 'Not set up',

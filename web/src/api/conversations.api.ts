@@ -39,6 +39,11 @@ export function deleteConversation(conversationId: string) {
   });
 }
 
+/** Says a page still shows this temporary conversation: it stays an hour more. */
+export function keepConversationAlive(conversationId: string) {
+  return fetchNoContent(withId(ARTEMIS_API_PATHS.keepAlive, conversationId), { method: 'POST' });
+}
+
 export function selectBranch(conversationId: string, messageId: string) {
   return fetchJson(withId(ARTEMIS_API_PATHS.branch, conversationId), ConversationSchema, {
     method: 'PUT',

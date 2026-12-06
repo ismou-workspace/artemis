@@ -1,6 +1,6 @@
 # Artemis
 
-Artemis is an assistant to talk with. It answers with Anthropic's Claude, which searches and reads the web, runs code and makes files in a container of the conversation, and remembers each person across conversations; it shows pictures, products, charts and diagrams, and people may dictate their messages. Each outside service it reaches (Anthropic, Brave Search, Groq) is set by administrators: its key stays in Artemis. It knows no other app.
+Artemis is an assistant to talk with. It answers with Anthropic's Claude, which searches and reads the web, runs code and makes files in a container of the conversation, follows Agent Skills, and remembers each person across conversations; it shows pictures, products, charts and diagrams, draws pictures, and people may dictate their messages. Each outside service it reaches (Anthropic, Brave Search, Groq, OpenAI) is set by administrators: its key stays in Artemis. It knows no other app.
 
 ## What it declares
 
@@ -14,9 +14,18 @@ The first message names the conversation: Claude writes a title of six words at 
 
 A conversation may belong to one of the account's projects (`projectId`): it starts in one from the project's page, and people move it into a project or out of it from its menu in the sidebar (`PATCH` with `projectId`).
 
-A conversation keeps the system prompt and tools it started with, word for word: Claude's earlier reasoning (its thinking blocks, the cache) holds only with the same ones. Its context (the date, which services work, the attachments, the project; for its first message, the person's memory profile) is written once, with the person's message, and sent as it was from then on.
+A conversation keeps the system prompt, tools and skills it started with, word for word: Claude's earlier reasoning (its thinking blocks, the cache) holds only with the same ones. Its context (the date, which services work, the attachments, the project; for its first message, the person's memory profile) is written once, with the person's message, and sent as it was from then on.
 
-The system prompt (`systemPromptFor`) gives Artemis her personality and teaches her how Artemis shows what she writes: the context of each message, her container and the files she gives, the sources she cites, her memory, her style, and each visual with when and how to use it (an image visual in every answer that presents a subject, a product group then a comparison table to compare products).
+The system prompt (`systemPromptFor`) gives Artemis her personality and teaches her how Artemis shows what she writes: the context of each message, her container and the files she gives, the sources she cites, her memory, her style, and each visual with when and how to use it (an image visual in every answer that presents a subject, a product group then a comparison table to compare products). It also tells her about her skills, the pictures she draws when OpenAI is set, and, in a temporary conversation, what she knows of the person there.
+
+## Temporary conversations
+
+A new conversation may be temporary (`temporary` in its first message's `TurnInput`, `TEMPORARY_MODES`), chosen under the composer of a new conversation, never in a project:
+
+- `personalized`: Claude knows the person as in any conversation (their name, instructions, memory profile and skills), but only reads its memory: a write to it fails, and Claude tells the person nothing is kept.
+- `unpersonalized`: Claude knows nothing about the person: no name, no instructions, no memory tool, no skills of theirs (Anthropic's only).
+
+A temporary conversation is not listed in the sidebar, nor kept. While a page shows it, the page says so every 5 minutes (`POST /api/conversations/:conversationId/keep-alive`, `ARTEMIS_API_PATHS.keepAlive`, `KEEP_ALIVE_INTERVAL_MS`), as each message does; every 5 minutes, Artemis deletes those nobody kept for an hour (`TEMPORARY_CONVERSATION_TTL_MS`), with their files, unless an answer is still being written. A note under the composer says so.
 
 ## Projects
 
@@ -48,17 +57,28 @@ Haiku 5.5 costs five times as much for a request over 100,000 tokens (`LONG_PROM
 
 ## Tools
 
-| Tool              | What                                                                    | Runs at   |
-| ----------------- | ----------------------------------------------------------------------- | --------- |
-| `web_search`      | searches the web (`web_search_20260209`)                                | Anthropic |
-| `web_fetch`       | reads a web page or a PDF (`web_fetch_20260209`)                        | Anthropic |
-| `code_execution`  | runs Bash and edits files in the conversation's container               | Anthropic |
-| `memory`          | reads and writes the person's memory (`memory_20250818`), when it is on | Artemis   |
-| `save_to_project` | saves a file of the conversation to its project                         | Artemis   |
+| Tool              | What                                                                         | Runs at   |
+| ----------------- | ---------------------------------------------------------------------------- | --------- |
+| `web_search`      | searches the web (`web_search_20260209`)                                     | Anthropic |
+| `web_fetch`       | reads a web page or a PDF (`web_fetch_20260209`)                             | Anthropic |
+| `code_execution`  | runs Bash and edits files in the conversation's container                    | Anthropic |
+| `memory`          | reads and writes the person's memory (`memory_20250818`), when it is on      | Artemis   |
+| `save_to_project` | saves a file of the conversation to its project                              | Artemis   |
+| `generate_image`  | draws a picture, or changes pictures of the conversation, when OpenAI is set | Artemis   |
 
 Artemis runs its own tools once Claude has called them, each input checked against its schema first; Anthropic runs the others.
 
+`generate_image` has OpenAI's GPT Image (`gpt-image-2.6-flare`) draw a PNG from Claude's prompt, of the size and quality it asks (`auto` by default), or change the conversation's pictures it names (`sources`: PNG, JPEG or WebP, 16 at most). The picture is kept with the conversation under the name Claude gave it (numbered when that name is taken: `garden-2.png`), and Claude shows it in its text (`artemis-file:<name>`).
+
 Each conversation has its own container (`containerId`), made at its first use: Linux, with Python and its data libraries, without internet access. Its files stay from one message to the next; it expires after 30 days at most, and a new one then takes its place, empty. Every file the person attaches, and every file of the conversation's project, is copied into it once (`container_upload`), through Claude's Files API. Each file Claude writes at the top of a command's `$OUTPUT_DIR` comes back to Artemis, kept with the conversation on the core storage: Claude links it in its text by name (`artemis-file:<name>`), which the web client turns into the file's address.
+
+## Skills
+
+Claude follows [Agent Skills](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview) in the conversation's container: folders of instructions, scripts and resources, each described by its `SKILL.md`, which Claude reads when a task calls for it. Every conversation has Anthropic's own (`ANTHROPIC_SKILLS`: `xlsx`, `pptx`, `docx`, `pdf`, their latest version), to make Excel, PowerPoint, Word and PDF files.
+
+People add their own in Artemis › Settings › Skills (`ARTEMIS_API_PATHS.skills`): a `.zip` (or `.skill`) of the skill's folder, or its `SKILL.md` alone, 30 MB at most (`MAX_SKILL_BYTES`), 16 skills at most (`MAX_SKILLS`). Its `SKILL.md` starts with YAML front matter naming it (`name`: lowercase letters, digits and hyphens, 64 characters at most, without `anthropic` or `claude`) and saying when to use it (`description`, 1,024 characters at most, no XML tags). Artemis uploads it to Anthropic's Skills API with Artemis's key, and keeps which skill and version it is (`skills`); a skill added under a name already taken becomes its new version. People turn a skill off and on, or remove it (Anthropic's copy too).
+
+A new conversation is given the skills on when it starts, each at the version it had then (`skills` of the conversation): a skill turned off, or changed, later reaches new conversations only; one removed is left out. Should Claude refuse the skills of a conversation, Artemis drops them for that conversation and answers without them.
 
 ## Visuals
 
@@ -82,7 +102,7 @@ People see their memory in Artemis › Settings › Memory (`ARTEMIS_API_PATHS.m
 
 ## Dictation
 
-With a Groq key set, the composer offers a microphone: people speak, then put what they said in their message (where the caret is) or send it at once. The recording goes to `POST /api/transcriptions` (`ARTEMIS_API_PATHS.transcriptions`, 25 MB at most, `MAX_DICTATION_BYTES`), which has Groq's Whisper Large (`whisper-large-v3`) write it down (`createDictationService`). Whisper is told who speaks and to whom, in the person's language ("Ada Lovelace is talking with Artemis, the assistant of their Ismou Workspace."), so it spells their name, Artemis and Ismou right. Artemis keeps no recording.
+With a Groq or an OpenAI key set, the composer offers a microphone: people speak, then put what they said in their message (where the caret is) or send it at once. The recording goes to `POST /api/transcriptions` (`ARTEMIS_API_PATHS.transcriptions`, 25 MB at most, `MAX_DICTATION_BYTES`), which has Groq's Whisper Large (`whisper-large-v3`) write it down, or OpenAI's GPT-Transcribe (`gpt-transcribe`) when Groq isn't set (`createDictationService`). The model is told who speaks and to whom, in the person's language ("Ada Lovelace is talking with Artemis, the assistant of their Ismou Workspace."), so it spells their name, Artemis and Ismou right. Artemis keeps no recording.
 
 ## Files
 
@@ -90,16 +110,17 @@ People attach up to 10 files of 25 MB at most to a message (`POST /api/files`, `
 
 ## Settings
 
-Artemis › Settings has a tab for each person's preferences (General: instructions given to every conversation, memory, the default effort), one for their memory (Memory), and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the outside services (Administration: `ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Each takes a key, kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters.
+Artemis › Settings has a tab for each person's preferences (General: instructions given to every conversation, memory, the default effort), one for their memory (Memory), one for their skills (Skills), and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the outside services (Administration: `ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Each takes a key, kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters.
 
-| Service      | Makes Artemis                    |
-| ------------ | -------------------------------- |
-| Anthropic    | answer: nothing works without it |
-| Brave Search | show pictures and products       |
-| Groq         | write down what people dictate   |
+| Service      | Makes Artemis                                               |
+| ------------ | ----------------------------------------------------------- |
+| Anthropic    | answer: nothing works without it                            |
+| Brave Search | show pictures and products                                  |
+| Groq         | write down what people dictate                              |
+| OpenAI       | draw pictures; write down what people dictate, without Groq |
 
-`GET /api/capabilities` says what works (`assistant`, `visuals`, `dictation`); the web client offers only that. When `ANTHROPIC_API_KEY`, `BRAVE_API_KEY` or `GROQ_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
+`GET /api/capabilities` says what works (`assistant`, `visuals`, `dictation`, `imageGeneration`); the web client offers only that. When `ANTHROPIC_API_KEY`, `BRAVE_API_KEY`, `GROQ_API_KEY` or `OPENAI_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 
 ## Deleting an account
 
-When the core announces an account's deletion, Artemis deletes its conversations, its projects, its files (Claude's copies too), its preferences and its memory.
+When the core announces an account's deletion, Artemis deletes its conversations (temporary ones too), its projects, its files (Claude's copies too), its skills (Anthropic's copies too), its preferences and its memory.

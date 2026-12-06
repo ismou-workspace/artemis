@@ -19,10 +19,16 @@ import { MemoryFileDialog } from './memory-file-dialog';
 import { memoryFileName } from './memory-file-name';
 import { useForgetMemoryFile, useMemoryFiles } from './use-memories';
 
-function MemoryRow({ file, onOpen }: { file: MemoryFile; onOpen: () => void }) {
+interface MemoryRowProps {
+  file: MemoryFile;
+  forgetting: boolean;
+  onOpen: () => void;
+  onForget: () => void;
+}
+
+function MemoryRow({ file, forgetting, onOpen, onForget }: MemoryRowProps) {
   const t = useMessages().settings.memory;
   const locale = useLocale();
-  const forget = useForgetMemoryFile();
   const name = memoryFileName(file.path);
   const updated = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
     new Date(file.updatedAt),
@@ -43,8 +49,8 @@ function MemoryRow({ file, onOpen }: { file: MemoryFile; onOpen: () => void }) {
           size="icon-xs"
           aria-label={t.forget(name)}
           title={t.forget(name)}
-          loading={forget.isPending}
-          onClick={() => forget.mutate(file.id)}
+          loading={forgetting}
+          onClick={onForget}
         >
           <TrashIcon />
         </Button>
@@ -80,10 +86,12 @@ export function MemoryList() {
             <MemoryRow
               key={file.id}
               file={file}
+              forgetting={forget.isPending && forget.variables === file.id}
               onOpen={() => {
                 setOpened(file);
                 setOpen(true);
               }}
+              onForget={() => forget.mutate(file.id)}
             />
           ))}
         </RowList>

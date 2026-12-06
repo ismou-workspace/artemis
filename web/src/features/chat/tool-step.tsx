@@ -16,6 +16,7 @@ import {
   GlobeIcon,
   MagnifyingGlassIcon,
   NotePencilIcon,
+  PaintBrushIcon,
   PencilSimpleLineIcon,
   TerminalWindowIcon,
   WrenchIcon,
@@ -119,6 +120,12 @@ function describe(
       return {
         icon: <FolderPlusIcon />,
         title: t.savedToProject(inputText(part, 'name') || inputText(part, 'file')),
+      };
+    case TOOL_NAMES.generateImage:
+      // The file's name once kept (a name taken gets a number), the one asked for until then.
+      return {
+        icon: <PaintBrushIcon />,
+        title: t.drewImage(part.result?.files[0]?.name ?? inputText(part, 'name')),
       };
     default:
       return { icon: <WrenchIcon />, title: t.used(part.tool) };

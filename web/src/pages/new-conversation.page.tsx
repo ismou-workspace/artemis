@@ -1,15 +1,31 @@
+import type { TemporaryMode } from '@ismou-workspace/artemis-contracts';
 import { Panel } from '@ismou-workspace/ui';
+import { useState } from 'react';
 import { ChatIntro } from '../features/chat/chat-intro';
 import { ConversationChat } from '../features/chat/conversation-chat';
+import { TemporaryChatIntro, TemporaryChatSelect } from '../features/chat/temporary-chat';
 import { useCapabilities } from '../features/settings/use-capabilities';
 
-/** A new conversation: its first message starts it. */
+/** A new conversation: its first message starts it, kept or temporary. */
 export function NewConversationPage() {
   // Until Artemis says otherwise, it can answer: the composer doesn't flicker on.
   const canSend = useCapabilities().data?.assistant ?? true;
+  const [temporary, setTemporary] = useState<TemporaryMode>();
   return (
     <Panel className="flex-1">
-      <ConversationChat canSend={canSend} intro={<ChatIntro canSend={canSend} />} />
+      <ConversationChat
+        canSend={canSend}
+        temporary={temporary}
+        intro={
+          <>
+            <ChatIntro canSend={canSend} />
+            {canSend && temporary && <TemporaryChatIntro mode={temporary} />}
+          </>
+        }
+        introFooter={
+          canSend && <TemporaryChatSelect mode={temporary} onModeChange={setTemporary} />
+        }
+      />
     </Panel>
   );
 }
