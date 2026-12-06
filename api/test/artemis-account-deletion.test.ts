@@ -2,7 +2,7 @@ import {
   ARTEMIS_API_PATHS,
   type ConversationFile,
   type ConversationSummary,
-  DEFAULT_CHAT_MODEL,
+  DEFAULT_EFFORT,
   type Preferences,
 } from '@ismou-workspace/artemis-contracts';
 import {
@@ -26,7 +26,7 @@ describe('account deletion', () => {
     await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
       instructions: 'Be brief.',
       memory: false,
-      model: 'claude-haiku-5-5',
+      effort: 'low',
     });
     const { started: graces } = await test.send(grace, {
       kind: 'message',
@@ -55,7 +55,7 @@ describe('account deletion', () => {
       (await (
         await test.call('GET', ARTEMIS_API_PATHS.preferences, adaAgain)
       ).json()) as Preferences,
-    ).toMatchObject({ instructions: '', model: DEFAULT_CHAT_MODEL });
+    ).toMatchObject({ instructions: '', effort: DEFAULT_EFFORT });
     const gracesList = (await (
       await test.call('GET', ARTEMIS_API_PATHS.conversations, grace)
     ).json()) as ConversationSummary[];

@@ -1,5 +1,5 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
-import type { ConversationSummary } from '@ismou-workspace/artemis-contracts';
+import type { ConversationSummary, Effort } from '@ismou-workspace/artemis-contracts';
 import { and, desc, eq, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { conversations } from './conversation.entity';
@@ -9,7 +9,7 @@ export interface ConversationRecord {
   id: string;
   accountId: string;
   title: string | null;
-  model: string;
+  effort: Effort;
   systemPrompt: string;
   tools: Tool[];
   activeLeafId: string | null;
@@ -21,13 +21,13 @@ export interface ConversationRecord {
 
 export type NewConversation = Pick<
   ConversationRecord,
-  'accountId' | 'model' | 'systemPrompt' | 'tools'
+  'accountId' | 'effort' | 'systemPrompt' | 'tools'
 >;
 
 export type ConversationChanges = Partial<
   Pick<
     ConversationRecord,
-    'title' | 'model' | 'activeLeafId' | 'memorizedLeafId' | 'sandboxId' | 'updatedAt'
+    'title' | 'effort' | 'activeLeafId' | 'memorizedLeafId' | 'sandboxId' | 'updatedAt'
   >
 >;
 

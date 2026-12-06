@@ -1,6 +1,6 @@
 import {
-  ADDRESSED_SERVICE,
   type Capabilities,
+  SERVICE_FIELDS,
   SERVICES,
   type Service,
   type ServiceInputSchema,
@@ -16,10 +16,17 @@ import type {
 /** How many last characters of a key administrators see, to recognize it. */
 const KEY_HINT_LENGTH = 4;
 
+/** An address as given: `undefined` keeps the saved one, `null` forgets it. */
+function kept(given: string | null | undefined, saved: string | null | undefined): string | null {
+  return given === undefined ? (saved ?? null) : given;
+}
+
 /** What Artemis needs to reach a service. */
 export interface ServiceCredentials {
-  /** Its address, for Hindsight. */
+  /** Its address: Hindsight's, or a self-hosted E2B's (its cloud when `null`). */
   url: string | null;
+  /** Where a self-hosted E2B's sandboxes are reached, when not at `url`. */
+  sandboxUrl: string | null;
   /** Its key; Hindsight may have none. */
   key: string | null;
 }
@@ -27,6 +34,7 @@ export interface ServiceCredentials {
 /** A service as the environment may set it at first (`seed`). */
 export interface ServiceSeed {
   url?: string;
+  sandboxUrl?: string;
   key?: string;
 }
 
@@ -38,6 +46,7 @@ const SERVICE_NAMES: Readonly<Record<Service, string>> = {
   e2b: 'E2B',
   exa: 'Exa',
   brave: 'Brave Search',
+  typesafe: 'TypeSafe',
 };
 
 export interface ServiceSettingsServiceOptions {
@@ -45,10 +54,10 @@ export interface ServiceSettingsServiceOptions {
 }
 
 /**
- * The outside services Artemis reaches (Claude, Hindsight, E2B, Exa, Brave Search), set by
- * administrators of the platform's apps for every account: none at first (unless the
+ * The outside services Artemis reaches (Claude, Hindsight, E2B, Exa, Brave Search, TypeSafe),
+ * set by administrators of the platform's apps for every account: none at first (unless the
  * environment names them). Claude is the one Artemis can't answer without; each other one adds
- * what it does (memory, a sandbox, the web, pictures).
+ * what it does (memory, a sandbox, the web, pictures, the Auto effort).
  */
 export function createServiceSettingsService({
   credentials: repository,
@@ -60,13 +69,14 @@ export function createServiceSettingsService({
     service,
     configured: record !== undefined,
     url: record?.url ?? null,
+    sandboxUrl: record?.sandboxUrl ?? null,
     keyHint: record?.key ? record.key.slice(-KEY_HINT_LENGTH) : null,
     updatedAt: record?.updatedAt.toISOString() ?? null,
   });
 
   function find(service: Service): ServiceCredentials | undefined {
     const record = repository.find(service);
-    return record && { url: record.url, key: record.key };
+    return record && { url: record.url, sandboxUrl: record.sandboxUrl, key: record.key };
   }
 
   return {
@@ -100,32 +110,41 @@ export function createServiceSettingsService({
     },
 
     /**
-     * Sets a service. Without a key, the saved one stays; Hindsight needs its address, and may
-     * go without a key (a server of one's own, on a private network).
+     * Sets a service with what it takes (`SERVICE_FIELDS`). Without a key, the saved one stays;
+     * an address left out stays too, and `null` forgets an optional one (E2B's cloud again).
      */
     update(
       service: Service,
       input: z.output<typeof ServiceInputSchema>,
       updatedBy: string,
     ): ServiceSetting {
+      const fields = SERVICE_FIELDS[service];
+      const name = SERVICE_NAMES[service];
       const saved = repository.find(service);
-      const addressed = service === ADDRESSED_SERVICE;
-      if (!addressed && input.url !== undefined) {
+      if (fields.address === 'none' && input.url != null) {
+        throw new HTTPException(400, { message: `${name} has no address to set.` });
+      }
+      if (!fields.sandboxAddress && input.sandboxUrl != null) {
+        throw new HTTPException(400, { message: `${name} has no sandbox address to set.` });
+      }
+      const url = fields.address === 'none' ? null : kept(input.url, saved?.url);
+      const sandboxUrl = fields.sandboxAddress ? kept(input.sandboxUrl, saved?.sandboxUrl) : null;
+      const key = input.key ?? saved?.key ?? null;
+      if (fields.address === 'required' && !url) {
+        throw new HTTPException(400, { message: `Give the address of ${name}.` });
+      }
+      if (sandboxUrl && !url) {
         throw new HTTPException(400, {
-          message: `${SERVICE_NAMES[service]} has no address to set.`,
+          message: `Give the address of ${name} too: its sandboxes go with it.`,
         });
       }
-      const url = addressed ? (input.url ?? saved?.url ?? null) : null;
-      const key = input.key ?? saved?.key ?? null;
-      if (addressed && !url) {
-        throw new HTTPException(400, { message: 'Give the address of the Hindsight server.' });
-      }
-      if (!addressed && !key) {
-        throw new HTTPException(400, { message: `Give the key of ${SERVICE_NAMES[service]}.` });
+      if (fields.key === 'required' && !key) {
+        throw new HTTPException(400, { message: `Give the key of ${name}.` });
       }
       const record: ServiceCredentialRecord = {
         service,
         url,
+        sandboxUrl,
         key,
         updatedBy,
         updatedAt: new Date(),
@@ -150,6 +169,7 @@ export function createServiceSettingsService({
         repository.replace({
           service,
           url: seed.url ?? null,
+          sandboxUrl: seed.sandboxUrl ?? null,
           key: seed.key ?? null,
           updatedBy: 'environment',
           updatedAt: new Date(),

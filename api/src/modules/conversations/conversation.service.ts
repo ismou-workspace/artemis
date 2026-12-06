@@ -84,6 +84,8 @@ export function createConversationService({
         ...base,
         author: 'assistant',
         model: message.model,
+        effort: message.effort,
+        effortLevel: message.effortLevel,
         status: message.status,
         error: message.error,
         parts: answerParts(message.content, memories, message.status === 'running'),

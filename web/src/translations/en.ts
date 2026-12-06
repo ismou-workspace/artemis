@@ -1,4 +1,4 @@
-import type { ChatModel, Service } from '@ismou-workspace/artemis-contracts';
+import type { Effort, Service } from '@ismou-workspace/artemis-contracts';
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
@@ -36,12 +36,21 @@ export const en = {
     },
   },
   chat: {
-    models: {
-      'claude-opus-5-5': 'Claude Opus 5.5',
-      'claude-sonnet-5-5': 'Claude Sonnet 5.5',
-      'claude-haiku-5-5': 'Claude Haiku 5.5',
-    } satisfies Record<ChatModel, string>,
-    model: 'Model',
+    efforts: {
+      label: 'Effort',
+      names: {
+        auto: 'Auto',
+        low: 'Low',
+        medium: 'Medium',
+        high: 'High',
+      } satisfies Record<Effort, string>,
+      hints: {
+        auto: 'Artemis picks for each answer',
+        low: 'Quick replies',
+        medium: 'Everyday tasks',
+        high: 'Complex work',
+      } satisfies Record<Effort, string>,
+    },
     placeholder: 'Ask Artemis anything',
     attach: 'Attach files',
     dropFiles: 'Drop files to attach them',
@@ -59,6 +68,7 @@ export const en = {
       `${name} is larger than ${megabytes} MB.`,
     attachmentFailed: (name: string, reason: string) => `${name} could not be attached: ${reason}`,
     intro: {
+      mascot: 'Artemis',
       title: (name: string) => `Hello, ${name}`,
       description:
         'Ask a question, attach files, or ask for a search, a chart or a script: Artemis answers.',
@@ -101,8 +111,9 @@ export const en = {
       instructionsHint: 'What Artemis should know about you, or how it should answer.',
       instructionsPlaceholder: 'I am a teacher in Lyon. Answer briefly, in French.',
       instructionsTooLong: (max: number) => `At most ${max} characters.`,
-      model: 'Model',
-      modelHint: 'The model new conversations start with. You may pick another in each one.',
+      effort: 'Effort',
+      effortHint:
+        'How much Artemis thinks before it answers, in new conversations. You may pick another in each one.',
       memory: 'Remember what I tell Artemis',
       memoryHint:
         'Artemis learns from your conversations once they go quiet, and recalls it later.',
@@ -142,13 +153,16 @@ export const en = {
         e2b: 'E2B',
         exa: 'Exa',
         brave: 'Brave Search',
+        typesafe: 'TypeSafe',
       } satisfies Record<Service, string>,
       descriptions: {
         anthropic: 'Anthropic’s models answer. Artemis needs them to work at all.',
         hindsight: 'A memory server: Artemis remembers people across conversations.',
-        e2b: 'A sandbox: Artemis runs code, reads the files people attach and makes files.',
+        e2b: 'A sandbox: Artemis runs code, reads the files people attach and makes files. In E2B’s cloud, or self-hosted.',
         exa: 'Web search: Artemis searches and reads the web.',
         brave: 'Image search: Artemis shows pictures and products.',
+        typesafe:
+          'Jev, a decision model: it picks how much Artemis thinks when the effort is Auto. Without it, Auto answers at medium.',
       } satisfies Record<Service, string>,
       removeDescriptions: {
         anthropic: 'Artemis stops answering until Claude is set again.',
@@ -157,11 +171,17 @@ export const en = {
         e2b: 'Artemis stops running code and making files.',
         exa: 'Artemis stops searching the web.',
         brave: 'Answers stop showing pictures and products.',
+        typesafe: 'Auto answers are written at medium effort.',
       } satisfies Record<Service, string>,
       configured: 'Set up',
       notConfigured: 'Not set up',
       url: 'Address',
-      urlHint: 'Where Artemis reaches the Hindsight server.',
+      urlHints: {
+        hindsight: 'Where Artemis reaches the Hindsight server.',
+        e2b: 'A self-hosted E2B’s API. Leave it empty for E2B’s cloud.',
+      } satisfies Partial<Record<Service, string>>,
+      sandboxUrl: 'Sandbox address',
+      sandboxUrlHint: 'Where its sandboxes are reached, when not at the address above.',
       key: 'Key',
       keyKept: 'Leave it empty to keep the saved key.',
       keyOptional: 'Only if the server asks for one.',

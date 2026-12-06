@@ -16,6 +16,8 @@ import { createConversationRepository } from './modules/conversations/conversati
 import { createConversationRoutes } from './modules/conversations/conversation.routes';
 import { createConversationService } from './modules/conversations/conversation.service';
 import { createMessageRepository } from './modules/conversations/message.repository';
+import { createEffortService } from './modules/effort/effort.service';
+import { createTypesafeClient } from './modules/effort/typesafe.client';
 import { createConversationFileRepository } from './modules/files/conversation-file.repository';
 import { createConversationFileRoutes } from './modules/files/conversation-file.routes';
 import { createConversationFileService } from './modules/files/conversation-file.service';
@@ -59,6 +61,8 @@ export interface ArtemisAppOptions {
   exaFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to Brave Search (tests). Defaults to the global `fetch`. */
   braveFetch?: typeof globalThis.fetch;
+  /** Outbound HTTP to TypeSafe (tests). Defaults to the global `fetch`. */
+  typesafeFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to the open web (tests). Defaults to a fetch reaching public addresses only. */
   webFetch?: WebFetch;
   /** Runs the background work (memory, cleanups) on a timer. Off in tests. */
@@ -82,8 +86,9 @@ export function artemisPlatformConfig(
 
 /**
  * Composition root of Artemis: an assistant each account talks with. Claude answers, with the
- * tools Artemis runs (the web through Exa, a sandbox on E2B), remembers through Hindsight, and
- * shows pictures found by Brave Search: outside services administrators set in its settings.
+ * tools Artemis runs (the web through Exa, a sandbox on E2B), remembers through Hindsight,
+ * shows pictures found by Brave Search, and lets TypeSafe pick the effort of Auto answers: outside
+ * services administrators set in its settings.
  * Conversations and their files are each account's own, the files on the core storage.
  *
  * `stop` ends the answers being written (each saves what it wrote) and the background work.
@@ -97,6 +102,7 @@ export function createArtemisApp({
   anthropicFetch,
   exaFetch,
   braveFetch,
+  typesafeFetch,
   webFetch,
   background = false,
 }: ArtemisAppOptions) {
@@ -156,6 +162,12 @@ export function createArtemisApp({
     sandboxes: sandboxService,
     memory: memoryService,
   });
+  const effortService = createEffortService({
+    typesafe: createTypesafeClient({ fetch: typesafeFetch }),
+    settings: settingsService,
+    files: fileService,
+    logger: log,
+  });
   const turnService = createTurnService({
     conversations,
     messages,
@@ -163,6 +175,7 @@ export function createArtemisApp({
     preferences: preferencesService,
     settings: settingsService,
     memory: memoryService,
+    effort: effortService,
     sandboxes: sandboxService,
     anthropic: createAnthropicClient({ fetch: anthropicFetch }),
     exa: createExaClient({ logger: log, fetch: exaFetch }),

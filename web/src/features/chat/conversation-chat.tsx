@@ -1,17 +1,17 @@
 import {
-  type ChatModel,
-  ChatModelSchema,
   type Conversation,
-  DEFAULT_CHAT_MODEL,
+  DEFAULT_EFFORT,
+  type Effort,
   type TurnInput,
 } from '@ismou-workspace/artemis-contracts';
-import { ChatThread, ErrorAlert, FileDropZone, Stack } from '@ismou-workspace/ui';
+import { ChatThread, ErrorAlert, FileDropZone, Mascot, Stack } from '@ismou-workspace/ui';
 import type * as React from 'react';
 import { useState } from 'react';
 import { useMessages } from '../../translations';
 import { useSelectBranch } from '../conversations/use-conversations';
 import { usePreferences } from '../settings/use-preferences';
 import { AssistantMessageView } from './assistant-message';
+import { MASCOT_EYES } from './chat-intro';
 import { type ComposedMessage, MessageComposer } from './message-composer';
 import { PersonMessageView } from './person-message';
 import { useAttachments } from './use-attachments';
@@ -39,12 +39,10 @@ export function ConversationChat({ conversation, intro, canSend }: ConversationC
   const running = last?.author === 'assistant' && last.status === 'running';
 
   const preferences = usePreferences();
-  const [pickedModel, setPickedModel] = useState<ChatModel>();
-  // The model of the latest answer, then the account's; one the person picks from then on.
-  const lastModel = ChatModelSchema.safeParse(
-    messages.findLast((message) => message.author === 'assistant')?.model,
-  ).data;
-  const model = pickedModel ?? lastModel ?? preferences.data?.model ?? DEFAULT_CHAT_MODEL;
+  const [pickedEffort, setPickedEffort] = useState<Effort>();
+  // The effort of the latest answer, then the account's; the one the person picks from then on.
+  const lastEffort = messages.findLast((message) => message.author === 'assistant')?.effort;
+  const effort = pickedEffort ?? lastEffort ?? preferences.data?.effort ?? DEFAULT_EFFORT;
 
   const attachments = useAttachments();
   const send = useSendTurn(conversationId);
@@ -58,7 +56,7 @@ export function ConversationChat({ conversation, intro, canSend }: ConversationC
     if (conversationId) selectBranch.mutate({ conversationId, messageId });
   };
   const sendMessage = ({ text, fileIds }: ComposedMessage) =>
-    start({ kind: 'message', parentId: last?.id ?? null, text, fileIds, model: pickedModel });
+    start({ kind: 'message', parentId: last?.id ?? null, text, fileIds, effort: pickedEffort });
 
   return (
     <FileDropZone
@@ -76,8 +74,8 @@ export function ConversationChat({ conversation, intro, canSend }: ConversationC
             />
             <MessageComposer
               attachments={attachments}
-              model={model}
-              onModelChange={setPickedModel}
+              effort={effort}
+              onEffortChange={setPickedEffort}
               running={running}
               onSend={sendMessage}
               onStop={() => {
@@ -88,8 +86,8 @@ export function ConversationChat({ conversation, intro, canSend }: ConversationC
             />
           </Stack>
         }
+        intro={messages.length === 0 ? intro : undefined}
       >
-        {messages.length === 0 && intro}
         {messages.map((message, index) => {
           const latest = index === messages.length - 1;
           return message.author === 'person' ? (
@@ -105,7 +103,7 @@ export function ConversationChat({ conversation, intro, canSend }: ConversationC
                   parentId: message.parentId,
                   text,
                   fileIds: message.files.map((file) => file.id),
-                  model: pickedModel,
+                  effort: pickedEffort,
                 })
               }
             />
@@ -116,8 +114,11 @@ export function ConversationChat({ conversation, intro, canSend }: ConversationC
               parts={latest && liveParts ? liveParts : message.parts}
               latest={latest}
               busy={busy || !canSend}
+              avatar={
+                latest ? <Mascot size={28} eyeColor={MASCOT_EYES} thinking={running} /> : null
+              }
               onSelectVersion={showVersion}
-              onRetry={() => start({ kind: 'retry', messageId: message.id, model: pickedModel })}
+              onRetry={() => start({ kind: 'retry', messageId: message.id, effort: pickedEffort })}
             />
           );
         })}

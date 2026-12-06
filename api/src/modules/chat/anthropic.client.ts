@@ -1,6 +1,13 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { MessageStream } from '@anthropic-ai/sdk/lib/MessageStream';
 import type { MessageParam, Tool } from '@anthropic-ai/sdk/resources/messages';
+import type { EffortLevel } from '@ismou-workspace/artemis-contracts';
+
+/**
+ * The model that answers: one for every conversation, so Claude's earlier reasoning always holds
+ * (it is tied to the model that wrote it). How much it thinks is the answer's effort.
+ */
+export const CHAT_MODEL = 'claude-opus-5-5';
 
 /** The most an answer writes in one request, reasoning included. */
 const MAX_ANSWER_TOKENS = 64_000;
@@ -19,6 +26,8 @@ const TITLE_PROMPT =
 /** One request of an answer: the conversation so far, with what it was given from its start. */
 export interface AnswerRequest {
   model: string;
+  /** How much Claude thinks before it answers. */
+  effort: EffortLevel;
   system: string;
   tools: Tool[];
   messages: MessageParam[];
@@ -39,8 +48,8 @@ export function createAnthropicClient({ fetch }: AnthropicClientOptions = {}) {
 
   return {
     /**
-     * Streams one request of an answer. Claude reasons as much as the question needs, and
-     * shows a summary of it; the conversation is cached from one request to the next.
+     * Streams one request of an answer. Claude reasons as much as its effort says, and shows a
+     * summary of it; the conversation is cached from one request to the next.
      */
     stream(apiKey: string, request: AnswerRequest, signal: AbortSignal): MessageStream {
       return clientOf(apiKey).messages.stream(
@@ -51,6 +60,7 @@ export function createAnthropicClient({ fetch }: AnthropicClientOptions = {}) {
           tools: request.tools,
           messages: request.messages,
           thinking: { type: 'adaptive', display: 'summarized' },
+          output_config: { effort: request.effort },
           cache_control: { type: 'ephemeral' },
         },
         { signal },

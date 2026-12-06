@@ -197,12 +197,13 @@ describe('turns', () => {
 
     const again = await test.send(
       ada,
-      { kind: 'retry', messageId: first.id, model: 'claude-sonnet-5-5' },
+      { kind: 'retry', messageId: first.id, effort: 'low' },
       started.conversationId,
     );
     const second = answerOf(again.conversation);
     expect(second).toMatchObject({
-      model: 'claude-sonnet-5-5',
+      effort: 'low',
+      effortLevel: 'low',
       parts: [{ kind: 'text', text: 'Second.' }],
     });
     expect(second.versionIds).toEqual([first.id, second.id]);

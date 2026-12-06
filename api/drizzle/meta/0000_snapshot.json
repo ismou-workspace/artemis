@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ac6517b8-a180-46fa-b837-4f67d7bd7e6a",
+  "id": "f12eed0a-0864-4454-831c-e4f50a2c855a",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "account_preferences": {
@@ -28,8 +28,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "model": {
-          "name": "model",
+        "effort": {
+          "name": "effort",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -354,8 +354,8 @@
           "notNull": false,
           "autoincrement": false
         },
-        "model": {
-          "name": "model",
+        "effort": {
+          "name": "effort",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -461,6 +461,20 @@
           "notNull": false,
           "autoincrement": false
         },
+        "effort": {
+          "name": "effort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "effort_level": {
+          "name": "effort_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -519,6 +533,13 @@
         },
         "url": {
           "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sandbox_url": {
+          "name": "sandbox_url",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

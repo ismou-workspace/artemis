@@ -8,6 +8,7 @@ import type {
 } from '@anthropic-ai/sdk/resources/messages';
 import type {
   AssistantPart,
+  EffortLevel,
   TurnInputSchema,
   TurnStarted,
 } from '@ismou-workspace/artemis-contracts';
@@ -33,6 +34,7 @@ import type {
   PersonContent,
 } from '../conversations/message-content';
 import { createMessageTree } from '../conversations/message-tree';
+import type { EffortService } from '../effort/effort.service';
 import type { ConversationFileRecord } from '../files/conversation-file.repository';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
@@ -40,7 +42,7 @@ import type { PreferencesService } from '../preferences/preferences.service';
 import type { SandboxService } from '../sandbox/sandbox.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { ExaClient } from '../web-search/exa.client';
-import type { AnthropicClient } from './anthropic.client';
+import { type AnthropicClient, CHAT_MODEL } from './anthropic.client';
 import { chatToolDefinitions } from './chat-tools';
 import {
   asText,
@@ -202,6 +204,7 @@ export interface TurnServiceOptions {
   preferences: Pick<PreferencesService, 'get'>;
   settings: Pick<ServiceSettingsService, 'find' | 'get' | 'capabilities'>;
   memory: Pick<MemoryService, 'recall' | 'enabledFor'>;
+  effort: Pick<EffortService, 'levelFor'>;
   sandboxes: Pick<SandboxService, 'open' | 'available'>;
   anthropic: AnthropicClient;
   exa: ExaClient;
@@ -221,6 +224,7 @@ export function createTurnService({
   preferences,
   settings,
   memory,
+  effort,
   sandboxes,
   anthropic,
   exa,
@@ -254,7 +258,7 @@ export function createTurnService({
   ): { conversation: ConversationRecord; person: PersonMessageRecord; answer: AnswerRecord } {
     const all = record ? messages.listByConversation(record.id) : [];
     const tree = createMessageTree(all);
-    const model = input.model ?? record?.model ?? preferences.get(asker.accountId).model;
+    const asked = input.effort ?? record?.effort ?? preferences.get(asker.accountId).effort;
 
     if (input.kind === 'retry') {
       const retried = record && tree.find(input.messageId);
@@ -265,7 +269,8 @@ export function createTurnService({
       const answer = messages.createAnswer({
         conversationId: record.id,
         parentId: person.id,
-        model,
+        model: CHAT_MODEL,
+        effort: asked,
       });
       return { conversation: record, person, answer };
     }
@@ -281,7 +286,7 @@ export function createTurnService({
       record ??
       conversations.create({
         accountId: asker.accountId,
-        model,
+        effort: asked,
         systemPrompt: systemPromptFor({
           name: asker.name,
           instructions: preferences.get(asker.accountId).instructions,
@@ -308,7 +313,8 @@ export function createTurnService({
     const answer = messages.createAnswer({
       conversationId: conversation.id,
       parentId: person.id,
-      model,
+      model: CHAT_MODEL,
+      effort: asked,
     });
     return { conversation, person, answer };
   }
@@ -382,6 +388,7 @@ export function createTurnService({
    */
   async function request(
     job: Job,
+    level: EffortLevel,
     history: MessageParam[],
     steps: readonly AnswerStep[],
     parts: AssistantPart[],
@@ -393,6 +400,7 @@ export function createTurnService({
       job.apiKey,
       {
         model: answer.model,
+        effort: level,
         system: conversation.systemPrompt,
         tools: conversation.tools,
         messages: [...history, ...stepMessages(steps)],
@@ -489,6 +497,11 @@ export function createTurnService({
     let running: AnswerStep | undefined;
 
     try {
+      // The level is decided while the message's context is written: Jev reads what was said.
+      const deciding = effort.levelFor(
+        answer.effort,
+        createMessageTree(messages.listByConversation(conversation.id)).pathTo(job.person.id),
+      );
       const personContent = job.person.content.context
         ? job.person.content
         : await untilAborted(prepare(job, contentOf), handle.signal);
@@ -515,6 +528,8 @@ export function createTurnService({
         }
       }
       const history = historyFor(path, attachments);
+      const level = await untilAborted(deciding, handle.signal);
+      messages.updateAnswer(answer.id, { effortLevel: level });
       const uploads = uploadsOf(path, attached);
       const tools = createToolRunner({
         settings,
@@ -536,7 +551,7 @@ export function createTurnService({
       end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
       for (let count = 0; count < MAX_REQUESTS_PER_ANSWER; count++) {
         partial.blocks = [];
-        const message = await request(job, history, content.steps, parts, handle, partial);
+        const message = await request(job, level, history, content.steps, parts, handle, partial);
         const calls = message.content.filter(
           (block): block is ToolUseBlock => block.type === 'tool_use',
         );
@@ -627,7 +642,7 @@ export function createTurnService({
       const { conversation, person, answer } = saveMessages(asker, record, input);
       conversations.update(conversation.id, {
         activeLeafId: answer.id,
-        model: answer.model,
+        effort: answer.effort,
         updatedAt: new Date(),
       });
       const job: Job = {

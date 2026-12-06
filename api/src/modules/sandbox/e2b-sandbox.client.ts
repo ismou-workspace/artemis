@@ -12,6 +12,23 @@ export const SANDBOX_UPLOADS_FOLDER = '/home/user/uploads';
 /** The folder commands run in. */
 export const SANDBOX_HOME = '/home/user';
 
+/** The E2B account sandboxes go on: E2B's cloud, or a self-hosted E2B at its addresses. */
+export interface E2bAccount {
+  apiKey: string;
+  /** A self-hosted E2B's API; E2B's cloud when `null`. */
+  apiUrl: string | null;
+  /** Where its sandboxes are reached; its API's address when `null`. */
+  sandboxUrl: string | null;
+}
+
+/**
+ * The SDK's options for the account. A self-hosted E2B is reached at plain addresses (its own
+ * `E2B_API_URL` and `E2B_SANDBOX_URL`), which the SDK takes as `apiUrl` and `sandboxUrl`.
+ */
+function connectionOf({ apiKey, apiUrl, sandboxUrl }: E2bAccount) {
+  return apiUrl ? { apiKey, apiUrl, sandboxUrl: sandboxUrl ?? apiUrl } : { apiKey };
+}
+
 export interface OpenedSandbox {
   sandbox: Sandbox;
   /** A new sandbox: the conversation's earlier one was gone, or it had none. */
@@ -26,20 +43,24 @@ export function createE2bSandboxClient() {
   return {
     /** The conversation's sandbox, resumed, or a new one when it has none (or it expired). */
     async open(
-      apiKey: string,
+      account: E2bAccount,
       sandboxId: string | null,
       metadata: Record<string, string>,
     ): Promise<OpenedSandbox> {
+      const connection = connectionOf(account);
       if (sandboxId) {
         try {
-          const sandbox = await Sandbox.connect(sandboxId, { apiKey, timeoutMs: IDLE_TIMEOUT_MS });
+          const sandbox = await Sandbox.connect(sandboxId, {
+            ...connection,
+            timeoutMs: IDLE_TIMEOUT_MS,
+          });
           return { sandbox, created: false };
         } catch (error) {
           if (!(error instanceof SandboxNotFoundError)) throw error;
         }
       }
       const sandbox = await Sandbox.create({
-        apiKey,
+        ...connection,
         metadata,
         timeoutMs: IDLE_TIMEOUT_MS,
         lifecycle: { onTimeout: 'pause', pausedRetentionMs: PAUSED_RETENTION_MS },
@@ -48,8 +69,8 @@ export function createE2bSandboxClient() {
     },
 
     /** Deletes a sandbox for good; one already gone is fine. */
-    async kill(apiKey: string, sandboxId: string): Promise<void> {
-      await Sandbox.kill(sandboxId, { apiKey });
+    async kill(account: E2bAccount, sandboxId: string): Promise<void> {
+      await Sandbox.kill(sandboxId, connectionOf(account));
     },
   };
 }

@@ -1,6 +1,6 @@
 # Artemis
 
-Artemis is an assistant to talk with. It answers with Anthropic's Claude, searches and reads the web, runs code and makes files in a sandbox, shows pictures, products, charts and diagrams, and remembers each person across conversations. Each outside service it reaches (Anthropic, Hindsight, E2B, Exa, Brave Search) is set by administrators: what that service needs (a key, an address) stays in Artemis. It knows no other app.
+Artemis is an assistant to talk with. It answers with Anthropic's Claude, searches and reads the web, runs code and makes files in a sandbox, shows pictures, products, charts and diagrams, and remembers each person across conversations. Each outside service it reaches (Anthropic, Hindsight, E2B, Exa, Brave Search, TypeSafe) is set by administrators: what that service needs (a key, an address) stays in Artemis. It knows no other app.
 
 ## What it declares
 
@@ -24,11 +24,18 @@ A turn is the answer to one message.
 
 The turns run in Artemis's server (`createTurnRegistry`), in memory. An answer still running when the server stops is marked `failed` at the next start.
 
+The web client greets a new conversation with Artemis's mascot (the platform's `Mascot`, green-eyed as in its icon), which then sits beside the latest answer, thinking while it is written.
+
 An answer is a list of parts, in the order they were written: what memory recalled (`memory`), Claude's thinking (summarized), its text, and its tool calls with their results and sources. The web client folds the steps between two texts into one line (`ChatActivity`), and shows the sources under the text that used them.
 
-## Models
+## Model and effort
 
-Anthropic's Claude only (`CHAT_MODELS`: Opus 5.5, by default, Sonnet 5.5, Haiku 5.5), with adaptive thinking, summarized, and prompt caching. People choose the model of each message; their preferences give new conversations theirs. Anthropic's server tools are never used: every tool is Artemis's own.
+Anthropic's Claude only: Opus 5.5 (`CHAT_MODEL`), which always thinks (summarized), with prompt caching. One model writes every answer, since Claude's earlier thinking holds only with the model that wrote it; what people choose is its effort (`EFFORTS`), how much it thinks before it answers:
+
+- `low`, `medium`, `high`: sent as they are (`output_config.effort`);
+- `auto`, by default: with a TypeSafe key set, TypeSafe's Jev reads the latest messages (`jevTranscript`: at most 1,000 characters a message, 2,000 in all) and picks low, medium or high for this answer (`createEffortService`); without a key, or when Jev fails or takes over 10 seconds, the answer is written at `medium`.
+
+People choose the effort of each message; their preferences give new conversations theirs. Each answer keeps the effort asked (`effort`) and the one it was written with (`effortLevel`). Titles are written by Haiku 5.5, without thinking. Anthropic's server tools are never used: every tool is Artemis's own.
 
 ## Tools
 
@@ -43,7 +50,7 @@ Claude is given these tools; each input is checked against its schema (`TOOL_INP
 | `write_file`  | writes a text file in the sandbox                           | E2B     |
 | `share_file`  | gives the person a file of the sandbox, kept with the chat  | E2B     |
 
-Each conversation has its own E2B sandbox, made when Claude first uses it. It pauses after 10 minutes unused, its files kept, resumes when used again, and is kept paused for 30 days; files the person attached are copied into it (`/home/user/uploads`). A file Claude shares is linked in its text as `artemis-file:<id>`, which the web client turns into the file's address.
+Each conversation has its own E2B sandbox, made when Claude first uses it: in E2B's cloud, or on a self-hosted E2B when its address is set (see [Artemis external services](https://github.com/ismou-workspace/artemis-external-services)). It pauses after 10 minutes unused, its files kept, resumes when used again, and is kept paused for 30 days; files the person attached are copied into it (`/home/user/uploads`). A file Claude shares is linked in its text as `artemis-file:<id>`, which the web client turns into the file's address.
 
 ## Visuals
 
@@ -74,17 +81,20 @@ People attach up to 10 files of 25 MB at most to a message (`POST /api/files`, `
 
 ## Settings
 
-Artemis › Settings has each person's preferences (instructions given to every conversation, memory, the default model) and memories. Administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`) also set the outside services there (`ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Saved, a key never comes back: administrators see its last 4 characters, and saving without one keeps it.
+Artemis › Settings has each person's preferences (instructions given to every conversation, memory, the default effort) and memories. Administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`) also set the outside services there (`ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Saved, a key never comes back: administrators see its last 4 characters, and saving without one keeps it.
 
-| Service      | Set with                    | Makes Artemis                    |
-| ------------ | --------------------------- | -------------------------------- |
-| Anthropic    | a key                       | answer: nothing works without it |
-| Hindsight    | an address, and maybe a key | remember people                  |
-| E2B          | a key                       | run code and make files          |
-| Exa          | a key                       | search and read the web          |
-| Brave Search | a key                       | show pictures and products       |
+| Service      | Set with                                      | Makes Artemis                    |
+| ------------ | --------------------------------------------- | -------------------------------- |
+| Anthropic    | a key                                         | answer: nothing works without it |
+| Hindsight    | an address, and maybe a key                   | remember people                  |
+| E2B          | a key, and the addresses of a self-hosted E2B | run code and make files          |
+| Exa          | a key                                         | search and read the web          |
+| Brave Search | a key                                         | show pictures and products       |
+| TypeSafe     | a key                                         | pick the effort of `auto`        |
 
-`GET /api/capabilities` says which are set; the web client offers only what works. When `ANTHROPIC_API_KEY`, `HINDSIGHT_URL` (with `HINDSIGHT_API_KEY`), `E2B_API_KEY`, `EXA_API_KEY` or `BRAVE_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
+What each service takes is `SERVICE_FIELDS` (contracts): its address (none, optional or required), a second address for E2B's sandboxes, its key (optional or required). A self-hosted E2B is set with its API's address (`http://e2b.example.com:3000`) and, when its sandboxes are reached elsewhere, theirs (`http://e2b.example.com:3002`); without that one, its API's address serves both. Hindsight and a self-hosted E2B run with [Artemis external services](https://github.com/ismou-workspace/artemis-external-services).
+
+`GET /api/capabilities` says which are set; the web client offers only what works. When `ANTHROPIC_API_KEY`, `HINDSIGHT_URL` (with `HINDSIGHT_API_KEY`), `E2B_API_KEY` (with `E2B_API_URL` and `E2B_SANDBOX_URL`), `EXA_API_KEY`, `BRAVE_API_KEY` or `TYPESAFE_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 
 ## Deleting an account
 

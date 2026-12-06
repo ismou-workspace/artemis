@@ -7,6 +7,7 @@ import { serviceCredentials } from './service-credential.entity';
 export interface ServiceCredentialRecord {
   service: Service;
   url: string | null;
+  sandboxUrl: string | null;
   key: string | null;
   updatedBy: string;
   updatedAt: Date;

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
+import type { Effort } from '@ismou-workspace/artemis-contracts';
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
@@ -17,8 +18,8 @@ export const conversations = sqliteTable(
     accountId: text().notNull(),
     /** Named after its first message; `null` until then. */
     title: text(),
-    /** The model of its latest answer, which the next one keeps unless told otherwise. */
-    model: text().notNull(),
+    /** The effort of its latest answer, which the next one keeps unless told otherwise. */
+    effort: text().$type<Effort>().notNull(),
     /**
      * What Claude is told before every message, written once when the conversation starts:
      * Claude checks its earlier reasoning against everything that came before it, so neither

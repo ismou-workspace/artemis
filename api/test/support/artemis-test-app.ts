@@ -5,6 +5,7 @@ import { createTestAppSession, createTestCore } from '@ismou-workspace/app-serve
 import {
   ARTEMIS_API_PATHS,
   type Conversation,
+  type EffortLevel,
   TURN_EVENT_NAME,
   type TurnEvent,
   type TurnInput,
@@ -239,12 +240,13 @@ export interface WebPage {
 
 export interface ArtemisTestOptions {
   /** The services the environment names (each one's key), set from the start. */
-  services?: { anthropic?: boolean; exa?: boolean; brave?: boolean };
+  services?: { anthropic?: boolean; exa?: boolean; brave?: boolean; typesafe?: boolean };
 }
 
 /**
  * Artemis with a test core, the core storage in memory, and fake outside services: Claude
- * answering from a script, Exa, Brave Search and the open web answering what each test says.
+ * answering from a script, Exa, Brave Search, TypeSafe and the open web answering what each test
+ * says.
  */
 export function createArtemisTest({ services = { anthropic: true } }: ArtemisTestOptions = {}) {
   const { database } = openArtemisDatabase({
@@ -258,6 +260,7 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     ...(services.anthropic && { ANTHROPIC_API_KEY: 'sk-ant-test-key-1234' }),
     ...(services.exa && { EXA_API_KEY: 'exa-test-key-5678' }),
     ...(services.brave && { BRAVE_API_KEY: 'brave-test-key-9012' }),
+    ...(services.typesafe && { TYPESAFE_API_KEY: 'typesafe-test-key-3456' }),
   });
   const core = createTestCore({ coreUrl: CORE_URL, appId: 'artemis' });
   const claude = createFakeClaude();
@@ -315,6 +318,21 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     }) as typeof globalThis.fetch,
   };
 
+  /** Jev: picks `level`, or fails with `status`; each request's body is kept. */
+  const typesafe = {
+    requests: [] as Record<string, unknown>[],
+    level: 'high' as EffortLevel,
+    status: 200,
+    fetch: (async (_input, init) => {
+      typesafe.requests.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      if (typesafe.status !== 200) return new Response('Unavailable', { status: typesafe.status });
+      return Response.json({
+        model: 'jev-latest',
+        answers: { reasoning_effort: { type: 'choice', choice: typesafe.level } },
+      });
+    }) as typeof globalThis.fetch,
+  };
+
   /** The open web: pages and pictures by address. */
   const pages = new Map<string, WebPage>();
   const requested: string[] = [];
@@ -336,6 +354,7 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     anthropicFetch: claude.fetch,
     exaFetch: exa.fetch,
     braveFetch: brave.fetch,
+    typesafeFetch: typesafe.fetch,
     webFetch: web.fetch,
   });
 
@@ -423,6 +442,7 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     claude: claude.state,
     exa,
     brave,
+    typesafe,
     web,
     storage: memory.files,
     signedIn,

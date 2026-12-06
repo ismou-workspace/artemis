@@ -1,5 +1,5 @@
 import {
-  DEFAULT_CHAT_MODEL,
+  DEFAULT_EFFORT,
   type Preferences,
   type PreferencesInputSchema,
 } from '@ismou-workspace/artemis-contracts';
@@ -10,14 +10,14 @@ import type { AccountPreferenceRepository } from './account-preference.repositor
 export const DEFAULT_PREFERENCES: Preferences = {
   instructions: '',
   memory: true,
-  model: DEFAULT_CHAT_MODEL,
+  effort: DEFAULT_EFFORT,
 };
 
 export interface PreferencesServiceOptions {
   preferences: AccountPreferenceRepository;
 }
 
-/** How each account likes Artemis: its instructions, its memory, its model. */
+/** How each account likes Artemis: its instructions, its memory, its effort. */
 export function createPreferencesService({ preferences }: PreferencesServiceOptions) {
   return {
     get(accountId: string): Preferences {

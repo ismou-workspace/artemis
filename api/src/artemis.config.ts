@@ -48,8 +48,12 @@ const ArtemisEnvironmentSchema = z.object({
   HINDSIGHT_URL: optionalBaseUrl(),
   HINDSIGHT_API_KEY: optionalText(),
   E2B_API_KEY: optionalText(),
+  /** A self-hosted E2B: its API, and where its sandboxes are reached when elsewhere. */
+  E2B_API_URL: optionalBaseUrl(),
+  E2B_SANDBOX_URL: optionalBaseUrl(),
   EXA_API_KEY: optionalText(),
   BRAVE_API_KEY: optionalText(),
+  TYPESAFE_API_KEY: optionalText(),
   DATABASE_PATH: z.string().min(1).default('./data/artemis.db'),
   WEB_ROOT: webRootVariable(resolve(import.meta.dirname, '../../web/dist')),
   MIGRATIONS_FOLDER: z
@@ -71,9 +75,16 @@ export function loadArtemisConfig(environment = process.env) {
       hindsight: variables.HINDSIGHT_URL
         ? { url: variables.HINDSIGHT_URL, key: variables.HINDSIGHT_API_KEY }
         : undefined,
-      e2b: keySeed(variables.E2B_API_KEY),
+      e2b: variables.E2B_API_KEY
+        ? {
+            key: variables.E2B_API_KEY,
+            url: variables.E2B_API_URL,
+            sandboxUrl: variables.E2B_SANDBOX_URL,
+          }
+        : undefined,
       exa: keySeed(variables.EXA_API_KEY),
       brave: keySeed(variables.BRAVE_API_KEY),
+      typesafe: keySeed(variables.TYPESAFE_API_KEY),
     } satisfies ServiceSeeds,
     databasePath: variables.DATABASE_PATH,
     webRoot: variables.WEB_ROOT,

@@ -59,6 +59,8 @@ export interface AssistantMessageViewProps {
   latest: boolean;
   /** An answer is being written in the conversation: nothing may change meanwhile. */
   busy: boolean;
+  /** Beside the answer: the mascot on the latest one, `null` on the others (their gutter kept). */
+  avatar?: React.ReactNode;
   onRetry: () => void;
   onSelectVersion: (messageId: string) => void;
 }
@@ -69,6 +71,7 @@ export function AssistantMessageView({
   parts,
   latest,
   busy,
+  avatar,
   onRetry,
   onSelectVersion,
 }: AssistantMessageViewProps) {
@@ -94,7 +97,7 @@ export function AssistantMessageView({
   );
 
   return (
-    <ChatMessage author="assistant" footer={footer}>
+    <ChatMessage author="assistant" avatar={avatar} footer={footer}>
       {segments.length === 0 && running && <AnswerActivity parts={[]} active />}
       {segments.map((segment, index) => {
         const last = index === segments.length - 1;

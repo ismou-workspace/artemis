@@ -1,4 +1,4 @@
-import type { ChatModel } from '@ismou-workspace/artemis-contracts';
+import type { Effort } from '@ismou-workspace/artemis-contracts';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /** How each account likes Artemis, once it changed the defaults. */
@@ -7,6 +7,6 @@ export const accountPreferences = sqliteTable('account_preferences', {
   accountId: text().primaryKey(),
   instructions: text().notNull(),
   memory: integer({ mode: 'boolean' }).notNull(),
-  model: text().$type<ChatModel>().notNull(),
+  effort: text().$type<Effort>().notNull(),
   updatedAt: integer({ mode: 'timestamp_ms' }).notNull(),
 });

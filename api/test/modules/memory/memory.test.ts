@@ -1,4 +1,4 @@
-import { ARTEMIS_API_PATHS, DEFAULT_CHAT_MODEL } from '@ismou-workspace/artemis-contracts';
+import { ARTEMIS_API_PATHS, DEFAULT_EFFORT } from '@ismou-workspace/artemis-contracts';
 import { createSilentLogger } from '@ismou-workspace/server-kit';
 import { describe, expect, it } from 'vitest';
 import { createConversationRepository } from '../../../src/modules/conversations/conversation.repository';
@@ -12,7 +12,7 @@ import {
 } from '../../../src/modules/memory/memory.service';
 import { ADA, createArtemisTest } from '../../support/artemis-test-app';
 
-const SERVER = { url: 'https://memory.example.com', key: null };
+const SERVER = { url: 'https://memory.example.com', sandboxUrl: null, key: null };
 
 /** A Hindsight keeping what it is given, failing when told. */
 function fakeHindsight() {
@@ -44,7 +44,7 @@ async function setup({ memory = true } = {}) {
   const service = createMemoryService({
     hindsight: fake.hindsight,
     settings: { find: () => SERVER, get: () => SERVER },
-    preferences: { get: () => ({ instructions: '', memory, model: DEFAULT_CHAT_MODEL }) },
+    preferences: { get: () => ({ instructions: '', memory, effort: DEFAULT_EFFORT }) },
     conversations,
     messages: createMessageRepository(test.database),
     turns: { isRunning: () => false },

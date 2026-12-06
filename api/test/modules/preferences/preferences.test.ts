@@ -1,6 +1,6 @@
 import {
   ARTEMIS_API_PATHS,
-  DEFAULT_CHAT_MODEL,
+  DEFAULT_EFFORT,
   MAX_INSTRUCTIONS_LENGTH,
   type Preferences,
 } from '@ismou-workspace/artemis-contracts';
@@ -10,7 +10,7 @@ import { createArtemisTest, GRACE } from '../../support/artemis-test-app';
 const CHANGED: Preferences = {
   instructions: 'Answer in short sentences.',
   memory: false,
-  model: 'claude-sonnet-5-5',
+  effort: 'high',
 };
 
 describe('preferences', () => {
@@ -20,7 +20,7 @@ describe('preferences', () => {
     const read = async (cookie: string) =>
       (await (await test.call('GET', ARTEMIS_API_PATHS.preferences, cookie)).json()) as Preferences;
 
-    expect(await read(ada)).toEqual({ instructions: '', memory: true, model: DEFAULT_CHAT_MODEL });
+    expect(await read(ada)).toEqual({ instructions: '', memory: true, effort: DEFAULT_EFFORT });
 
     const saved = await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
       ...CHANGED,
@@ -29,10 +29,10 @@ describe('preferences', () => {
     expect(saved.status).toBe(200);
     expect(await saved.json()).toEqual(CHANGED);
     expect(await read(ada)).toEqual(CHANGED);
-    expect((await read(test.signedIn(GRACE))).model).toBe(DEFAULT_CHAT_MODEL);
+    expect((await read(test.signedIn(GRACE))).effort).toBe(DEFAULT_EFFORT);
   });
 
-  it('refuses instructions too long, or a model Artemis has not', async () => {
+  it('refuses instructions too long, or an effort Artemis has not', async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
     const status = async (body: unknown) =>
@@ -41,10 +41,10 @@ describe('preferences', () => {
     expect(
       await status({ ...CHANGED, instructions: 'a'.repeat(MAX_INSTRUCTIONS_LENGTH + 1) }),
     ).toBe(400);
-    expect(await status({ ...CHANGED, model: 'gpt-5' })).toBe(400);
+    expect(await status({ ...CHANGED, effort: 'max' })).toBe(400);
   });
 
-  it('shape the answers: the model new conversations start with, and the instructions', async () => {
+  it('shape the answers: the effort new conversations start with, and the instructions', async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
     await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, CHANGED);
@@ -56,8 +56,8 @@ describe('preferences', () => {
     });
 
     const [request] = test.claude.requests;
-    expect(request?.model).toBe('claude-sonnet-5-5');
+    expect(request?.output_config).toEqual({ effort: 'high' });
     expect(String(request?.system)).toContain(CHANGED.instructions);
-    expect(conversation.messages.at(-1)).toMatchObject({ model: 'claude-sonnet-5-5' });
+    expect(conversation.messages.at(-1)).toMatchObject({ effort: 'high', effortLevel: 'high' });
   });
 });

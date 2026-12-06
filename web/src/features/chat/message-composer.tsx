@@ -1,4 +1,4 @@
-import { type ChatModel, MAX_ATTACHMENT_BYTES } from '@ismou-workspace/artemis-contracts';
+import { type Effort, MAX_ATTACHMENT_BYTES } from '@ismou-workspace/artemis-contracts';
 import {
   AttachmentChip,
   Button,
@@ -12,7 +12,7 @@ import { PaperclipIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { fileContentUrl } from '../../api/files.api';
 import { useMessages } from '../../translations';
-import { ModelSelect } from './model-select';
+import { EffortSelect } from './effort-select';
 import type { Attachments, PendingAttachment } from './use-attachments';
 
 /** What the composer sends. */
@@ -58,9 +58,9 @@ function useRefusal(attachments: readonly PendingAttachment[]): string | undefin
 
 export interface MessageComposerProps {
   attachments: Attachments;
-  /** The model that answers. */
-  model: ChatModel;
-  onModelChange: (model: ChatModel) => void;
+  /** How much Claude thinks before it answers. */
+  effort: Effort;
+  onEffortChange: (effort: Effort) => void;
   /** An answer is being written: sending waits, stopping is offered. */
   running: boolean;
   onSend: (message: ComposedMessage) => void;
@@ -70,11 +70,11 @@ export interface MessageComposerProps {
   autoFocus?: boolean;
 }
 
-/** Where the person writes: the text, the files attached, the model that answers. */
+/** Where the person writes: the text, the files attached, the effort of the answer. */
 export function MessageComposer({
   attachments,
-  model,
-  onModelChange,
+  effort,
+  onEffortChange,
   running,
   onSend,
   onStop,
@@ -137,7 +137,7 @@ export function MessageComposer({
             >
               <PaperclipIcon />
             </Button>
-            <ModelSelect size="sm" model={model} onModelChange={onModelChange} />
+            <EffortSelect size="sm" effort={effort} onEffortChange={onEffortChange} />
           </Inline>
         }
       />

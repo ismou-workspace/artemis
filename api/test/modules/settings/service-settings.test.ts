@@ -73,6 +73,38 @@ describe("Artemis's outside services", () => {
     expect(await setting('hindsight')).toMatchObject({ url: HINDSIGHT_URL, keyHint: '0000' });
   });
 
+  it('reaches E2B in its cloud, or self-hosted at addresses of its own', async () => {
+    const { test, administrator, setting } = setup();
+    const put = (body: unknown) => test.call('PUT', servicePath('e2b'), administrator, body);
+
+    expect((await put({ key: 'e2b_test-key-7777' })).status).toBe(200);
+    expect(await setting('e2b')).toMatchObject({ url: null, sandboxUrl: null, keyHint: '7777' });
+
+    await put({ url: 'http://e2b.internal:3000/', sandboxUrl: 'http://e2b.internal:3002' });
+    expect(await setting('e2b')).toMatchObject({
+      url: 'http://e2b.internal:3000',
+      sandboxUrl: 'http://e2b.internal:3002',
+      keyHint: '7777',
+    });
+
+    // Left out, the addresses stay; `null` goes back to E2B's cloud.
+    await put({ key: 'e2b_test-key-8888' });
+    expect((await setting('e2b'))?.url).toBe('http://e2b.internal:3000');
+    await put({ url: null, sandboxUrl: null });
+    expect(await setting('e2b')).toMatchObject({ url: null, sandboxUrl: null, keyHint: '8888' });
+    expect((await put({ sandboxUrl: 'http://e2b.internal:3002' })).status).toBe(400);
+  });
+
+  it('sets TypeSafe, which picks the level of Auto answers', async () => {
+    const { test, administrator, setting } = setup();
+
+    const saved = await test.call('PUT', servicePath('typesafe'), administrator, {
+      key: 'typesafe-key-2468',
+    });
+    expect(saved.status).toBe(200);
+    expect(await setting('typesafe')).toMatchObject({ configured: true, keyHint: '2468' });
+  });
+
   it('refuses what a service has no use for, or lacks', async () => {
     const { test, administrator } = setup();
     const status = async (service: string, body: unknown) =>
@@ -82,6 +114,10 @@ describe("Artemis's outside services", () => {
     expect(await status('hindsight', { key: 'hindsight-key-0000' })).toBe(400);
     expect(await status('exa', { url: 'https://exa.example.com', key: EXA_KEY })).toBe(400);
     expect(await status('exa', { key: 'short' })).toBe(400);
+    expect(await status('hindsight', { url: HINDSIGHT_URL, sandboxUrl: HINDSIGHT_URL })).toBe(400);
+    expect(await status('typesafe', { url: 'https://typesafe.example.com', key: EXA_KEY })).toBe(
+      400,
+    );
     expect(await status('unknown', { key: EXA_KEY })).toBe(400);
   });
 

@@ -1,4 +1,4 @@
-import type { AnswerStatus } from '@ismou-workspace/artemis-contracts';
+import type { AnswerStatus, Effort, EffortLevel } from '@ismou-workspace/artemis-contracts';
 import { and, asc, eq } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { messages } from './message.entity';
@@ -21,6 +21,9 @@ export interface PersonMessageRecord extends MessageRecordBase {
 export interface AnswerRecord extends MessageRecordBase {
   author: 'assistant';
   model: string;
+  effort: Effort;
+  /** The level it is written at, once decided. */
+  effortLevel: EffortLevel | null;
   status: AnswerStatus;
   error: string | null;
   content: AnswerContent;
@@ -29,7 +32,9 @@ export interface AnswerRecord extends MessageRecordBase {
 export type MessageRecord = PersonMessageRecord | AnswerRecord;
 
 /** Where an answer stands, as its turn records it. */
-export type AnswerChanges = Pick<AnswerRecord, 'status' | 'error' | 'content'>;
+export type AnswerChanges = Partial<
+  Pick<AnswerRecord, 'status' | 'error' | 'content' | 'effortLevel'>
+>;
 
 type MessageRow = typeof messages.$inferSelect;
 
@@ -47,6 +52,8 @@ function toRecord(row: MessageRow): MessageRecord {
     ...base,
     author: 'assistant',
     model: row.model ?? '',
+    effort: row.effort ?? 'auto',
+    effortLevel: row.effortLevel,
     status: row.status ?? 'failed',
     error: row.error,
     content: row.content as AnswerContent,
@@ -68,7 +75,7 @@ export function createMessageRepository(database: ArtemisDatabase) {
 
     /** An answer about to be written. */
     createAnswer(
-      answer: Pick<AnswerRecord, 'conversationId' | 'parentId' | 'model'>,
+      answer: Pick<AnswerRecord, 'conversationId' | 'parentId' | 'model' | 'effort'>,
     ): AnswerRecord {
       const content: AnswerContent = { steps: [] };
       const row = database
@@ -86,6 +93,7 @@ export function createMessageRepository(database: ArtemisDatabase) {
         ...answer,
         id: row.id,
         author: 'assistant',
+        effortLevel: null,
         status: 'running',
         error: null,
         content,

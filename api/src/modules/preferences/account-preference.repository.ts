@@ -11,7 +11,7 @@ export function createAccountPreferenceRepository(database: ArtemisDatabase) {
         .from(accountPreferences)
         .where(eq(accountPreferences.accountId, accountId))
         .get();
-      return row && { instructions: row.instructions, memory: row.memory, model: row.model };
+      return row && { instructions: row.instructions, memory: row.memory, effort: row.effort };
     },
 
     replace(accountId: string, preferences: Preferences): void {

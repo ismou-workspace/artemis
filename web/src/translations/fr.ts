@@ -33,12 +33,21 @@ export const fr: Translation<ArtemisMessages> = {
     },
   },
   chat: {
-    models: {
-      'claude-opus-5-5': 'Claude Opus 5.5',
-      'claude-sonnet-5-5': 'Claude Sonnet 5.5',
-      'claude-haiku-5-5': 'Claude Haiku 5.5',
+    efforts: {
+      label: 'Effort',
+      names: {
+        auto: 'Auto',
+        low: 'Faible',
+        medium: 'Moyen',
+        high: 'Élevé',
+      },
+      hints: {
+        auto: 'Artemis choisit pour chaque réponse',
+        low: 'Réponses rapides',
+        medium: 'Tâches courantes',
+        high: 'Travail complexe',
+      },
     },
-    model: 'Modèle',
     placeholder: 'Demandez ce que vous voulez à Artemis',
     attach: 'Joindre des fichiers',
     dropFiles: 'Déposez des fichiers pour les joindre',
@@ -55,6 +64,7 @@ export const fr: Translation<ArtemisMessages> = {
     attachmentTooLarge: (name: string, megabytes: number) => `${name} dépasse ${megabytes} Mo.`,
     attachmentFailed: (name: string, reason: string) => `${name} n’a pas pu être joint : ${reason}`,
     intro: {
+      mascot: 'Artemis',
       title: (name: string) => `Bonjour, ${name}`,
       description:
         'Posez une question, joignez des fichiers, ou demandez une recherche, un graphique ou un script : Artemis répond.',
@@ -99,9 +109,9 @@ export const fr: Translation<ArtemisMessages> = {
       instructionsHint: 'Ce qu’Artemis doit savoir de vous, ou comment il doit répondre.',
       instructionsPlaceholder: 'Je suis enseignant à Lyon. Réponds brièvement, en français.',
       instructionsTooLong: (max: number) => `${max} caractères au plus.`,
-      model: 'Modèle',
-      modelHint:
-        'Le modèle avec lequel commencent les nouvelles conversations. Vous pouvez en choisir un autre dans chacune.',
+      effort: 'Effort',
+      effortHint:
+        'À quel point Artemis réfléchit avant de répondre, dans les nouvelles conversations. Vous pouvez en choisir un autre dans chacune.',
       memory: 'Retenir ce que je dis à Artemis',
       memoryHint:
         'Artemis apprend de vos conversations une fois qu’elles se calment, et s’en souvient ensuite.',
@@ -144,14 +154,17 @@ export const fr: Translation<ArtemisMessages> = {
         e2b: 'E2B',
         exa: 'Exa',
         brave: 'Brave Search',
+        typesafe: 'TypeSafe',
       },
       descriptions: {
         anthropic: 'Les modèles d’Anthropic répondent. Artemis en a besoin pour fonctionner.',
         hindsight:
           'Un serveur de mémoire : Artemis se souvient des personnes d’une conversation à l’autre.',
-        e2b: 'Un bac à sable : Artemis exécute du code, lit les fichiers joints et crée des fichiers.',
+        e2b: 'Un bac à sable : Artemis exécute du code, lit les fichiers joints et crée des fichiers. Dans le cloud d’E2B, ou hébergé chez vous.',
         exa: 'La recherche web : Artemis cherche et lit sur le web.',
         brave: 'La recherche d’images : Artemis montre des images et des produits.',
+        typesafe:
+          'Jev, un modèle de décision : il choisit à quel point Artemis réfléchit quand l’effort est Auto. Sans lui, Auto répond avec un effort moyen.',
       },
       removeDescriptions: {
         anthropic: 'Artemis ne répond plus jusqu’à ce que Claude soit de nouveau configuré.',
@@ -160,11 +173,17 @@ export const fr: Translation<ArtemisMessages> = {
         e2b: 'Artemis n’exécute plus de code et ne crée plus de fichiers.',
         exa: 'Artemis ne cherche plus sur le web.',
         brave: 'Les réponses ne montrent plus d’images ni de produits.',
+        typesafe: 'Les réponses Auto sont écrites avec un effort moyen.',
       },
       configured: 'Configuré',
       notConfigured: 'Non configuré',
       url: 'Adresse',
-      urlHint: 'Où Artemis joint le serveur Hindsight.',
+      urlHints: {
+        hindsight: 'Où Artemis joint le serveur Hindsight.',
+        e2b: 'L’API d’un E2B hébergé chez vous. Laissez-la vide pour le cloud d’E2B.',
+      },
+      sandboxUrl: 'Adresse des bacs à sable',
+      sandboxUrlHint: 'Où ses bacs à sable sont joints, s’ils ne sont pas à l’adresse ci-dessus.',
       key: 'Clé',
       keyKept: 'Laissez-la vide pour garder la clé enregistrée.',
       keyOptional: 'Seulement si le serveur en demande une.',

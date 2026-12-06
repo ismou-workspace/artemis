@@ -48,14 +48,24 @@ export const ARTEMIS_API_PATHS = {
   productLookup: '/api/visuals/products',
 } as const;
 
-/** The models the assistant answers with: Anthropic's Claude. */
-export const CHAT_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] as const;
+/**
+ * How much Claude thinks before it answers: a level people choose, or `auto`, Artemis picking
+ * one for each answer (TypeSafe's Jev decides when administrators set it; medium otherwise).
+ */
+export const EFFORTS = ['auto', 'low', 'medium', 'high'] as const;
 
-export const ChatModelSchema = z.enum(CHAT_MODELS);
+export const EffortSchema = z.enum(EFFORTS);
 
-export type ChatModel = z.infer<typeof ChatModelSchema>;
+export type Effort = z.infer<typeof EffortSchema>;
 
-export const DEFAULT_CHAT_MODEL: ChatModel = 'claude-opus-5-5';
+/** The levels an answer is written at: every effort but `auto`, which picks one of them. */
+export const EFFORT_LEVELS = ['low', 'medium', 'high'] as const;
+
+export const EffortLevelSchema = z.enum(EFFORT_LEVELS);
+
+export type EffortLevel = z.infer<typeof EffortLevelSchema>;
+
+export const DEFAULT_EFFORT: Effort = 'auto';
 
 /** What Artemis can do, as administrators set it up: each outside service it reaches. */
 export const CapabilitiesSchema = z.object({
@@ -172,7 +182,12 @@ export const MessageSchema = z.discriminatedUnion('author', [
   }),
   MessageBaseSchema.extend({
     author: z.literal('assistant'),
+    /** The model that wrote it. */
     model: z.string(),
+    /** The effort it was asked with. */
+    effort: EffortSchema,
+    /** The level it was written at (`auto` picked it); `null` until it was decided. */
+    effortLevel: EffortLevelSchema.nullable(),
     status: z.enum(ANSWER_STATUSES),
     /** Why it failed, when it did. */
     error: z.string().nullable(),
@@ -223,7 +238,8 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
       parentId: z.string().nullable(),
       text: z.string().trim().max(MAX_MESSAGE_LENGTH),
       fileIds: z.array(z.string()).max(MAX_ATTACHMENTS).default([]),
-      model: ChatModelSchema.optional(),
+      /** Left out, the conversation's latest effort (or the account's) goes on. */
+      effort: EffortSchema.optional(),
     })
     .refine((input) => input.text !== '' || input.fileIds.length > 0, {
       message: 'Write something, or attach a file.',
@@ -233,7 +249,7 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
     kind: z.literal('retry'),
     /** The answer to write again. */
     messageId: z.string(),
-    model: ChatModelSchema.optional(),
+    effort: EffortSchema.optional(),
   }),
 ]);
 
@@ -284,8 +300,8 @@ export const PreferencesSchema = z.object({
   instructions: z.string(),
   /** Whether the assistant remembers what the account tells it, across conversations. */
   memory: z.boolean(),
-  /** The model new conversations start with. */
-  model: ChatModelSchema,
+  /** The effort new conversations start with. */
+  effort: EffortSchema,
 });
 
 export type Preferences = z.infer<typeof PreferencesSchema>;
@@ -322,14 +338,33 @@ export const MemoryQuerySchema = z.object({
 });
 
 /** The outside services Artemis reaches, each set by administrators. */
-export const SERVICES = ['anthropic', 'hindsight', 'e2b', 'exa', 'brave'] as const;
+export const SERVICES = ['anthropic', 'hindsight', 'e2b', 'exa', 'brave', 'typesafe'] as const;
 
 export const ServiceSchema = z.enum(SERVICES);
 
 export type Service = z.infer<typeof ServiceSchema>;
 
-/** The service reached at an address of its own (a Hindsight server): its key is optional. */
-export const ADDRESSED_SERVICE: Service = 'hindsight';
+/** What administrators give to reach a service. */
+export interface ServiceFields {
+  /**
+   * Its address: `required` for a server of one's own (Hindsight), `optional` for a service
+   * that may be self-hosted (E2B: its cloud when left out), `none` for a cloud service.
+   */
+  address: 'required' | 'optional' | 'none';
+  /** A second address where its sandboxes are reached (a self-hosted E2B: its API's when left out). */
+  sandboxAddress: boolean;
+  /** Its key: `optional` for a server of one's own, which may ask for none. */
+  key: 'required' | 'optional';
+}
+
+export const SERVICE_FIELDS: Readonly<Record<Service, ServiceFields>> = {
+  anthropic: { address: 'none', sandboxAddress: false, key: 'required' },
+  hindsight: { address: 'required', sandboxAddress: false, key: 'optional' },
+  e2b: { address: 'optional', sandboxAddress: true, key: 'required' },
+  exa: { address: 'none', sandboxAddress: false, key: 'required' },
+  brave: { address: 'none', sandboxAddress: false, key: 'required' },
+  typesafe: { address: 'none', sandboxAddress: false, key: 'required' },
+};
 
 /** The shortest key a service is given. */
 export const MIN_SERVICE_KEY_LENGTH = 8;
@@ -338,8 +373,10 @@ export const MIN_SERVICE_KEY_LENGTH = 8;
 export const ServiceSettingSchema = z.object({
   service: ServiceSchema,
   configured: z.boolean(),
-  /** Where it is reached (a Hindsight server), when it has an address of its own. */
+  /** Where it is reached (a Hindsight server, a self-hosted E2B), when it has an address. */
   url: z.string().nullable(),
+  /** Where a self-hosted E2B's sandboxes are reached, when not at `url`. */
+  sandboxUrl: z.string().nullable(),
   /** The last characters of its key, to recognize it. */
   keyHint: z.string().nullable(),
   updatedAt: z.iso.datetime().nullable(),
@@ -354,8 +391,10 @@ const BaseUrlSchema = WebUrlSchema.transform((value) => {
 });
 
 export const ServiceInputSchema = z.object({
-  /** The server's address: Hindsight's only. */
-  url: BaseUrlSchema.optional(),
+  /** Its address, for a service that has one (`SERVICE_FIELDS`); `null` forgets an optional one. */
+  url: BaseUrlSchema.nullable().optional(),
+  /** Where its sandboxes are reached (a self-hosted E2B); `null` forgets it. */
+  sandboxUrl: BaseUrlSchema.nullable().optional(),
   /** The key. Left out, the saved one stays (Hindsight may have none). */
   key: z.string().trim().min(MIN_SERVICE_KEY_LENGTH).max(500).optional(),
 });

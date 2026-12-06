@@ -2,7 +2,7 @@ CREATE TABLE `account_preferences` (
 	`account_id` text PRIMARY KEY NOT NULL,
 	`instructions` text NOT NULL,
 	`memory` integer NOT NULL,
-	`model` text NOT NULL,
+	`effort` text NOT NULL,
 	`updated_at` integer NOT NULL
 );
 --> statement-breakpoint
@@ -57,7 +57,7 @@ CREATE TABLE `conversations` (
 	`id` text PRIMARY KEY NOT NULL,
 	`account_id` text NOT NULL,
 	`title` text,
-	`model` text NOT NULL,
+	`effort` text NOT NULL,
 	`system_prompt` text NOT NULL,
 	`tools` text NOT NULL,
 	`active_leaf_id` text,
@@ -74,6 +74,8 @@ CREATE TABLE `messages` (
 	`parent_id` text,
 	`author` text NOT NULL,
 	`model` text,
+	`effort` text,
+	`effort_level` text,
 	`status` text,
 	`error` text,
 	`content` text NOT NULL,
@@ -85,6 +87,7 @@ CREATE INDEX `messages_status_index` ON `messages` (`status`);--> statement-brea
 CREATE TABLE `service_credentials` (
 	`service` text PRIMARY KEY NOT NULL,
 	`url` text,
+	`sandbox_url` text,
 	`key` text,
 	`updated_by` text NOT NULL,
 	`updated_at` integer NOT NULL
