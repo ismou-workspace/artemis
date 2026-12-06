@@ -1,9 +1,9 @@
 import type { TemporaryMode } from '@ismou-workspace/artemis-contracts';
-import { Panel } from '@ismou-workspace/ui';
+import { Panel, PanelCorner } from '@ismou-workspace/ui';
 import { useState } from 'react';
 import { ChatIntro } from '../features/chat/chat-intro';
 import { ConversationChat } from '../features/chat/conversation-chat';
-import { TemporaryChatIntro, TemporaryChatSelect } from '../features/chat/temporary-chat';
+import { TemporaryChatControls, TemporaryChatIntro } from '../features/chat/temporary-chat';
 import { useCapabilities } from '../features/settings/use-capabilities';
 
 /** A new conversation: its first message starts it, kept or temporary. */
@@ -13,6 +13,11 @@ export function NewConversationPage() {
   const [temporary, setTemporary] = useState<TemporaryMode>();
   return (
     <Panel className="flex-1">
+      {canSend && (
+        <PanelCorner>
+          <TemporaryChatControls mode={temporary} onModeChange={setTemporary} />
+        </PanelCorner>
+      )}
       <ConversationChat
         canSend={canSend}
         temporary={temporary}
@@ -21,9 +26,6 @@ export function NewConversationPage() {
             <ChatIntro canSend={canSend} />
             {canSend && temporary && <TemporaryChatIntro mode={temporary} />}
           </>
-        }
-        introFooter={
-          canSend && <TemporaryChatSelect mode={temporary} onModeChange={setTemporary} />
         }
       />
     </Panel>

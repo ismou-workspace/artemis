@@ -1,10 +1,11 @@
-import { KEEP_ALIVE_INTERVAL_MS } from '@ismou-workspace/artemis-contracts';
+import { KEEP_ALIVE_INTERVAL_MS, type TemporaryMode } from '@ismou-workspace/artemis-contracts';
 import { cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { keepConversationAlive } from '../../../src/api/conversations.api';
 import {
+  TemporaryChatControls,
   TemporaryChatNote,
-  TemporaryChatSelect,
   useKeepAlive,
 } from '../../../src/features/chat/temporary-chat';
 
@@ -20,36 +21,63 @@ afterEach(() => {
 
 const ANONYMOUS = 'Artemis knows nothing about you here.';
 
-describe('the temporary chat choice', () => {
-  it('offers to keep the conversation, or to make it temporary with or without what Artemis knows', () => {
-    const onModeChange = vi.fn();
-    render(<TemporaryChatSelect mode={undefined} onModeChange={onModeChange} />);
+function Controls({ onModeChange }: { onModeChange?: (mode: TemporaryMode | undefined) => void }) {
+  const [mode, setMode] = useState<TemporaryMode>();
+  return (
+    <TemporaryChatControls
+      mode={mode}
+      onModeChange={(next) => {
+        setMode(next);
+        onModeChange?.(next);
+      }}
+    />
+  );
+}
 
-    fireEvent.keyDown(screen.getByRole('button', { name: /Temporary chat/ }), { key: 'Enter' });
+describe('the temporary chat switch', () => {
+  it('is one icon button, off at first, with no choice beside it', () => {
+    render(<Controls />);
+
+    const toggle = screen.getByRole('button', { name: 'Temporary chat', pressed: false });
+    expect(toggle.textContent).toBe('');
+    expect(screen.queryByRole('button', { name: /Personalized/ })).toBeNull();
+  });
+
+  it('makes the conversation temporary, personalized, then lets the person choose', () => {
+    const onModeChange = vi.fn();
+    render(<Controls onModeChange={onModeChange} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Temporary chat' }));
+    expect(onModeChange).toHaveBeenLastCalledWith('personalized');
+    expect(screen.getByRole('button', { name: 'Temporary chat', pressed: true })).toBeTruthy();
+
+    fireEvent.keyDown(screen.getByRole('button', { name: /Personalized/ }), { key: 'Enter' });
     const options = screen.getAllByRole('menuitemradio');
     expect(options.map((option) => option.textContent)).toEqual([
-      'Off',
       expect.stringContaining('Personalized'),
       expect.stringContaining('Not personalized'),
     ]);
-    expect(options[0]?.getAttribute('aria-checked')).toBe('true');
     expect(
-      within(options[2] as HTMLElement).getByText('Artemis knows nothing about you'),
+      within(options[1] as HTMLElement).getByText('Artemis knows nothing about you'),
     ).toBeTruthy();
-
-    fireEvent.click(options[2] as HTMLElement);
-    expect(onModeChange).toHaveBeenCalledWith('unpersonalized');
+    fireEvent.click(options[1] as HTMLElement);
+    expect(onModeChange).toHaveBeenLastCalledWith('unpersonalized');
   });
 
-  it('turns it off', () => {
+  it('turns it off, and on again as it was', () => {
     const onModeChange = vi.fn();
-    render(<TemporaryChatSelect mode="personalized" onModeChange={onModeChange} />);
+    render(<Controls onModeChange={onModeChange} />);
+    const toggle = () => screen.getByRole('button', { name: 'Temporary chat' });
 
-    const button = screen.getByRole('button', { name: /Temporary chat/ });
-    expect(button.textContent).toContain('Personalized');
-    fireEvent.keyDown(button, { key: 'Enter' });
-    fireEvent.click(screen.getAllByRole('menuitemradio')[0] as HTMLElement);
-    expect(onModeChange).toHaveBeenCalledWith(undefined);
+    fireEvent.click(toggle());
+    fireEvent.keyDown(screen.getByRole('button', { name: /Personalized/ }), { key: 'Enter' });
+    fireEvent.click(screen.getAllByRole('menuitemradio')[1] as HTMLElement);
+    fireEvent.click(toggle());
+    expect(onModeChange).toHaveBeenLastCalledWith(undefined);
+    expect(screen.queryByRole('button', { name: /personalized/i })).toBeNull();
+
+    fireEvent.click(toggle());
+    expect(onModeChange).toHaveBeenLastCalledWith('unpersonalized');
   });
 });
 

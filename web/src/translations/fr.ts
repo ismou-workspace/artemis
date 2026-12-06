@@ -131,7 +131,6 @@ export const fr: Translation<ArtemisMessages> = {
     temporary: {
       title: 'Conversation temporaire',
       modes: {
-        off: 'Désactivée',
         personalized: 'Personnalisée',
         unpersonalized: 'Non personnalisée',
       },

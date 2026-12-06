@@ -132,7 +132,6 @@ export const en = {
     temporary: {
       title: 'Temporary chat',
       modes: {
-        off: 'Off',
         personalized: 'Personalized',
         unpersonalized: 'Not personalized',
       },

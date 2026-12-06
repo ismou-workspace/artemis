@@ -5,6 +5,7 @@ import {
 } from '@ismou-workspace/artemis-contracts';
 import {
   Badge,
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
@@ -17,46 +18,65 @@ import {
   Text,
 } from '@ismou-workspace/ui';
 import { ClockCountdownIcon } from '@phosphor-icons/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { keepConversationAlive } from '../../api/conversations.api';
 import { useMessages } from '../../translations';
 
-const OFF = 'off';
-
-export interface TemporaryChatSelectProps {
+export interface TemporaryChatControlsProps {
   /** How the new conversation is temporary; none for one kept. */
   mode: TemporaryMode | undefined;
   onModeChange: (mode: TemporaryMode | undefined) => void;
 }
 
-/** Makes the new conversation temporary, personalized or not, or kept (`off`). */
-export function TemporaryChatSelect({ mode, onModeChange }: TemporaryChatSelectProps) {
+/**
+ * In the new conversation's top-right corner: the switch making it temporary, and once on, beside
+ * it, whether Artemis still knows the person. Switching it off then on again keeps the last choice.
+ */
+export function TemporaryChatControls({ mode, onModeChange }: TemporaryChatControlsProps) {
   const t = useMessages().chat.temporary;
+  const [lastMode, setLastMode] = useState<TemporaryMode>(mode ?? 'personalized');
   const options = TEMPORARY_MODES.map((value) => ({
     value,
     label: t.modes[value],
     hint: t.hints[value],
-    icon: <ClockCountdownIcon />,
   }));
   const chosen = options.find((option) => option.value === mode);
+  const choose = (next: TemporaryMode) => {
+    setLastMode(next);
+    onModeChange(next);
+  };
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <SelectButton label={t.title} active={chosen !== undefined} className="self-center">
-          {chosen && <SelectValue option={chosen} />}
-        </SelectButton>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="center">
-        <SelectOptions
-          value={mode ?? OFF}
-          options={options}
-          emptyOption={{ value: OFF, label: t.modes.off }}
-          onValueChange={(value) =>
-            onModeChange(TEMPORARY_MODES.find((candidate) => candidate === value))
-          }
-        />
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      {chosen && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <SelectButton>
+              <SelectValue option={chosen} />
+            </SelectButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <SelectOptions
+              value={chosen.value}
+              options={options}
+              onValueChange={(value) => {
+                const next = TEMPORARY_MODES.find((candidate) => candidate === value);
+                if (next) choose(next);
+              }}
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={t.title}
+        title={t.title}
+        aria-pressed={mode !== undefined}
+        onClick={() => onModeChange(mode ? undefined : lastMode)}
+      >
+        <ClockCountdownIcon />
+      </Button>
+    </>
   );
 }
 
