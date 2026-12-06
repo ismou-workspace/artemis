@@ -3,5 +3,10 @@
   "name": "Artemis",
   "description": "An assistant to talk with: it searches the web, runs code, makes files and pictures, and remembers you.",
   "version": "0.1.0",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "runtime": 1,
+  "bundle": {
+    "url": "https://github.com/ismou-workspace/artemis/releases/download/v0.1.0/ismou-artemis-0.1.0.tar.gz",
+    "sha256": "4165f68184d137ee8f212af8d0b1a9a8dca3308689c75a242f3174d8f3b7515b"
+  }
 }
