@@ -10,13 +10,14 @@ import {
   type TurnInput,
   type TurnStarted,
 } from '@ismou-workspace/artemis-contracts';
-import { fillPath, type StoredFile } from '@ismou-workspace/contracts';
+import { type DelegablePermission, fillPath, type StoredFile } from '@ismou-workspace/contracts';
 import { createSecretBox, IN_MEMORY_DATABASE, loadSecretKey } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
 import { artemisPlatformConfig, createArtemisApp } from '../../src/artemis.app';
 import { loadArtemisConfig } from '../../src/artemis.config';
 import { openArtemisDatabase } from '../../src/database/artemis-database';
 import type { WebFetch, WebResponse } from '../../src/modules/visuals/public-web.gateway';
+import { createFakeEntityCore } from './fake-entity-core';
 
 export const PUBLIC_URL = 'http://localhost:4600';
 export const CORE_URL = 'http://localhost:4000';
@@ -459,7 +460,8 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     ...(services.openai && { OPENAI_API_KEY: 'sk-openai-test-key-7890' }),
   });
   const secrets = createSecretBox(loadSecretKey({ databasePath: IN_MEMORY_DATABASE }));
-  const core = createTestCore({ coreUrl: CORE_URL, appId: 'artemis' });
+  const entities = createFakeEntityCore();
+  const core = createTestCore({ coreUrl: CORE_URL, appId: 'artemis', routes: entities.routes });
   const claude = createFakeClaude();
   const memory = createMemoryStorage();
 
@@ -557,8 +559,15 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     webFetch: web.fetch,
   });
 
-  /** A signed-in account's session cookie; an administrator of the platform's apps or not. */
-  const signedIn = (account = ADA, administrator = false) =>
+  /**
+   * A signed-in account's session cookie; an administrator of the platform's apps or not, and
+   * the type permissions it granted Artemis besides the account.
+   */
+  const signedIn = (
+    account = ADA,
+    administrator = false,
+    granted: readonly DelegablePermission[] = [],
+  ) =>
     createTestAppSession({
       database,
       config: artemisPlatformConfig(config),
@@ -568,7 +577,7 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
         name: account.name,
         avatar: { kind: 'generated', seed: account.id },
       },
-      permissions: ['account:read'],
+      permissions: ['account:read', ...granted],
       administrator,
     });
 
@@ -638,6 +647,8 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     stop,
     sweepTemporary,
     core,
+    /** The core's entities: types, providers, entities, and the calls Artemis made. */
+    entities,
     database,
     claude: claude.state,
     /** Makes a file as Claude's code execution tool does: its id, for a scripted result. */

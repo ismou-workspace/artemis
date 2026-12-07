@@ -1,6 +1,4 @@
-import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages';
-import { FILE_LINK_SCHEME, TOOL_NAMES, type ToolResult } from '@ismou-workspace/artemis-contracts';
-import type { z } from 'zod';
+import { FILE_LINK_SCHEME, TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import {
   type MemoryCommand,
@@ -16,42 +14,24 @@ import {
   type SaveToProjectInput,
   SaveToProjectInputSchema,
 } from './chat-tools';
-import { NO_RESULT } from './server-tool-results';
+import { createEntityTools, type EntityToolsOptions } from './entity-tool-runner';
+import { type ToolHandler, withInput } from './tool-input';
+import { failed, succeeded, type ToolOutcome } from './tool-outcome';
 
-/** What came of a tool: what Claude is given back, and what people see. */
-export interface ToolOutcome {
-  content: ToolResultBlockParam['content'];
-  isError: boolean;
-  output: ToolResult;
-}
-
-function succeeded(content: string, output: Partial<ToolResult> = {}): ToolOutcome {
-  return { content, isError: false, output: { ...NO_RESULT, ...output } };
-}
-
-function failed(error: string): ToolOutcome {
-  return { content: error, isError: true, output: { ...NO_RESULT, error } };
-}
+/** The tools reaching the person's entities and page: they need the person's app session. */
+const ENTITY_TOOL_NAMES: ReadonlySet<string> = new Set([
+  TOOL_NAMES.findEntities,
+  TOOL_NAMES.readEntity,
+  TOOL_NAMES.readEntityFile,
+  TOOL_NAMES.describeEntityType,
+  TOOL_NAMES.createEntity,
+  TOOL_NAMES.updateEntity,
+  TOOL_NAMES.deleteEntity,
+  TOOL_NAMES.pageAction,
+]);
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-type ToolHandler = (input: unknown, signal: AbortSignal) => Promise<ToolOutcome>;
-
-/** A tool that runs once its input is checked: an invalid one is an error for Claude to fix. */
-function withInput<Schema extends z.ZodType>(
-  schema: Schema,
-  handle: (input: z.output<Schema>, signal: AbortSignal) => Promise<ToolOutcome> | ToolOutcome,
-): ToolHandler {
-  return async (input, signal) => {
-    const parsed = schema.safeParse(input);
-    if (parsed.success) return handle(parsed.data, signal);
-    const issues = parsed.error.issues.map(
-      (issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`,
-    );
-    return failed(`Invalid input: ${issues.join('; ')}`);
-  };
 }
 
 /** A picture's file name, ending in `.png` (what GPT Image gives). */
@@ -71,6 +51,8 @@ export interface ToolRunnerOptions {
   temporary: boolean;
   accountId: string;
   conversationId: string;
+  /** The tools reaching the person's entities and page, when the conversation has them. */
+  entities?: EntityToolsOptions;
 }
 
 /**
@@ -87,6 +69,7 @@ export function createToolRunner({
   temporary,
   accountId,
   conversationId,
+  entities,
 }: ToolRunnerOptions) {
   function remember(input: MemoryCommand): ToolOutcome {
     if (!memory.enabledFor(accountId)) {
@@ -165,15 +148,26 @@ export function createToolRunner({
     [TOOL_NAMES.memory]: withInput(MemoryCommandSchema, remember),
     [TOOL_NAMES.saveToProject]: withInput(SaveToProjectInputSchema, saveToProject),
     [TOOL_NAMES.generateImage]: withInput(GenerateImageInputSchema, generateImage),
+    ...(entities && createEntityTools(entities)),
   };
 
   return {
     /** Runs one tool call. A tool that fails tells Claude why: the answer goes on. */
-    async run(name: string, input: unknown, signal: AbortSignal): Promise<ToolOutcome> {
+    async run(
+      name: string,
+      input: unknown,
+      signal: AbortSignal,
+      toolUseId: string,
+    ): Promise<ToolOutcome> {
       const handler = handlers[name];
+      if (!handler && ENTITY_TOOL_NAMES.has(name)) {
+        return failed(
+          'The person writes from an app that can’t reach their other apps (a native client): nothing was done. Tell them to ask from Artemis’s web pages.',
+        );
+      }
       if (!handler) return failed(`There is no tool named ${name}.`);
       try {
-        return await handler(input, signal);
+        return await handler(input, signal, toolUseId);
       } catch (error) {
         if (signal.aborted) throw error;
         return failed(errorMessage(error));

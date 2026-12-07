@@ -36,13 +36,13 @@ The Git Bash shell can't run pnpm (its PATH points at the wrong Node): use it fo
 ## Good to know
 
 - Biome also formats Markdown: run `pnpm format` before `pnpm lint`, docs included.
-- Apps never know each other: other apps' entities come through the core. Artemis uses none: conversations are each account's own.
+- Apps never know each other: other apps' entities come through the core. Artemis is the platform's assistant: its entity tools (`modules/chat/entity-tool-runner.ts`) reach every type through the core (`modules/entities/entity.gateway.ts`), a change allowed by the person first when Claude asks (`confirm`); other apps' docks frame `/embed`, drawn transparent over them. Its own conversations are each account's own, never entities.
 - The platform's packages come from npm (`@ismou-workspace/*`, versions in `pnpm-workspace.yaml`'s catalog): a change to them goes to the SDK first, is released, then bumped here.
 - Claude's tools (`chat-tools.ts`) are Anthropic's own (web search, web fetch, code execution) and Artemis's (memory, `save_to_project`, `generate_image`), whose input is checked against its schema before it runs.
 - Skills (`modules/skills`) go to Anthropic's Skills API; a conversation is given Anthropic's and the person's own, each pinned to its version when it starts.
 - The search (`modules/search`, `GET /api/search`) finds conversations by title and messages through `message_search`, an FTS5 index the message repository keeps in sync (see `docs/artemis.md`).
 - A conversation keeps the system prompt, tools and skills it started with, and each message's context as it was first written: change them for new conversations only.
-- Tests reach no outside service: `createArtemisTest` (`api/test/support`) gives fakes of Claude (its Files and Skills APIs too), Brave, Groq, OpenAI, the web and the core storage.
+- Tests reach no outside service: `createArtemisTest` (`api/test/support`) gives fakes of Claude (its Files and Skills APIs too), Brave, Groq, OpenAI, the web, the core storage and the core's entities (`fake-entity-core.ts`).
 - One model answers (`CHAT_MODEL`, Haiku 5.5): Claude's thinking holds only with the model that wrote it. People choose its effort (`EFFORTS`: low, medium, high, max).
 - Releasing: set the version in `ismou-app.json`, commit, then tag it (`v0.2.0`) and push the tag (see `README.md`).
 - The GitHub remotes are SHA-256 repositories: a fresh clone is fine, but a repository created with `git init` must use `--object-format=sha256` to push there.

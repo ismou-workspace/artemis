@@ -167,7 +167,12 @@ export function historyFor(
   const appendSteps = (answer: readonly AnswerStep[]) => {
     for (const step of answer) {
       append('assistant', step.blocks);
-      if (step.results.length > 0) append('user', step.results);
+      // The files its tools read go into Claude's container, after their results.
+      const uploads = (step.uploads ?? []).map((file_id) => ({
+        type: 'container_upload' as const,
+        file_id,
+      }));
+      if (step.results.length > 0) append('user', [...step.results, ...uploads]);
     }
   };
   for (const message of path) {

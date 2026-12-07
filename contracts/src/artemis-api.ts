@@ -1,4 +1,12 @@
-import { WebUrlSchema } from '@ismou-workspace/contracts';
+import {
+  AssistantHostSchema,
+  AssistantValueSchema,
+  EntityPointerSchema,
+  EntityRefSchema,
+  PageActionNameSchema,
+  PageContextSchema,
+  WebUrlSchema,
+} from '@ismou-workspace/contracts';
 import { z } from 'zod';
 
 /* Contract between the Artemis web client and its API. */
@@ -24,6 +32,11 @@ export const ARTEMIS_API_PATHS = {
    * DELETE → 204: stops it, keeping what was written.
    */
   turn: '/api/conversations/:conversationId/turn',
+  /**
+   * POST `WaitAnswer` → 204: answers what the answer being written waits for (a change to
+   * confirm, a page action's result); 404 when it waits for no such thing, 409 once answered.
+   */
+  turnWait: '/api/conversations/:conversationId/turn/waits/:waitId',
   /** PUT `BranchSelection` → `Conversation`: shows another version of a message. */
   branch: '/api/conversations/:conversationId/branch',
   /**
@@ -121,6 +134,41 @@ export const CapabilitiesSchema = z.object({
 
 export type Capabilities = z.infer<typeof CapabilitiesSchema>;
 
+/** The most entities one message carries. */
+export const MAX_MESSAGE_ENTITIES = 10;
+
+/** An entity attached to a message: read when it is sent, Claude given it as it was then. */
+export const AttachedEntitySchema = EntityRefSchema.extend({
+  /** The share it is reached through (`null`: the person's own). */
+  via: EntityPointerSchema.nullable().default(null),
+});
+
+export type AttachedEntity = z.input<typeof AttachedEntitySchema>;
+
+/** An entity attached to a message, as the conversation shows it. */
+export const MessageEntitySchema = EntityRefSchema.extend({
+  via: EntityPointerSchema.nullable(),
+  title: z.string(),
+  /** The app keeping it. */
+  providerName: z.string(),
+  /** Its content came as a file (a document of a drive), given to Claude like an attachment. */
+  file: z.boolean(),
+});
+
+export type MessageEntity = z.infer<typeof MessageEntitySchema>;
+
+/**
+ * The page a message is written from, in the assistant's dock: which app's page, what it shows
+ * and what it does (`PageContext`). `pageId` names the embed's load: page actions run there only.
+ */
+export const TurnPageSchema = z.object({
+  pageId: z.string().min(8).max(100),
+  host: AssistantHostSchema,
+  context: PageContextSchema,
+});
+
+export type TurnPage = z.infer<typeof TurnPageSchema>;
+
 /** The largest file people attach to a message. */
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
@@ -164,7 +212,8 @@ export const ToolResultSchema = z.object({
 
 export type ToolResult = z.infer<typeof ToolResultSchema>;
 
-export const TOOL_STATUSES = ['running', 'done', 'failed'] as const;
+/** `waiting`: the tool waits for the person (a change to confirm) or the page (an action). */
+export const TOOL_STATUSES = ['running', 'waiting', 'done', 'failed'] as const;
 
 export type ToolStatus = (typeof TOOL_STATUSES)[number];
 
@@ -185,6 +234,19 @@ export const TOOL_NAMES = {
   saveToProject: 'save_to_project',
   /** A picture drawn, or edited, by OpenAI's GPT Image. */
   generateImage: 'generate_image',
+  /** The person's entities of a type, through the core (`search` narrows them). */
+  findEntities: 'find_entities',
+  readEntity: 'read_entity',
+  /** What an entity that is a file holds, given to Claude or copied into its container. */
+  readEntityFile: 'read_entity_file',
+  /** A type's data schema, operations, and what the person allowed. */
+  describeEntityType: 'describe_entity_type',
+  /** Changes to entities: each confirmed by the person first. */
+  createEntity: 'create_entity',
+  updateEntity: 'update_entity',
+  deleteEntity: 'delete_entity',
+  /** An action of the page the person writes from (the assistant's dock): run by that page. */
+  pageAction: 'page_action',
 } as const;
 
 /**
@@ -195,6 +257,88 @@ const PartTimingSchema = z.object({
   startedAt: z.iso.datetime().nullable(),
   endedAt: z.iso.datetime().nullable(),
 });
+
+/** How long a change waits for the person to confirm it: unconfirmed, it is refused. */
+export const CONFIRMATION_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** How long a page action waits for its page: past it, the page is taken as gone. */
+export const PAGE_ACTION_TIMEOUT_MS = 30 * 1000;
+
+export const ENTITY_CHANGE_OPERATIONS = ['create', 'update', 'delete'] as const;
+
+export type EntityChangeOperation = (typeof ENTITY_CHANGE_OPERATIONS)[number];
+
+/** A field of an entity's data a change sets: its value before (none for a create), and after. */
+export const ChangedFieldSchema = z.object({
+  name: z.string(),
+  before: z.json().optional(),
+  after: z.json().optional(),
+});
+
+export type ChangedField = z.infer<typeof ChangedFieldSchema>;
+
+/** A change to an entity, as the person confirms it. */
+export const EntityChangeSchema = z.object({
+  operation: z.enum(ENTITY_CHANGE_OPERATIONS),
+  type: z.string(),
+  /** The type's name, by locale (`en` always): "Event", "Événement". */
+  typeNames: z.record(z.string(), z.string()),
+  /** The entity's title: its current one, or the new one's. */
+  title: z.string(),
+  /** The app keeping it. */
+  providerName: z.string(),
+  /** What changes: every field of a new entity; those an update changes; none for a delete. */
+  fields: z.array(ChangedFieldSchema),
+});
+
+export type EntityChange = z.infer<typeof EntityChangeSchema>;
+
+const WaitBaseSchema = z.object({
+  id: z.string(),
+  /** The tool call waiting. */
+  toolUseId: z.string(),
+  /** Unanswered by then, it ends: a change is refused, a page taken as gone. */
+  expiresAt: z.iso.datetime(),
+});
+
+/** What an answer being written waits for: the person to confirm a change, or a page to act. */
+export const WaitSchema = z.discriminatedUnion('kind', [
+  WaitBaseSchema.extend({ kind: z.literal('confirmation'), change: EntityChangeSchema }),
+  WaitBaseSchema.extend({
+    kind: z.literal('page-action'),
+    /** The page (an embed's load) that sent the message: it alone runs the action. */
+    pageId: z.string(),
+    action: PageActionNameSchema,
+    input: AssistantValueSchema,
+  }),
+]);
+
+export type Wait = z.infer<typeof WaitSchema>;
+
+/** The person's answer to a change: allowed, refused, or every change of this answer allowed. */
+export const CONFIRMATION_DECISIONS = ['allow', 'deny', 'allow-all'] as const;
+
+export type ConfirmationDecision = (typeof CONFIRMATION_DECISIONS)[number];
+
+/** How a page action went, as the page answered it. */
+export const PageActionResultSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), output: AssistantValueSchema }),
+  z.object({ ok: z.literal(false), error: z.string().max(500) }),
+]);
+
+export type PageActionResult = z.infer<typeof PageActionResultSchema>;
+
+/** An answer to a wait (`turnWait`). */
+export const WaitAnswerSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('confirmation'), decision: z.enum(CONFIRMATION_DECISIONS) }),
+  z.object({
+    kind: z.literal('page-action'),
+    pageId: z.string().min(1).max(100),
+    result: PageActionResultSchema,
+  }),
+]);
+
+export type WaitAnswer = z.infer<typeof WaitAnswerSchema>;
 
 /** One part of an answer, in the order it was written. */
 export const AssistantPartSchema = z.discriminatedUnion('kind', [
@@ -217,6 +361,8 @@ export const AssistantPartSchema = z.discriminatedUnion('kind', [
     input: z.record(z.string(), z.unknown()),
     status: z.enum(TOOL_STATUSES),
     result: ToolResultSchema.nullable(),
+    /** What it waits for, while `waiting`. */
+    wait: WaitSchema.optional(),
   }),
 ]);
 
@@ -246,6 +392,8 @@ export const MessageSchema = z.discriminatedUnion('author', [
     author: z.literal('person'),
     text: z.string(),
     files: z.array(ConversationFileSchema),
+    /** The entities attached with it, as they were then. */
+    entities: z.array(MessageEntitySchema),
   }),
   MessageBaseSchema.extend({
     author: z.literal('assistant'),
@@ -333,6 +481,9 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
       parentId: z.string().nullable(),
       text: z.string().trim().max(MAX_MESSAGE_LENGTH),
       fileIds: z.array(z.string()).max(MAX_ATTACHMENTS).default([]),
+      entities: z.array(AttachedEntitySchema).max(MAX_MESSAGE_ENTITIES).default([]),
+      /** Written in the assistant's dock: the page it is written from. */
+      page: TurnPageSchema.optional(),
       /** Left out, the conversation's latest effort (or the account's) goes on. */
       effort: EffortSchema.optional(),
       /** The project a new conversation starts in. */
@@ -340,9 +491,13 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
       /** A new conversation that is temporary, and how (never in a project). */
       temporary: TemporaryModeSchema.optional(),
     })
-    .refine((input) => input.text !== '' || input.fileIds.length > 0, {
+    .refine((input) => input.text !== '' || input.fileIds.length > 0 || input.entities.length > 0, {
       message: 'Write something, or attach a file.',
       path: ['text'],
+    })
+    .refine((input) => input.entities.length === 0 || input.temporary !== 'unpersonalized', {
+      message: 'A temporary chat that knows nothing of you takes no entities.',
+      path: ['entities'],
     })
     .refine((input) => !(input.temporary && input.projectId), {
       message: 'A temporary conversation is in no project.',
@@ -374,6 +529,10 @@ export const TurnEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('delta'), index: z.number().int(), text: z.string() }),
   /** The conversation got its title. */
   z.object({ type: z.literal('title'), title: z.string() }),
+  /** The answer waits for the person or a page (`turnWait` answers it). */
+  z.object({ type: z.literal('waiting'), wait: WaitSchema }),
+  /** A wait ended: answered, expired, or the answer stopped. */
+  z.object({ type: z.literal('waited'), waitId: z.string() }),
   /** The answer ended: the conversation, read again, holds it whole. */
   z.object({
     type: z.literal('end'),

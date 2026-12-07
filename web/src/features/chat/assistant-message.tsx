@@ -21,10 +21,11 @@ import { fileContentUrl } from '../../api/files.api';
 import { useMessages } from '../../translations';
 import { type ActivityPart, AnswerActivity } from './answer-activity';
 import { AnswerMarkdown } from './answer-markdown';
+import { ChangeConfirmation } from './change-confirmation';
 import { MessageVersions } from './message-versions';
 
 /** A stretch of an answer: its steps folded together, or a text. */
-type Segment =
+export type Segment =
   | { kind: 'activity'; start: number; parts: ActivityPart[] }
   | { kind: 'text'; start: number; text: string };
 
@@ -45,7 +46,7 @@ function citedText({ text, sources }: TextPart): string {
  * The answer's parts as it reads: consecutive steps together, consecutive texts together (a
  * sentence citing a page is a part of its own).
  */
-function segmentsOf(parts: readonly AssistantPart[]): Segment[] {
+export function segmentsOf(parts: readonly AssistantPart[]): Segment[] {
   const segments: Segment[] = [];
   parts.forEach((part, start) => {
     const last = segments.at(-1);
@@ -59,7 +60,7 @@ function segmentsOf(parts: readonly AssistantPart[]): Segment[] {
 }
 
 /** The pages the answer found, read or cited, by address. */
-function sourcesOf(parts: readonly AssistantPart[]): ReadonlyMap<string, Source> {
+export function sourcesOf(parts: readonly AssistantPart[]): ReadonlyMap<string, Source> {
   return new Map(
     parts.flatMap((part) => {
       const sources =
@@ -70,7 +71,7 @@ function sourcesOf(parts: readonly AssistantPart[]): ReadonlyMap<string, Source>
 }
 
 /** The files the answer's tools made, by name: the last made of a name is the one it means. */
-function filesOf(parts: readonly AssistantPart[]): ReadonlyMap<string, ConversationFile> {
+export function filesOf(parts: readonly AssistantPart[]): ReadonlyMap<string, ConversationFile> {
   return new Map(
     parts.flatMap((part) =>
       part.kind === 'tool' && part.result
@@ -80,8 +81,17 @@ function filesOf(parts: readonly AssistantPart[]): ReadonlyMap<string, Conversat
   );
 }
 
+/** The changes the answer waits for the person to confirm. */
+export function confirmationsOf(parts: readonly AssistantPart[]) {
+  return parts.flatMap((part) =>
+    part.kind === 'tool' && part.status === 'waiting' && part.wait?.kind === 'confirmation'
+      ? [part.wait]
+      : [],
+  );
+}
+
 /** What an answer said to the person: its texts. */
-function answerText(parts: readonly AssistantPart[]): string {
+export function answerText(parts: readonly AssistantPart[]): string {
   return parts
     .flatMap((part) => (part.kind === 'text' ? [part.text] : []))
     .join('\n\n')
@@ -89,6 +99,8 @@ function answerText(parts: readonly AssistantPart[]): string {
 }
 
 export interface AssistantMessageViewProps {
+  /** The conversation it is in: the changes it asks to confirm are answered there. */
+  conversationId: string;
   message: AssistantMessage;
   /** The parts to show: the message's, or those of the answer being written. */
   parts: readonly AssistantPart[];
@@ -106,6 +118,7 @@ export interface AssistantMessageViewProps {
 
 /** An answer of the assistant: its steps, its texts and visuals, and what can be done with it. */
 export function AssistantMessageView({
+  conversationId,
   message,
   parts,
   latest,
@@ -122,6 +135,7 @@ export function AssistantMessageView({
   const sources = useMemo(() => sourcesOf(parts), [parts]);
   const files = useMemo(() => filesOf(parts), [parts]);
   const text = answerText(parts);
+  const confirmations = running ? confirmationsOf(parts) : [];
 
   const footer: React.ReactNode = !running && (
     <ChatMessageActions revealOnHover={!latest}>
@@ -167,6 +181,9 @@ export function AssistantMessageView({
           />
         );
       })}
+      {confirmations.map((wait) => (
+        <ChangeConfirmation key={wait.id} conversationId={conversationId} wait={wait} />
+      ))}
       {files.size > 0 && (
         <Inline gap="xs" wrap>
           {[...files.values()].map((file) => (

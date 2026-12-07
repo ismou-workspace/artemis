@@ -5,6 +5,7 @@ import {
   type ConversationUpdate,
   type TurnInput,
   TurnStartedSchema,
+  type WaitAnswer,
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
 import { appPath, fetchJson, fetchNoContent } from '@ismou-workspace/web-kit';
@@ -62,6 +63,14 @@ export function startTurn(conversationId: string | undefined, input: TurnInput) 
 
 export function stopTurn(conversationId: string) {
   return fetchNoContent(withId(ARTEMIS_API_PATHS.turn, conversationId), { method: 'DELETE' });
+}
+
+/** Answers what the answer being written waits for: a change confirmed, a page's action run. */
+export function answerWait(conversationId: string, waitId: string, answer: WaitAnswer) {
+  return fetchNoContent(fillPath(ARTEMIS_API_PATHS.turnWait, { conversationId, waitId }), {
+    method: 'POST',
+    body: answer,
+  });
 }
 
 /** Where the answer being written streams from, as server-sent events. */

@@ -1,5 +1,9 @@
+import { useEntityProviders, useEntityTypes } from '@ismou-workspace/app-react';
 import type { PersonMessage } from '@ismou-workspace/artemis-contracts';
+import { entityTypeMessages } from '@ismou-workspace/contracts';
+import { useLocale } from '@ismou-workspace/translations/react';
 import {
+  AppLogo,
   AttachmentChip,
   Button,
   ChatBubble,
@@ -20,6 +24,24 @@ import { MessageVersions } from './message-versions';
 /** Its files' small pictures: an image's own. */
 function thumbnailOf(file: PersonMessage['files'][number]): string | undefined {
   return file.contentType.startsWith('image/') ? fileContentUrl(file.id) : undefined;
+}
+
+type MessageEntity = PersonMessage['entities'][number];
+
+/** An entity sent with the message, as it was then: its title, its type, its app's icon. */
+function EntityChip({ entity }: { entity: MessageEntity }) {
+  const locale = useLocale();
+  const type = useEntityTypes()?.get(entity.type);
+  const provider = useEntityProviders()?.find(
+    (entry) => entry.type === entity.type && entry.provider.id === entity.providerId,
+  )?.provider;
+  return (
+    <AttachmentChip
+      name={entity.title}
+      detail={type ? entityTypeMessages(type, locale).name : undefined}
+      icon={<AppLogo src={provider?.iconUrl} name={entity.providerName} size="inline" />}
+    />
+  );
 }
 
 interface MessageEditorProps {
@@ -92,8 +114,14 @@ export function PersonMessageView({
 
   return (
     <ChatMessage author="person" footer={footer} data-message-id={message.id} highlighted={focused}>
-      {message.files.length > 0 && (
+      {(message.files.length > 0 || message.entities.length > 0) && (
         <Inline gap="xs" wrap justify="end">
+          {message.entities.map((entity) => (
+            <EntityChip
+              key={`${entity.type}:${entity.providerId}:${entity.ownerId}:${entity.id}`}
+              entity={entity}
+            />
+          ))}
           {message.files.map((file) => (
             <AttachmentChip
               key={file.id}

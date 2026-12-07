@@ -11,14 +11,19 @@ import {
 import {
   BrainIcon,
   CodeIcon,
+  CursorClickIcon,
   FileTextIcon,
   FolderPlusIcon,
   GlobeIcon,
+  ListMagnifyingGlassIcon,
   MagnifyingGlassIcon,
   NotePencilIcon,
   PaintBrushIcon,
   PencilSimpleLineIcon,
+  PlusCircleIcon,
+  ShapesIcon,
   TerminalWindowIcon,
+  TrashIcon,
   WrenchIcon,
 } from '@phosphor-icons/react';
 import type * as React from 'react';
@@ -30,6 +35,40 @@ import { isMemoryFolder, memoryFileName } from '../settings/memory-file-name';
 type ToolPart = Extract<AssistantPart, { kind: 'tool' }>;
 
 type ToolMessages = ArtemisMessages['chat']['tools'];
+
+/** A type's plural, lowercase, by its id ("events"). */
+export type TypePlural = (typeId: string) => string;
+
+/** The tools reaching the person's entities and their page: their steps name types. */
+const ENTITY_TOOLS: ReadonlySet<string> = new Set([
+  TOOL_NAMES.findEntities,
+  TOOL_NAMES.readEntity,
+  TOOL_NAMES.readEntityFile,
+  TOOL_NAMES.describeEntityType,
+  TOOL_NAMES.createEntity,
+  TOOL_NAMES.updateEntity,
+  TOOL_NAMES.deleteEntity,
+]);
+
+/** Whether some step reaches the person's entities: their types are then read for its titles. */
+export function reachesEntities(parts: readonly AssistantPart[]): boolean {
+  return parts.some((part) => part.kind === 'tool' && ENTITY_TOOLS.has(part.tool));
+}
+
+/** The type an entity tool was given: its own, or its entity's. */
+function inputType(part: ToolPart): string {
+  const ref = part.input.ref;
+  if (typeof ref === 'object' && ref !== null && 'type' in ref && typeof ref.type === 'string') {
+    return ref.type;
+  }
+  return inputText(part, 'type');
+}
+
+/** A page action's name as words: `show_date` → "show date". */
+const actionWords = (name: string) => name.replaceAll('_', ' ');
+
+/** How a step shows: a step waiting for the person or the page goes on meanwhile. */
+const stepStatus = (status: ToolPart['status']) => (status === 'waiting' ? 'running' : status);
 
 /** A text the tool was given, if it was given one. */
 function inputText(part: ToolPart, key: string): string {
@@ -85,8 +124,34 @@ function memoryTitle(part: ToolPart, t: ToolMessages): string {
 function describe(
   part: ToolPart,
   t: ToolMessages,
+  plural: TypePlural,
 ): { icon: React.ReactNode; title: string; code?: string } {
   switch (part.tool) {
+    case TOOL_NAMES.findEntities: {
+      const search = inputText(part, 'search');
+      const types = plural(inputType(part));
+      return {
+        icon: <ListMagnifyingGlassIcon />,
+        title: search ? t.searchedEntities(types, search) : t.foundEntities(types),
+      };
+    }
+    case TOOL_NAMES.readEntity:
+      return { icon: <FileTextIcon />, title: t.readEntity(plural(inputType(part))) };
+    case TOOL_NAMES.readEntityFile:
+      return { icon: <FileTextIcon />, title: t.readEntityFile(plural(inputType(part))) };
+    case TOOL_NAMES.describeEntityType:
+      return { icon: <ShapesIcon />, title: t.describedType(plural(inputType(part))) };
+    case TOOL_NAMES.createEntity:
+      return { icon: <PlusCircleIcon />, title: t.createdEntity(plural(inputType(part))) };
+    case TOOL_NAMES.updateEntity:
+      return { icon: <NotePencilIcon />, title: t.updatedEntity(plural(inputType(part))) };
+    case TOOL_NAMES.deleteEntity:
+      return { icon: <TrashIcon />, title: t.deletedEntity(plural(inputType(part))) };
+    case TOOL_NAMES.pageAction:
+      return {
+        icon: <CursorClickIcon />,
+        title: t.ranPageAction(actionWords(inputText(part, 'action'))),
+      };
     case TOOL_NAMES.webSearch:
       return { icon: <MagnifyingGlassIcon />, title: t.searched(inputText(part, 'query')) };
     case TOOL_NAMES.webFetch:
@@ -133,20 +198,20 @@ function describe(
 }
 
 /** What a tool step says it did, in a few words. */
-export function toolTitle(part: ToolPart, t: ToolMessages): string {
-  return describe(part, t).title;
+export function toolTitle(part: ToolPart, t: ToolMessages, plural: TypePlural): string {
+  return describe(part, t, plural).title;
 }
 
 /** One tool the assistant ran: what it did, and what came of it. */
-export function ToolStep({ part }: { part: ToolPart }) {
+export function ToolStep({ part, plural }: { part: ToolPart; plural: TypePlural }) {
   const t = useMessages().chat.tools;
   const { result } = part;
-  const { icon, title, code } = describe(part, t);
+  const { icon, title, code } = describe(part, t, plural);
   // How a command that ended badly ended (0 is success; none when it didn't end).
   const failedWith = result?.exitCode || undefined;
 
   return (
-    <ChatActivityStep icon={icon} title={title} status={part.status}>
+    <ChatActivityStep icon={icon} title={title} status={stepStatus(part.status)}>
       {(code || result) && (
         <Stack gap="sm">
           {code && <CodeBlock>{code}</CodeBlock>}

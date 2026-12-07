@@ -35,6 +35,11 @@ export interface TurnContextOptions {
   project?: TurnProject;
   /** The person's memory as the conversation starts: its first message only, memory on. */
   remembered?: MemoryAtStart;
+  /**
+   * What the person's apps hold, the page the message comes from, and the entities attached
+   * (`entity-context.ts`): blocks of their own, in this order.
+   */
+  blocks?: readonly string[];
 }
 
 /** The profile as a conversation starts with it, and the other files of memory. */
@@ -79,6 +84,7 @@ export function turnContext({
   attachments,
   project,
   remembered,
+  blocks = [],
 }: TurnContextOptions): string {
   const lines = [
     '<turn_context>',
@@ -106,6 +112,6 @@ export function turnContext({
       for (const file of project.files) lines.push(`- ${describe(file)}`);
     }
   }
-  lines.push('</turn_context>');
+  lines.push(...blocks, '</turn_context>');
   return lines.join('\n');
 }

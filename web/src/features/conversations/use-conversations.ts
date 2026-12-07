@@ -24,10 +24,12 @@ export function useConversations() {
 }
 
 /** A conversation, the version shown. */
-export function useConversation(conversationId: string) {
+export function useConversation(conversationId: string | undefined) {
   return useQuery({
-    queryKey: conversationQueryKeys.detail(conversationId),
-    queryFn: ({ signal }) => fetchConversation(conversationId, signal),
+    queryKey: conversationQueryKeys.detail(conversationId ?? ''),
+    queryFn: ({ signal }) => fetchConversation(conversationId ?? '', signal),
+    // None for a conversation not started yet.
+    enabled: conversationId !== undefined,
   });
 }
 

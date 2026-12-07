@@ -77,7 +77,22 @@ export function createConversationService({
           ...base,
           author: 'person',
           text: message.content.text,
-          files: message.content.attachments.flatMap((file) => attached.get(file.fileId) ?? []),
+          // An attached entity's content shows as the entity.
+          files: message.content.attachments.flatMap((file) =>
+            file.fromEntity ? [] : (attached.get(file.fileId) ?? []),
+          ),
+          entities: (message.content.entities ?? []).map(
+            ({ type, providerId, ownerId, id, via, title, providerName, file }) => ({
+              type,
+              providerId,
+              ownerId,
+              id,
+              via,
+              title,
+              providerName,
+              file,
+            }),
+          ),
         };
       }
       return {

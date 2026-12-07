@@ -7,14 +7,19 @@ import type {
   ToolUseBlock,
   Usage,
 } from '@anthropic-ai/sdk/resources/messages';
-import type {
-  AssistantPart,
-  ConversationFile,
-  Effort,
-  ToolResult,
-  TurnInputSchema,
-  TurnStarted,
+import type { AppSession } from '@ismou-workspace/app-server';
+import {
+  type AssistantPart,
+  type ConversationFile,
+  type Effort,
+  MAX_ATTACHMENT_BYTES,
+  TOOL_NAMES,
+  type ToolResult,
+  type TurnInputSchema,
+  type TurnPage,
+  type TurnStarted,
 } from '@ismou-workspace/artemis-contracts';
+import { type EntityTypeDefinition, entityFileOf, entityTitleOf } from '@ismou-workspace/contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
 import type { z } from 'zod';
@@ -35,10 +40,12 @@ import type {
   AnswerStep,
   Attachment,
   BlockTime,
+  EntitySnapshot,
   GivenProjectFile,
   PersonContent,
 } from '../conversations/message-content';
 import { createMessageTree } from '../conversations/message-tree';
+import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileRecord } from '../files/conversation-file.repository';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
@@ -52,6 +59,13 @@ import type { SkillService } from '../skills/skill.service';
 import { type AnthropicClient, CHAT_MODEL } from './anthropic.client';
 import { chatTools } from './chat-tools';
 import { asText, attachmentModeOf, historyFor } from './conversation-history';
+import {
+  ENTITY_TYPES_UNAVAILABLE,
+  entitiesBlock,
+  entityTypesBlock,
+  pageBlock,
+} from './entity-context';
+import type { EntityToolsOptions } from './entity-tool-runner';
 import { NO_RESULT, serverToolOutcome } from './server-tool-results';
 import { systemPromptFor } from './system-prompt';
 import { createToolRunner, type ToolRunner } from './tool-runner';
@@ -79,6 +93,22 @@ const STOPPED_TOOL_ERROR = 'The answer was stopped before this tool ran.';
 export interface Asker {
   accountId: string;
   name: string;
+  /**
+   * Their app session: Artemis reaches their entities through the core with it. None for a
+   * native client's app token, which reaches no entity.
+   */
+  session?: AppSession;
+  /** What they granted Artemis: concrete permissions (`calendar.event:read`). */
+  granted?: readonly string[];
+}
+
+/** The longest snapshot of an attached entity's data, as JSON characters. */
+export const MAX_SNAPSHOT_LENGTH = 20_000;
+
+/** An entity attached to a message, read as it is sent: its snapshot and a file's content. */
+interface ReadEntity {
+  snapshot: EntitySnapshot;
+  content?: { name: string; contentType: string; content: Uint8Array };
 }
 
 type TurnInput = z.output<typeof TurnInputSchema>;
@@ -93,6 +123,9 @@ interface Job {
   person: PersonMessageRecord;
   /** The first message of a conversation without a title: it names it. */
   names: boolean;
+  asker: Asker;
+  /** The page the message was written from, in the assistant's dock. */
+  page: TurnPage | undefined;
 }
 
 /** Waits for `promise`, unless `signal` aborts first. */
@@ -218,6 +251,7 @@ function interruptedStep(
 ): AnswerStep | undefined {
   if (blocks.length === 0) return undefined;
   const results = [...(done.results ?? [])];
+  const uploads = done.uploads ?? [];
   const outputs = { ...done.outputs };
   for (const block of blocks) {
     if (block.type !== 'tool_use' || results.some((result) => result.tool_use_id === block.id)) {
@@ -231,7 +265,7 @@ function interruptedStep(
     });
     outputs[block.id] = { ...NO_RESULT, error: STOPPED_TOOL_ERROR };
   }
-  return { blocks, results, outputs, times };
+  return { blocks, results, outputs, times, ...(uploads.length > 0 ? { uploads } : {}) };
 }
 
 /** The text a delta adds to the part it belongs to, if it is text (or reasoning). */
@@ -272,6 +306,8 @@ export interface TurnServiceOptions {
   >;
   anthropic: AnthropicClient;
   turns: TurnRegistry;
+  /** The core's entities, for the person asking. */
+  entities: EntityGateway;
   logger: Logger;
 }
 
@@ -293,6 +329,7 @@ export function createTurnService({
   projects,
   anthropic,
   turns,
+  entities,
   logger,
 }: TurnServiceOptions) {
   /**
@@ -323,19 +360,97 @@ export function createTurnService({
         memory: remembers,
         images,
         temporary,
+        entities: personal,
       }),
-      tools: chatTools({ memory: remembers, images }),
+      tools: chatTools({ memory: remembers, images, entities: personal }),
       skills: skills.forConversation(asker.accountId, personal),
       temporary,
     });
   }
 
+  /**
+   * Reads the entities attached to a message, as it is sent: each one's data, and a file's
+   * content (`MAX_ATTACHMENT_BYTES` at most: past it, its data alone). One out of reach refuses
+   * the message.
+   */
+  async function readAttached(
+    asker: Asker,
+    input: Extract<TurnInput, { kind: 'message' }>,
+  ): Promise<ReadEntity[]> {
+    if (input.entities.length === 0) return [];
+    const { session } = asker;
+    if (!session) {
+      throw new HTTPException(403, { message: 'Entities are attached from Artemis’s pages.' });
+    }
+    let types: EntityTypeDefinition[];
+    try {
+      types = await entities.types(session);
+    } catch (error) {
+      throw unreachable(error, 'The entities could not be read');
+    }
+    const read: ReadEntity[] = [];
+    for (const attached of input.entities) {
+      const { via, ...ref } = attached;
+      const type = types.find((candidate) => candidate.id === ref.type);
+      let result: Awaited<ReturnType<EntityGateway['read']>>;
+      try {
+        if (!type) throw new EntityCallError(404, `No type \`${ref.type}\` now.`);
+        result = await entities.read(session, ref, via);
+      } catch (error) {
+        throw unreachable(error, 'An attached entity can’t be reached any more');
+      }
+      const title = entityTitleOf(type, result.entity.data) || ref.id;
+      const json = JSON.stringify(result.entity.data) ?? 'null';
+      const cut = json.length > MAX_SNAPSHOT_LENGTH;
+      const file = entityFileOf(type, result.entity.data);
+      let content: ReadEntity['content'];
+      let fileNote: string | null = null;
+      if (file && type.file) {
+        const fetched = await entities
+          .content(session, ref, type.file.operation, via, MAX_ATTACHMENT_BYTES)
+          .catch((error: unknown) => {
+            if (!(error instanceof EntityCallError)) throw error;
+            fileNote = `Its content could not be read (${error.message}): its data alone is given.`;
+            return undefined;
+          });
+        if (fetched) {
+          content = {
+            name: file.name || title,
+            contentType: file.contentType || fetched.contentType,
+            content: fetched.content,
+          };
+        } else if (!fileNote) {
+          fileNote = `Its content is larger than ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB: its data alone is given.`;
+        }
+      }
+      read.push({
+        snapshot: {
+          ...ref,
+          via,
+          title,
+          providerName: result.provider.name,
+          file: content !== undefined,
+          data: cut ? json.slice(0, MAX_SNAPSHOT_LENGTH) : json,
+          cut,
+          fileNote,
+        },
+        content,
+      });
+    }
+    return read;
+  }
+
   /** Checks a turn's input against the conversation, and saves its messages. */
-  function saveMessages(
+  async function saveMessages(
     asker: Asker,
     record: ConversationRecord | undefined,
     input: TurnInput,
-  ): { conversation: ConversationRecord; person: PersonMessageRecord; answer: AnswerRecord } {
+    attachedEntities: readonly ReadEntity[],
+  ): Promise<{
+    conversation: ConversationRecord;
+    person: PersonMessageRecord;
+    answer: AnswerRecord;
+  }> {
     const tree = createMessageTree(record ? messages.listByConversation(record.id) : []);
     const preferred = preferences.get(asker.accountId);
     const effort = input.effort ?? record?.effort ?? preferred.effort;
@@ -361,6 +476,11 @@ export function createTurnService({
         message: 'A message follows an answer, or starts the conversation.',
       });
     }
+    if (record?.temporary === 'unpersonalized' && input.entities.length > 0) {
+      throw new HTTPException(400, {
+        message: 'A temporary chat that knows nothing of you takes no entities.',
+      });
+    }
     const attached = files.attachable(asker.accountId, record?.id ?? null, input.fileIds);
     const conversation = record ?? startConversation(asker, input, effort);
     files.link(
@@ -373,11 +493,45 @@ export function createTurnService({
       mode: attachmentModeOf(file),
       claudeFileId: null,
     }));
+    // An attached entity's content (a drive's document) follows the attachments' way.
+    for (const { content } of attachedEntities) {
+      if (!content) continue;
+      const kept = await files.keep({
+        ...content,
+        name: files.freeName(conversation.id, content.name),
+        accountId: asker.accountId,
+        conversationId: conversation.id,
+        claudeFileId: null,
+      });
+      attachments.push({
+        fileId: kept.id,
+        name: kept.name,
+        mode: attachmentModeOf(kept),
+        claudeFileId: null,
+        fromEntity: true,
+      });
+    }
+    const personal = conversation.temporary !== 'unpersonalized';
+    const page = personal ? input.page : undefined;
     const person = messages.createPerson({
       conversationId: conversation.id,
       parentId: input.parentId,
       // Its files are given to Claude, and its context written, as the answer starts.
-      content: { text: input.text, attachments, projectFiles: [], context: '' },
+      content: {
+        text: input.text,
+        attachments,
+        projectFiles: [],
+        context: '',
+        entities: attachedEntities.map(({ snapshot }) => snapshot),
+        ...(page && {
+          page: {
+            pageId: page.pageId,
+            actions: hasPageActions(conversation)
+              ? page.context.actions.map(({ name }) => name)
+              : [],
+          },
+        }),
+      },
     });
     const answer = messages.createAnswer({
       conversationId: conversation.id,
@@ -477,8 +631,24 @@ export function createTurnService({
     }
 
     // A temporary conversation not personalized knows nothing of the person's memory.
-    const remembers =
-      conversation.temporary !== 'unpersonalized' && memory.enabledFor(conversation.accountId);
+    const personal = conversation.temporary !== 'unpersonalized';
+    const remembers = personal && memory.enabledFor(conversation.accountId);
+    const blocks: string[] = [];
+    const { session, granted = [] } = job.asker;
+    if (personal && session && hasEntityTools(conversation)) {
+      const [types, providers] = await Promise.all([
+        entities.types(session),
+        entities.providers(session),
+      ]).catch((error: unknown) => {
+        if (!(error instanceof EntityCallError)) throw error;
+        return [undefined, undefined];
+      });
+      blocks.push(
+        types && providers ? entityTypesBlock(types, providers, granted) : ENTITY_TYPES_UNAVAILABLE,
+      );
+    }
+    if (personal && job.page) blocks.push(pageBlock(job.page, hasPageActions(conversation)));
+    if (person.content.entities?.length) blocks.push(entitiesBlock(person.content.entities));
     const content: PersonContent = {
       ...person.content,
       attachments: entries.map((entry) => entry.attachment),
@@ -498,6 +668,7 @@ export function createTurnService({
           instructions: project.record.instructions,
           files: project.files,
         },
+        blocks,
       }),
     };
     messages.updatePerson(person.id, content);
@@ -652,6 +823,74 @@ export function createTurnService({
     }
   }
 
+  /**
+   * What the entity tools need for one answer, when the conversation has them and the person
+   * asks from a session: a wait shows its tool as waiting until it ends.
+   */
+  function entityToolsFor(
+    job: Job,
+    parts: AssistantPart[],
+    handle: TurnHandle,
+  ): EntityToolsOptions | undefined {
+    const { session, granted = [] } = job.asker;
+    if (!session || !hasEntityTools(job.conversation)) return undefined;
+    const show = (toolUseId: string, update: (part: ToolPart) => ToolPart) => {
+      const index = parts.findIndex((part) => part.kind === 'tool' && part.id === toolUseId);
+      const part = parts[index];
+      if (part?.kind !== 'tool') return;
+      parts[index] = update(part);
+      handle.emit({ type: 'part', index, part: parts[index] as AssistantPart });
+    };
+    return {
+      gateway: entities,
+      session,
+      granted,
+      page: job.person.content.page,
+      askByDefault: !letsClaudeConfirm(job.conversation),
+      files: { give: (file, signal) => giveEntityFile(job, file, signal) },
+      async wait(toolUseId, request, timeoutMs) {
+        try {
+          return await handle.wait(request, timeoutMs, (wait) =>
+            show(toolUseId, (part) => ({ ...part, status: 'waiting', wait })),
+          );
+        } finally {
+          show(toolUseId, ({ wait: _wait, ...part }) => ({ ...part, status: 'running' }));
+        }
+      },
+    };
+  }
+
+  /**
+   * Keeps a file Claude read from an entity with the conversation (it goes with it), and gives
+   * it to Claude's Files API: as text when it is one, UTF-8.
+   */
+  async function giveEntityFile(
+    job: Job,
+    file: { name: string; contentType: string; content: Uint8Array },
+    signal: AbortSignal,
+  ) {
+    const kept = await files.keep({
+      ...file,
+      name: files.freeName(job.conversation.id, file.name),
+      accountId: job.asker.accountId,
+      conversationId: job.conversation.id,
+      claudeFileId: null,
+    });
+    const listed = attachmentModeOf(kept);
+    const mode = listed === 'text' && asText(file.content) === undefined ? 'file' : listed;
+    const claudeFileId = await anthropic.upload(
+      job.apiKey,
+      {
+        name: kept.name,
+        contentType: mode === 'text' ? 'text/plain' : kept.contentType,
+        content: file.content,
+      },
+      signal,
+    );
+    files.setClaudeFileId(kept.id, claudeFileId);
+    return { name: kept.name, contentType: kept.contentType, size: kept.size, mode, claudeFileId };
+  }
+
   /** Runs the calls of Artemis's tools of a step in order; stopped, the rest are answered as never run. */
   async function runTools(
     calls: readonly ToolUseBlock[],
@@ -662,7 +901,7 @@ export function createTurnService({
   ): Promise<void> {
     for (const call of calls) {
       const outcome = await untilAborted(
-        tools.run(call.name, call.input, handle.signal),
+        tools.run(call.name, call.input, handle.signal, call.id),
         handle.signal,
       );
       const result: ToolResultBlockParam = {
@@ -672,6 +911,7 @@ export function createTurnService({
         ...(outcome.isError ? { is_error: true } : {}),
       };
       step.results.push(result);
+      if (outcome.uploads?.length) step.uploads = [...(step.uploads ?? []), ...outcome.uploads];
       step.outputs[call.id] = outcome.output;
       const time = step.times[step.blocks.indexOf(call)];
       if (time) time.endedAt = Date.now();
@@ -724,6 +964,7 @@ export function createTurnService({
         temporary: conversation.temporary !== null,
         accountId: conversation.accountId,
         conversationId: conversation.id,
+        entities: entityToolsFor(job, parts, handle),
       });
 
       end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
@@ -849,7 +1090,11 @@ export function createTurnService({
      * Saves the message (or the answer to write again) and starts the answer in the
      * background. Without `conversationId`, a new conversation starts with the message.
      */
-    start(asker: Asker, conversationId: string | undefined, input: TurnInput): TurnStarted {
+    async start(
+      asker: Asker,
+      conversationId: string | undefined,
+      input: TurnInput,
+    ): Promise<TurnStarted> {
       const apiKey = settings.get('anthropic').key;
       let record: ConversationRecord | undefined;
       if (conversationId !== undefined) {
@@ -860,7 +1105,15 @@ export function createTurnService({
         throw new HTTPException(400, { message: 'A conversation starts with a first message.' });
       }
 
-      const { conversation, person, answer } = saveMessages(asker, record, input);
+      // Read before anything is saved: an entity out of reach refuses the message.
+      const attachedEntities = input.kind === 'message' ? await readAttached(asker, input) : [];
+      if (record && turns.isRunning(record.id)) throw turnRunning();
+      const { conversation, person, answer } = await saveMessages(
+        asker,
+        record,
+        input,
+        attachedEntities,
+      );
       const now = new Date();
       conversations.update(conversation.id, {
         activeLeafId: answer.id,
@@ -875,6 +1128,11 @@ export function createTurnService({
         person,
         answer,
         names: conversation.title === null && person.parentId === null,
+        asker,
+        page:
+          input.kind === 'message' && conversation.temporary !== 'unpersonalized'
+            ? input.page
+            : undefined,
       };
       turns.start(
         { conversationId: conversation.id, messageId: answer.id, accountId: asker.accountId },
@@ -886,3 +1144,36 @@ export function createTurnService({
 }
 
 export type TurnService = ReturnType<typeof createTurnService>;
+
+type ToolPart = Extract<AssistantPart, { kind: 'tool' }>;
+
+/** Whether the conversation started with the tools reaching the person's entities. */
+function hasEntityTools(conversation: ConversationRecord): boolean {
+  return conversation.tools.some((tool) => 'name' in tool && tool.name === TOOL_NAMES.findEntities);
+}
+
+/**
+ * Whether the conversation started with change tools taking `confirm`: Claude asks the person
+ * when it judges it worth it. Older ones were told every change is confirmed: they still are.
+ */
+function letsClaudeConfirm(conversation: ConversationRecord): boolean {
+  return conversation.tools.some(
+    (tool) =>
+      'name' in tool &&
+      tool.name === TOOL_NAMES.updateEntity &&
+      'input_schema' in tool &&
+      Object.hasOwn(tool.input_schema.properties ?? {}, 'confirm'),
+  );
+}
+
+/** Whether the conversation started with `page_action`: older ones are told no page actions. */
+function hasPageActions(conversation: ConversationRecord): boolean {
+  return conversation.tools.some((tool) => 'name' in tool && tool.name === TOOL_NAMES.pageAction);
+}
+
+/** A refusal of the core, as the person sending the message is told it. */
+function unreachable(error: unknown, what: string): HTTPException {
+  if (!(error instanceof EntityCallError)) throw error;
+  if (error.status === 401) return new HTTPException(401, { message: 'Sign in to continue.' });
+  return new HTTPException(422, { message: `${what}: ${error.message}` });
+}

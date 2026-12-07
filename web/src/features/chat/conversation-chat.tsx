@@ -17,6 +17,7 @@ import { type ComposedMessage, MessageComposer } from './message-composer';
 import { PersonMessageView } from './person-message';
 import { TemporaryChatNote, useKeepAlive } from './temporary-chat';
 import { useAttachments } from './use-attachments';
+import { useEntityAttachments } from './use-entity-attachments';
 import { useMessageFocus } from './use-message-focus';
 import { useSendTurn, useStopTurn } from './use-send-turn';
 import { useTurnEvents } from './use-turn-events';
@@ -34,6 +35,8 @@ export interface ConversationChatProps {
   temporary?: TemporaryMode;
   /** Claude is set up: messages can be sent. */
   canSend: boolean;
+  /** A new conversation started: by default, the page moves to it. */
+  onStarted?: (conversationId: string) => void;
 }
 
 /**
@@ -47,6 +50,7 @@ export function ConversationChat({
   projectId,
   temporary,
   canSend,
+  onStarted,
 }: ConversationChatProps) {
   const t = useMessages().chat;
   const conversationId = conversation?.id;
@@ -61,7 +65,10 @@ export function ConversationChat({
   const effort = pickedEffort ?? lastEffort ?? preferences.data?.effort ?? DEFAULT_EFFORT;
 
   const attachments = useAttachments();
-  const send = useSendTurn(conversationId);
+  const entities = useEntityAttachments();
+  // A temporary chat that knows nothing of the person reaches none of their entities.
+  const personal = (conversation?.temporary ?? temporary) !== 'unpersonalized';
+  const send = useSendTurn(conversationId, onStarted);
   const stop = useStopTurn();
   const selectBranch = useSelectBranch();
   const liveParts = useTurnEvents(conversationId, running);
@@ -74,12 +81,13 @@ export function ConversationChat({
     if (conversationId) selectBranch.mutate({ conversationId, messageId });
   };
   const fresh = conversationId === undefined;
-  const sendMessage = ({ text, fileIds }: ComposedMessage) =>
+  const sendMessage = ({ text, fileIds, entities: attached }: ComposedMessage) =>
     start({
       kind: 'message',
       parentId: last?.id ?? null,
       text,
       fileIds,
+      entities: personal ? attached : [],
       effort: pickedEffort,
       projectId: fresh ? projectId : undefined,
       temporary: fresh ? temporary : undefined,
@@ -101,6 +109,8 @@ export function ConversationChat({
             />
             <MessageComposer
               attachments={attachments}
+              entities={entities}
+              entitiesAllowed={personal}
               effort={effort}
               onEffortChange={setPickedEffort}
               running={running}
@@ -140,6 +150,13 @@ export function ConversationChat({
                   parentId: message.parentId,
                   text,
                   fileIds: message.files.map((file) => file.id),
+                  entities: message.entities.map(({ type, providerId, ownerId, id, via }) => ({
+                    type,
+                    providerId,
+                    ownerId,
+                    id,
+                    via,
+                  })),
                   effort: pickedEffort,
                 })
               }
@@ -147,6 +164,7 @@ export function ConversationChat({
           ) : (
             <AssistantMessageView
               key={message.id}
+              conversationId={conversationId ?? ''}
               message={message}
               parts={latest && liveParts ? liveParts : message.parts}
               latest={latest}

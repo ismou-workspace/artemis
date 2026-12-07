@@ -1,14 +1,17 @@
-import type { Platform } from '@ismou-workspace/app-server';
+import type { AppSession, Platform } from '@ismou-workspace/app-server';
 import {
   ARTEMIS_API_PATHS,
   TURN_EVENT_NAME,
   type TurnEvent,
   TurnInputSchema,
   type TurnStarted,
+  WaitAnswerSchema,
 } from '@ismou-workspace/artemis-contracts';
-import type { AccountWithPermissions } from '@ismou-workspace/contracts';
+import type { Account } from '@ismou-workspace/contracts';
 import { validate } from '@ismou-workspace/server-kit';
 import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { z } from 'zod';
 import { ConversationParamsSchema } from '../conversations/conversation.routes';
 import type { ConversationService } from '../conversations/conversation.service';
 import type { Asker, TurnService } from './turn.service';
@@ -47,8 +50,20 @@ function eventStream(events: AsyncGenerator<TurnEvent>, closed: AbortController)
   });
 }
 
-function askerOf(current: AccountWithPermissions): Asker {
-  return { accountId: current.account.id, name: current.account.name || current.account.email };
+/** A wait of a conversation's turn, as its answer names it. */
+const WaitParamsSchema = ConversationParamsSchema.extend({ waitId: z.string().min(1).max(100) });
+
+/** Who asks: the account, its app session (none for a native client) and what it granted. */
+function askerOf(
+  current: { account: Account; permissions: readonly string[] },
+  session: AppSession | undefined,
+): Asker {
+  return {
+    accountId: current.account.id,
+    name: current.account.name || current.account.email,
+    session,
+    granted: current.permissions,
+  };
 }
 
 export interface TurnRoutesOptions {
@@ -70,9 +85,9 @@ export function createTurnRoutes({
       ARTEMIS_API_PATHS.conversations,
       requirePermissions(),
       validate('json', TurnInputSchema),
-      (context) => {
-        const started = turnService.start(
-          askerOf(context.get('current')),
+      async (context) => {
+        const started = await turnService.start(
+          askerOf(context.get('current'), context.get('appSession')),
           undefined,
           context.req.valid('json'),
         );
@@ -84,9 +99,9 @@ export function createTurnRoutes({
       requirePermissions(),
       validate('param', ConversationParamsSchema),
       validate('json', TurnInputSchema),
-      (context) => {
-        const started = turnService.start(
-          askerOf(context.get('current')),
+      async (context) => {
+        const started = await turnService.start(
+          askerOf(context.get('current'), context.get('appSession')),
           context.req.valid('param').conversationId,
           context.req.valid('json'),
         );
@@ -121,6 +136,29 @@ export function createTurnRoutes({
           context.req.valid('param').conversationId,
         );
         await turns.stop(id);
+        return context.body(null, 204);
+      },
+    )
+    .post(
+      ARTEMIS_API_PATHS.turnWait,
+      requirePermissions(),
+      validate('param', WaitParamsSchema),
+      validate('json', WaitAnswerSchema),
+      (context) => {
+        const { conversationId, waitId } = context.req.valid('param');
+        const { id } = conversationService.getRecord(
+          context.get('current').account.id,
+          conversationId,
+        );
+        const outcome = turns.answer(id, waitId, context.req.valid('json'));
+        if (outcome === 'unknown')
+          throw new HTTPException(404, { message: 'Nothing waits for it.' });
+        if (outcome === 'closed') {
+          throw new HTTPException(409, { message: 'It was already answered, or it ended.' });
+        }
+        if (outcome === 'mismatch') {
+          throw new HTTPException(400, { message: 'This answer is for another wait or page.' });
+        }
         return context.body(null, 204);
       },
     );

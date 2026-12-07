@@ -2,6 +2,7 @@ import type { Tool, ToolUnion } from '@anthropic-ai/sdk/resources/messages';
 import { TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
 import { z } from 'zod';
 import { IMAGE_QUALITIES, IMAGE_SIZES, MAX_IMAGE_SOURCES } from '../openai/openai.gateway';
+import { entityTools } from './entity-tools';
 
 /** What `save_to_project` takes: Claude's input is checked against it before it runs. */
 export const SaveToProjectInputSchema = z.object({
@@ -75,6 +76,11 @@ export interface ChatToolsOptions {
   memory: boolean;
   /** The assistant draws pictures: OpenAI is set. */
   images: boolean;
+  /**
+   * The assistant reaches the person's entities through the core, and acts on the page they
+   * write from: every conversation but a temporary one knowing nothing of them.
+   */
+  entities: boolean;
 }
 
 /**
@@ -84,7 +90,7 @@ export interface ChatToolsOptions {
  * saving to a project, and pictures drawn by OpenAI. A conversation keeps the tools it started
  * with: Claude's earlier reasoning holds only with the same tools.
  */
-export function chatTools({ memory, images }: ChatToolsOptions): ToolUnion[] {
+export function chatTools({ memory, images, entities }: ChatToolsOptions): ToolUnion[] {
   return [
     { type: 'web_search_20260209', name: TOOL_NAMES.webSearch },
     { type: 'web_fetch_20260209', name: TOOL_NAMES.webFetch },
@@ -104,5 +110,6 @@ export function chatTools({ memory, images }: ChatToolsOptions): ToolUnion[] {
           ),
         ]
       : []),
+    ...(entities ? entityTools() : []),
   ];
 }

@@ -7,15 +7,21 @@ import { useRefreshConversation } from '../conversations/use-conversations';
 
 /**
  * Starts an answer: to a new message, an edited one, or the same message again. In a new
- * conversation (no `conversationId`), the page moves to it.
+ * conversation (no `conversationId`), the page moves to it, or `onStarted` is told it.
  */
-export function useSendTurn(conversationId: string | undefined) {
+export function useSendTurn(
+  conversationId: string | undefined,
+  onStarted?: (conversationId: string) => void,
+) {
   const navigate = useNavigate();
   const refresh = useRefreshConversation();
   return useMutation({
     mutationFn: (input: TurnInput) => startTurn(conversationId, input),
     onSuccess: async (started) => {
-      if (conversationId === undefined) navigate(conversationPath(started.conversationId));
+      if (conversationId === undefined) {
+        if (onStarted) onStarted(started.conversationId);
+        else navigate(conversationPath(started.conversationId));
+      }
       await refresh(started.conversationId);
     },
   });

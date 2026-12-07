@@ -12,7 +12,7 @@ import {
 } from '@ismou-workspace/server-kit';
 import { appFaviconSvg } from '@ismou-workspace/ui/brand';
 import type { ArtemisConfig } from './artemis.config';
-import { artemisManifest } from './artemis.manifest';
+import { artemisManifest, EMBED_PATHS } from './artemis.manifest';
 import type { ArtemisDatabase } from './database/artemis-database';
 import { createAnthropicClient } from './modules/chat/anthropic.client';
 import { createClaudeFiles } from './modules/chat/claude-files';
@@ -26,6 +26,7 @@ import { createMessageRepository } from './modules/conversations/message.reposit
 import { createDictationRoutes } from './modules/dictation/dictation.routes';
 import { createDictationService } from './modules/dictation/dictation.service';
 import { createGroqGateway } from './modules/dictation/groq.gateway';
+import { createEntityGateway } from './modules/entities/entity.gateway';
 import { createConversationFileRepository } from './modules/files/conversation-file.repository';
 import { createConversationFileRoutes } from './modules/files/conversation-file.routes';
 import { createConversationFileService } from './modules/files/conversation-file.service';
@@ -204,6 +205,7 @@ export function createArtemisApp({
     openai,
     anthropic,
     turns,
+    entities: createEntityGateway({ core: platform.core }),
     logger: log,
   });
   const visualsService = createVisualsService({
@@ -289,6 +291,8 @@ export function createArtemisApp({
     webClient: config.webRoot
       ? { root: config.webRoot, serverPrefixes: ['/api/', '/.well-known/'] }
       : undefined,
+    // The assistant's page, framed by every app's dock.
+    embeddable: { paths: EMBED_PATHS, ancestors: platform.frameAncestors },
     logger,
   });
 

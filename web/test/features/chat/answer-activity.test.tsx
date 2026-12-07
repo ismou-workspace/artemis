@@ -1,7 +1,14 @@
 import { TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createQueryClient } from '@ismou-workspace/web-kit';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render as renderPage, screen } from '@testing-library/react';
+import type * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ActivityPart, AnswerActivity } from '../../../src/features/chat/answer-activity';
+
+/** Steps reaching entities read the types: the page holds a query client. */
+const render = (element: React.ReactElement) =>
+  renderPage(<QueryClientProvider client={createQueryClient()}>{element}</QueryClientProvider>);
 
 const START = Date.parse('2026-12-06T10:00:00.000Z');
 

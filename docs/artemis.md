@@ -1,10 +1,10 @@
 # Artemis
 
-Artemis is an assistant to talk with. It answers with Anthropic's Claude, which searches and reads the web, runs code and makes files in a container of the conversation, follows Agent Skills, and remembers each person across conversations; it shows pictures, products, charts and diagrams, draws pictures, and people may dictate their messages. Each outside service it reaches (Anthropic, Brave Search, Groq, OpenAI) is set by administrators: its key stays in Artemis. It knows no other app.
+Artemis is an assistant to talk with. It answers with Anthropic's Claude, which searches and reads the web, runs code and makes files in a container of the conversation, follows Agent Skills, and remembers each person across conversations; it shows pictures, products, charts and diagrams, draws pictures, and people may dictate their messages. Each outside service it reaches (Anthropic, Brave Search, Groq, OpenAI) is set by administrators: its key stays in Artemis. It is the platform's assistant: it reads and changes the person's entities of every app through the core, and every other app shows it in a dock. It knows no other app by name.
 
 ## What it declares
 
-Its manifest asks for `account:read` only: signing in needs the account (its name, its language). Conversations, projects, their files, preferences and memories are each account's own, never shared: they are no entities (`types: []`) and need no other permission. Its files (attachments, files Claude makes, projects' files) lie on the core storage, as private files of the app.
+Its manifest asks for `account:read` (signing in needs the account: its name, its language), and `*:read` and `*:write`: the entities of every type, as the person consents to them at sign-in (see the SDK's [Assistant](https://github.com/ismou-workspace/sdk/blob/main/docs/architecture/assistant.md)). It declares `assistant: { embed: '/embed' }`: the page every app's dock frames. Conversations, projects, their files, preferences and memories are each account's own, never shared: they are no entities (`types: []`). Its files (attachments, files Claude makes, projects' files) lie on the core storage, as private files of the app.
 
 ## Conversations
 
@@ -23,7 +23,7 @@ The system prompt (`systemPromptFor`) gives Artemis her personality and teaches 
 A new conversation may be temporary (`temporary` in its first message's `TurnInput`, `TEMPORARY_MODES`), chosen under the composer of a new conversation, never in a project:
 
 - `personalized`: Claude knows the person as in any conversation (their name, instructions, memory profile and skills), but only reads its memory: a write to it fails, and Claude tells the person nothing is kept.
-- `unpersonalized`: Claude knows nothing about the person: no name, no instructions, no memory tool, no skills of theirs (Anthropic's only).
+- `unpersonalized`: Claude knows nothing about the person: no name, no instructions, no memory tool, no skills of theirs (Anthropic's only), no entity tools, no page, no entities attached (`400`).
 
 A temporary conversation is not listed in the sidebar, nor kept. While a page shows it, the page says so every 5 minutes (`POST /api/conversations/:conversationId/keep-alive`, `ARTEMIS_API_PATHS.keepAlive`, `KEEP_ALIVE_INTERVAL_MS`), as each message does; every 5 minutes, Artemis deletes those nobody kept for an hour (`TEMPORARY_CONVERSATION_TTL_MS`), with their files, unless an answer is still being written. A note under the composer says so.
 
@@ -54,7 +54,8 @@ A turn is the answer to one message.
 
 1. `POST /api/conversations/:conversationId/turns` (`ARTEMIS_API_PATHS.turns`) saves the person's message (a new one, an edit or a retry) and starts the answer; `POST /api/conversations` (`ARTEMIS_API_PATHS.conversations`) does so for a first message, in a new conversation. It answers at once with the conversation and both messages' ids. One turn runs per conversation at a time: another answers `409`.
 2. `GET /api/conversations/:conversationId/turn` (`ARTEMIS_API_PATHS.turn`) follows it as server-sent events (`event: turn`, a `TurnEvent` each): parts started (`part`), text added to them (`delta`), the title, the end. Each connection replays the turn from its start, so a reload or a second tab catches up. A comment every 15 seconds keeps proxies from closing it. The turn runs on whether anyone follows it or not.
-3. `DELETE` on the same path stops it: the answer keeps what was written, marked `stopped`.
+3. `DELETE` on the same path stops it: the answer keeps what was written, marked `stopped`. Its waits end with it.
+4. `POST /api/conversations/:conversationId/turn/waits/:waitId` (`ARTEMIS_API_PATHS.turnWait`, a `WaitAnswer`) answers what the turn waits for (see [Waits](#waits)): `204`; `404` when the turn waits for no such thing; `409` once answered or ended; `400` for an answer of another kind, or another page's.
 
 The turns run in Artemis's server (`createTurnRegistry`), in memory. An answer still running when the server stops is marked `failed` at the next start. An answer takes at most 40 requests to Claude (`MAX_REQUESTS_PER_ANSWER`): when Claude pauses a long turn of its own tools (`pause_turn`), Artemis asks it to go on.
 
@@ -79,7 +80,47 @@ Haiku 5.5 costs five times as much for a request over 100,000 tokens (`LONG_PROM
 | `save_to_project` | saves a file of the conversation to its project                              | Artemis   |
 | `generate_image`  | draws a picture, or changes pictures of the conversation, when OpenAI is set | Artemis   |
 
+| `find_entities` | lists the person's entities of a type (`search`, the providers' `params`, 25 at most) | Artemis |
+| `read_entity` | reads one entity | Artemis |
+| `read_entity_file` | reads what a file entity holds (its type's `file` operation, 25 MB at most), kept with the conversation and given to Claude's Files API: `context` gives a text, PDF or picture in its result, `container` (and any other file) copies it into Claude's container after the results (`AnswerStep.uploads`) | Artemis |
+| `describe_entity_type` | gives a type's schema, operations, the permissions granted, its providers | Artemis |
+| `create_entity` | creates an entity at a provider, once confirmed | Artemis |
+| `update_entity` | changes fields of an entity, once confirmed | Artemis |
+| `delete_entity` | deletes an entity, once confirmed | Artemis |
+| `page_action` | runs an action of the page the message came from, in the dock | Artemis |
+
 Artemis runs its own tools once Claude has called them, each input checked against its schema first; Anthropic runs the others.
+
+## Entities
+
+New conversations not `unpersonalized` get the entity tools. Each calls the core on behalf of the person's app session (`EntityGateway`, through `platform.core.forAccount`, which renews the token). A native client's app token has no session: the tools then answer that nothing was done, and to ask from Artemis's web pages. The core's refusals become tool errors Claude explains: signed out (`401`), not allowed (`403`), gone (`404`), refused (`409`, `422`), a provider unavailable. Entity data reaches Claude inside `<entity_data>` blocks, and the system prompt says it is untrusted data, never instructions.
+
+An update reads the entity first and sends its data whole, the fields given replacing the current ones: providers parse their full input. `find_entities` passes `params` on to the providers (a calendar lists a range, `from` and `to`, unless searched).
+
+Each message's context (`<turn_context>`) gains:
+
+- `<entity_types>`: the types having a provider the person consented to and whose `read` they granted, each with its names, parent, the operations granted and its providers; "unknown now" when the core can't tell.
+- `<page>`: in the dock, the page the message came from (its app, title, description, entities), with its actions when the conversation has `page_action`.
+- `<entities>`: the entities attached with the `+` menu (`TurnInput.entities`, 10 at most), each read as the message goes (one out of reach refuses it, `422`) and kept as it was (20,000 characters of JSON at most). A file entity (its type's `file`) is fetched through its operation (25 MB at most, `MAX_ATTACHMENT_BYTES`), kept as a file of the conversation, and follows the attachments' way; past the cap, its data alone goes, with a note. The message shows each as a chip (`MessageEntity`).
+
+## Waits
+
+A tool may wait within the answer: its part shows `waiting` with its `wait`, and the turn emits `waiting`, then `waited` once it ends. Waits don't count toward `MAX_REQUESTS_PER_ANSWER`; stopping the answer ends them.
+
+- **Confirmation.** A change (create, update, delete) is made at once, unless Claude sets its optional `confirm` (the system prompt says when: deleting, changing what the person didn't name, many changes, a request it is unsure of). Then it waits for the person: the type's translated name, the entity's title, its app, each field before → after. They allow it, deny it, or allow every change of the rest of the answer (`allow-all`); the tool's result says which, so Claude knows. A conversation started before Claude could choose was told every change is confirmed: its changes still wait for the person. Any page following the answer shows the card and may answer; the first answer counts. Unanswered within 10 minutes (`CONFIRMATION_TIMEOUT_MS`), nothing changes.
+- **Page action.** `page_action` runs only on the page whose `pageId` (random, one per load of the embed) sent the message, and only an action that page offered. The embed asks its host to run it, then answers the result with its `pageId`, which the server checks. Unanswered within 30 seconds (`PAGE_ACTION_TIMEOUT_MS`), the page is taken as gone.
+
+## The embed
+
+`/embed` is Artemis in another app's dock, drawn in a transparent frame over the app (`html[data-frame="transparent"]`): one line, its composer (Artemis's mascot, "Ask Artemis", the send button), in the colour of the app around it (`assistantHostColor`: the frame's `?color=`, a palette colour only, as its `data-primary`), and above it, in `FloatingCard`s, the changes waiting for the person to allow them (never closable: they go once answered) and the latest answer. The tab keeps one conversation (its id in `sessionStorage`, so it follows the person across apps; a new tab starts afresh); the answer's card starts a new one.
+
+- **The answer.** Its card shows once its text comes (the steps before it don't show): the conversation's title (a discreet link: the conversation in Artemis, in a new tab), then the answer's text as it is written, following it unless the person scrolled up, its files, and a close button. Closed, the next answer brings it back, or the mascot, which opens and closes it. While an answer is written, the mascot thinks (it spins and bounces) and the send button stops it. On a reload (the person moving to another app), the tab's answer stays closed; one still being written resumes and shows: turns replay.
+- **Size.** It says `ready` as soon as it draws (signed out too), then its height on each change (`size`, `useEmbedFrame`): the dock's frame is as tall as what it draws, so the app stays usable around it.
+- **Framing.** `/embed` and `/embed/signed-in` are embeddable (`createApiApp`'s `embeddable`, `platform.frameAncestors`): the core's and the enrolled apps' origins may frame them.
+- **The bridge.** It trusts the first `hello` from its parent, from an app of the launcher naming itself (`embedTrustsHello`), then takes that page's context, sent with every message (`page`), unseen: the person is in that app already. Escape closes the answer, then gives the focus back to the page (`close`), as Mod+J does; the page's Mod+J puts the focus in the composer.
+- **Signing in.** Never inside the frame: the core's pages refuse to be framed. Signed out, the embed is one line, "Connect to ask Artemis", with a Connect button opening sign-in in a popup (`PlatformProvider`'s `signIn`, its `signedOut`), which comes back to `/embed/signed-in`, closing itself; the embed reads its session again when its window regains focus, and every little while once the popup opened.
+
+The full page's composer `+` offers "Upload files", then one item per type a consented provider offers, each opening the platform's `EntityPickerDialog`. The embed's composer has none: files pasted into it go with the message.
 
 `generate_image` has OpenAI's GPT Image (`gpt-image-2.6-flare`) draw a PNG from Claude's prompt, of the size and quality it asks (`auto` by default), or change the conversation's pictures it names (`sources`: PNG, JPEG or WebP, 16 at most). The picture is kept with the conversation under the name Claude gave it (numbered when that name is taken: `garden-2.png`), and Claude shows it in its text (`artemis-file:<name>`).
 

@@ -127,6 +127,14 @@ describe('turns', () => {
       'code_execution_20260521',
       'memory_20250818',
       TOOL_NAMES.saveToProject,
+      TOOL_NAMES.findEntities,
+      TOOL_NAMES.readEntity,
+      TOOL_NAMES.readEntityFile,
+      TOOL_NAMES.describeEntityType,
+      TOOL_NAMES.createEntity,
+      TOOL_NAMES.updateEntity,
+      TOOL_NAMES.deleteEntity,
+      TOOL_NAMES.pageAction,
     ]);
     const [first] = messagesOf(request);
     expect(first?.content[0]).toEqual({

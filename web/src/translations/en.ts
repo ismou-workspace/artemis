@@ -1,4 +1,4 @@
-import type { Effort, Service } from '@ismou-workspace/artemis-contracts';
+import type { Effort, EntityChangeOperation, Service } from '@ismou-workspace/artemis-contracts';
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
@@ -105,7 +105,11 @@ export const en = {
       } satisfies Record<Effort, string>,
     },
     placeholder: 'Ask Artemis anything',
-    attach: 'Attach files',
+    attach: 'Attach',
+    uploadFiles: 'Upload files',
+    /** The `+` menu: one of the types the person's apps provide. */
+    addEntities: (plural: string) => `Add ${plural}`,
+    /** The page the message is written from, in the assistant's dock. */
     dropFiles: 'Drop files to attach them',
     send: 'Send',
     editMessage: 'Your message',
@@ -174,7 +178,43 @@ export const en = {
       drewImage: (name: string) => `Drew ${name}`,
       used: (tool: string) => `Used ${tool}`,
       exitCode: (code: number) => `Ended with code ${code}.`,
+      /** A type's plural, lowercase, when it isn't known: "entities". */
+      entities: 'entities',
+      foundEntities: (plural: string) => `Looked through your ${plural}`,
+      searchedEntities: (plural: string, query: string) => `Searched your ${plural} for “${query}”`,
+      readEntity: (plural: string) => `Read one of your ${plural}`,
+      readEntityFile: (plural: string) => `Read the content of one of your ${plural}`,
+      describedType: (plural: string) => `Looked at what ${plural} hold`,
+      createdEntity: (plural: string) => `Added to your ${plural}`,
+      updatedEntity: (plural: string) => `Changed one of your ${plural}`,
+      deletedEntity: (plural: string) => `Deleted one of your ${plural}`,
+      ranPageAction: (action: string) => `Acted on the page: ${action}`,
     },
+    /** A change the person confirms before it is made. */
+    confirmation: {
+      titles: {
+        create: 'Add this?',
+        update: 'Change this?',
+        delete: 'Delete this?',
+      } satisfies Record<EntityChangeOperation, string>,
+      allow: 'Allow',
+      deny: 'Deny',
+      allowAll: 'Allow every change for the rest of this answer',
+      expires: 'Without an answer within 10 minutes, nothing is changed.',
+      empty: 'Empty',
+      failed: 'Your answer could not be sent',
+    },
+  },
+  embed: {
+    newConversation: 'New conversation',
+    /** What the dock's composer invites to write. */
+    placeholder: 'Ask Artemis',
+    /** Signed out, the dock's one line, beside its Connect button. */
+    signedOut: 'Connect to ask Artemis',
+    /** The card holding the latest answer, as a region. */
+    answer: 'Artemis’s answer',
+    signedInTitle: 'You are connected',
+    signedInDescription: 'You can close this window.',
   },
   visuals: {
     loadingImages: 'Loading pictures',

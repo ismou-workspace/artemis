@@ -16,6 +16,10 @@ export const ARTEMIS_WEB_PATHS = {
   skillsSettings: '/settings/skills',
   /** The settings: the outside services, for administrators of the platform's apps. */
   adminSettings: '/settings/admin',
+  /** Artemis as the platform's assistant, framed by every app's dock (`assistant.embed`). */
+  embed: '/embed',
+  /** Where the embed's sign-in popup comes back to: it closes itself. */
+  embedSignedIn: '/embed/signed-in',
 } as const;
 
 export const conversationPath = (conversationId: string) =>

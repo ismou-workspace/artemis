@@ -5,7 +5,8 @@ import { LightbulbIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { useMessages } from '../../translations';
 import type { ArtemisMessages } from '../../translations/en';
-import { ToolStep, toolTitle } from './tool-step';
+import { reachesEntities, ToolStep, toolTitle } from './tool-step';
+import { useTypePlurals } from './use-type-plurals';
 
 /** What the assistant does on its way to its text: thinking, running tools. */
 export type ActivityPart = Exclude<AssistantPart, { kind: 'text' }>;
@@ -78,6 +79,7 @@ export function AnswerActivity({ parts, active, startedAt }: AnswerActivityProps
   const messages = useMessages().chat;
   const t = messages.activity;
   const now = useNow(active);
+  const plural = useTypePlurals(reachesEntities(parts));
 
   const start = timeOf(startedAt) ?? timeOf(parts[0]?.startedAt);
   const ends = parts.flatMap((part) => timeOf(part.endedAt ?? part.startedAt) ?? []);
@@ -92,7 +94,7 @@ export function AnswerActivity({ parts, active, startedAt }: AnswerActivityProps
       ? undefined
       : last.kind === 'thinking'
         ? thoughtTitle(last, active, now, t)
-        : toolTitle(last, messages.tools);
+        : toolTitle(last, messages.tools, plural);
 
   return (
     <ChatActivity title={title} active={active} current={current}>
@@ -107,7 +109,7 @@ export function AnswerActivity({ parts, active, startedAt }: AnswerActivityProps
             <Markdown>{part.text}</Markdown>
           </ChatActivityStep>
         ) : (
-          <ToolStep key={part.id} part={part} />
+          <ToolStep key={part.id} part={part} plural={plural} />
         ),
       )}
     </ChatActivity>

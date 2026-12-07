@@ -1,8 +1,12 @@
-import { type Effort, MAX_ATTACHMENT_BYTES } from '@ismou-workspace/artemis-contracts';
+import {
+  type AttachedEntity,
+  type Effort,
+  MAX_ATTACHMENT_BYTES,
+} from '@ismou-workspace/artemis-contracts';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
+  AppLogo,
   AttachmentChip,
-  Button,
   Caption,
   ChatComposer,
   type ChatComposerDictation,
@@ -11,19 +15,28 @@ import {
   toast,
   useFilePicker,
 } from '@ismou-workspace/ui';
-import { PlusIcon } from '@phosphor-icons/react';
+import type * as React from 'react';
 import { useMemo, useState } from 'react';
 import { fileContentUrl } from '../../api/files.api';
 import { transcribe } from '../../api/transcriptions.api';
 import { useMessages } from '../../translations';
 import { useCapabilities } from '../settings/use-capabilities';
+import { AttachMenu } from './attach-menu';
 import { EffortSelect } from './effort-select';
 import type { Attachments, PendingAttachment } from './use-attachments';
+import type { EntityAttachments } from './use-entity-attachments';
 
 /** What the composer sends. */
 export interface ComposedMessage {
   text: string;
   fileIds: string[];
+  entities: AttachedEntity[];
+}
+
+/** The assistant's dock: one line, no tools, its icon (the mascot) before the text. */
+export interface ComposerBar {
+  icon: React.ReactNode;
+  placeholder: string;
 }
 
 function AttachmentView({
@@ -63,9 +76,16 @@ function useRefusal(attachments: readonly PendingAttachment[]): string | undefin
 
 export interface MessageComposerProps {
   attachments: Attachments;
-  /** How much Claude thinks before it answers. */
-  effort: Effort;
-  onEffortChange: (effort: Effort) => void;
+  entities: EntityAttachments;
+  /** Entities may be attached: none in a temporary chat that knows nothing of the person. */
+  entitiesAllowed: boolean;
+  /** Each new value puts the focus in the text (the dock opening). */
+  focusRequest?: number;
+  /** How much Claude thinks before it answers: picked beside the send button, when given. */
+  effort?: Effort;
+  onEffortChange?: (effort: Effort) => void;
+  /** One line, as the assistant's dock shows it. */
+  bar?: ComposerBar;
   /** An answer is being written: sending waits, stopping is offered. */
   running: boolean;
   onSend: (message: ComposedMessage) => void;
@@ -81,8 +101,12 @@ export interface MessageComposerProps {
  */
 export function MessageComposer({
   attachments,
+  entities,
+  entitiesAllowed,
+  focusRequest,
   effort,
   onEffortChange,
+  bar,
   running,
   onSend,
   onStop,
@@ -95,7 +119,9 @@ export function MessageComposer({
   const picker = useFilePicker({
     onPick: (picked) => attachments.add(picked.map(({ file }) => file)),
   });
-  const something = text.trim() !== '' || attachments.attachments.length > 0;
+  const something =
+    text.trim() !== '' || attachments.attachments.length > 0 || entities.entities.length > 0;
+  const chips = attachments.attachments.length > 0 || entities.entities.length > 0;
   const locale = useLocale();
   const canDictate = useCapabilities().data?.dictation ?? false;
   const dictation = useMemo<ChatComposerDictation | undefined>(
@@ -114,9 +140,10 @@ export function MessageComposer({
 
   function submit() {
     if (!something || !attachments.ready || running || disabled) return;
-    onSend({ text: text.trim(), fileIds: attachments.fileIds });
+    onSend({ text: text.trim(), fileIds: attachments.fileIds, entities: entities.attached });
     setText('');
     attachments.clear();
+    entities.clear();
   }
 
   return (
@@ -131,12 +158,26 @@ export function MessageComposer({
         canSubmit={something && attachments.ready && !disabled}
         onPasteFiles={attachments.add}
         dictation={dictation}
-        placeholder={t.placeholder}
+        placeholder={bar?.placeholder ?? t.placeholder}
+        layout={bar ? 'bar' : 'stacked'}
+        icon={bar?.icon}
         autoFocus={autoFocus}
+        focusRequest={focusRequest}
         attachments={
-          attachments.attachments.length > 0 && (
+          chips && (
             <Stack gap="xs">
               <Inline gap="xs" wrap>
+                {entities.entities.map((entity) => (
+                  <AttachmentChip
+                    key={entity.key}
+                    name={entity.title}
+                    detail={entity.typeName}
+                    icon={
+                      <AppLogo src={entity.iconUrl} name={entity.provider.name} size="inline" />
+                    }
+                    onRemove={() => entities.remove(entity.key)}
+                  />
+                ))}
                 {attachments.attachments.map((attachment) => (
                   <AttachmentView
                     key={attachment.key}
@@ -150,19 +191,19 @@ export function MessageComposer({
           )
         }
         tools={
-          <Inline gap="xs">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t.attach}
-              title={t.attach}
-              disabled={attachments.full}
-              onClick={picker.open}
-            >
-              <PlusIcon />
-            </Button>
-            <EffortSelect size="sm" effort={effort} onEffortChange={onEffortChange} />
-          </Inline>
+          !bar && (
+            <Inline gap="xs">
+              <AttachMenu
+                onUploadFiles={picker.open}
+                filesFull={attachments.full}
+                entities={entities}
+                entitiesAllowed={entitiesAllowed}
+              />
+              {effort && onEffortChange && (
+                <EffortSelect size="sm" effort={effort} onEffortChange={onEffortChange} />
+              )}
+            </Inline>
+          )
         }
       />
     </>
