@@ -40,6 +40,9 @@ import { createProjectRepository } from './modules/projects/project.repository';
 import { createProjectRoutes } from './modules/projects/project.routes';
 import { createProjectService } from './modules/projects/project.service';
 import { createProjectFileRepository } from './modules/projects/project-file.repository';
+import { createMessageSearchRepository } from './modules/search/message-search.repository';
+import { createSearchRoutes } from './modules/search/search.routes';
+import { createSearchService } from './modules/search/search.service';
 import { createServiceCredentialRepository } from './modules/settings/service-credential.repository';
 import { createServiceSettingsRoutes } from './modules/settings/service-settings.routes';
 import { createServiceSettingsService } from './modules/settings/service-settings.service';
@@ -132,6 +135,8 @@ export function createArtemisApp({
   const messages = createMessageRepository(database);
   const interrupted = messages.failRunning(INTERRUPTED_ANSWER_ERROR);
   if (interrupted > 0) log.warn({ count: interrupted }, 'Answers were interrupted by a restart.');
+  const indexed = messages.indexMissing();
+  if (indexed > 0) log.info({ count: indexed }, 'Messages were added to the search index.');
 
   // The platform takes the deletion handler, while the services take the platform's storage:
   // the handler reaches them once the core announces a deletion.
@@ -210,6 +215,11 @@ export function createArtemisApp({
     logger: log,
   });
 
+  const searchService = createSearchService({
+    conversations,
+    messages: createMessageSearchRepository(database),
+  });
+
   const dictationService = createDictationService({
     groq: createGroqGateway({ fetch: groqFetch }),
     openai,
@@ -257,6 +267,7 @@ export function createArtemisApp({
         projectService,
         requirePermissions: platform.requirePermissions,
       }),
+      createSearchRoutes({ searchService, requirePermissions: platform.requirePermissions }),
       createTurnRoutes({
         turnService,
         conversationService,

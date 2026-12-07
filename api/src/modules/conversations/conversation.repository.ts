@@ -4,7 +4,7 @@ import type {
   Effort,
   TemporaryMode,
 } from '@ismou-workspace/artemis-contracts';
-import { and, desc, eq, isNotNull, lt } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, lt } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { conversations } from './conversation.entity';
 
@@ -87,6 +87,23 @@ export function createConversationRepository(database: ArtemisDatabase) {
         .where(eq(conversations.accountId, accountId))
         .orderBy(desc(conversations.updatedAt))
         .all();
+    },
+
+    /** The account's conversations kept (not the temporary ones), latest first. */
+    listKeptSummaries(accountId: string): ConversationSummary[] {
+      return database
+        .select({
+          id: conversations.id,
+          title: conversations.title,
+          projectId: conversations.projectId,
+          temporary: conversations.temporary,
+          updatedAt: conversations.updatedAt,
+        })
+        .from(conversations)
+        .where(and(eq(conversations.accountId, accountId), isNull(conversations.temporary)))
+        .orderBy(desc(conversations.updatedAt))
+        .all()
+        .map((row) => ({ ...row, updatedAt: row.updatedAt.toISOString() }));
     },
 
     /** The temporary conversations no page showed since `before`. */

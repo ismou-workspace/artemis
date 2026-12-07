@@ -40,6 +40,7 @@ The Git Bash shell can't run pnpm (its PATH points at the wrong Node): use it fo
 - The platform's packages come from npm (`@ismou-workspace/*`, versions in `pnpm-workspace.yaml`'s catalog): a change to them goes to the SDK first, is released, then bumped here.
 - Claude's tools (`chat-tools.ts`) are Anthropic's own (web search, web fetch, code execution) and Artemis's (memory, `save_to_project`, `generate_image`), whose input is checked against its schema before it runs.
 - Skills (`modules/skills`) go to Anthropic's Skills API; a conversation is given Anthropic's and the person's own, each pinned to its version when it starts.
+- The search (`modules/search`, `GET /api/search`) finds conversations by title and messages through `message_search`, an FTS5 index the message repository keeps in sync (see `docs/artemis.md`).
 - A conversation keeps the system prompt, tools and skills it started with, and each message's context as it was first written: change them for new conversations only.
 - Tests reach no outside service: `createArtemisTest` (`api/test/support`) gives fakes of Claude (its Files and Skills APIs too), Brave, Groq, OpenAI, the web and the core storage.
 - One model answers (`CHAT_MODEL`, Haiku 5.5): Claude's thinking holds only with the model that wrote it. People choose its effort (`EFFORTS`: low, medium, high, max).

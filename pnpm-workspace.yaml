@@ -4,14 +4,14 @@ packages:
   - contracts
 
 catalog:
-  "@ismou-workspace/app-react": ^0.1.11
-  "@ismou-workspace/app-server": ^0.1.11
-  "@ismou-workspace/contracts": ^0.1.11
-  "@ismou-workspace/server-kit": ^0.1.11
-  "@ismou-workspace/translations": ^0.1.11
-  "@ismou-workspace/tsconfig": ^0.1.11
-  "@ismou-workspace/ui": ^0.1.11
-  "@ismou-workspace/web-kit": ^0.1.11
+  "@ismou-workspace/app-react": ^0.2.0
+  "@ismou-workspace/app-server": ^0.2.0
+  "@ismou-workspace/contracts": ^0.2.0
+  "@ismou-workspace/server-kit": ^0.2.0
+  "@ismou-workspace/translations": ^0.2.0
+  "@ismou-workspace/tsconfig": ^0.2.0
+  "@ismou-workspace/ui": ^0.2.0
+  "@ismou-workspace/web-kit": ^0.2.0
   "@anthropic-ai/sdk": 1.17.0
   "@biomejs/biome": 2.6.9
   "@phosphor-icons/react": 2.1.10
@@ -38,6 +38,7 @@ catalog:
   tsx: 4.23.15
   typescript: 7.0.2
   undici: 8.14.1
+  use-debounce: 10.1.1
   vite: 8.4.1
   vitest: 5.1.2
   yaml: 2.9.1

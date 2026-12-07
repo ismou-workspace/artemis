@@ -17,7 +17,7 @@ import {
   Stack,
   Text,
 } from '@ismou-workspace/ui';
-import { ClockCountdownIcon } from '@phosphor-icons/react';
+import { DetectiveIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { keepConversationAlive } from '../../api/conversations.api';
 import { useMessages } from '../../translations';
@@ -74,7 +74,7 @@ export function TemporaryChatControls({ mode, onModeChange }: TemporaryChatContr
         aria-pressed={mode !== undefined}
         onClick={() => onModeChange(mode ? undefined : lastMode)}
       >
-        <ClockCountdownIcon />
+        <DetectiveIcon />
       </Button>
     </>
   );
@@ -86,7 +86,7 @@ export function TemporaryChatIntro({ mode }: { mode: TemporaryMode }) {
   return (
     <Stack gap="xs" className="items-center text-center">
       <Inline gap="sm">
-        <Text strong icon={<ClockCountdownIcon />} asChild>
+        <Text strong icon={<DetectiveIcon />} asChild>
           <h1>{t.title}</h1>
         </Text>
         {mode === 'unpersonalized' && <Badge variant="subtle">{t.notPersonalized}</Badge>}
@@ -100,7 +100,7 @@ export function TemporaryChatIntro({ mode }: { mode: TemporaryMode }) {
 export function TemporaryChatNote({ mode }: { mode: TemporaryMode }) {
   const t = useMessages().chat.temporary;
   return (
-    <InlineNote icon={<ClockCountdownIcon />}>
+    <InlineNote icon={<DetectiveIcon />}>
       {mode === 'unpersonalized' ? `${t.notice} ${t.anonymous}` : t.notice}
     </InlineNote>
   );

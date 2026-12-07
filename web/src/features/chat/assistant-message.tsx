@@ -94,6 +94,8 @@ export interface AssistantMessageViewProps {
   parts: readonly AssistantPart[];
   /** The last message of the conversation: its actions stay in view. */
   latest: boolean;
+  /** Opened from the search: marked for a moment. */
+  focused?: boolean;
   /** An answer is being written in the conversation: nothing may change meanwhile. */
   busy: boolean;
   /** Beside the answer: the mascot on the latest one, `null` on the others (their gutter kept). */
@@ -107,6 +109,7 @@ export function AssistantMessageView({
   message,
   parts,
   latest,
+  focused = false,
   busy,
   avatar,
   onRetry,
@@ -135,7 +138,13 @@ export function AssistantMessageView({
   );
 
   return (
-    <ChatMessage author="assistant" avatar={avatar} footer={footer}>
+    <ChatMessage
+      author="assistant"
+      avatar={avatar}
+      footer={footer}
+      data-message-id={message.id}
+      highlighted={focused}
+    >
       {segments.length === 0 && running && (
         <AnswerActivity parts={[]} active startedAt={message.createdAt} />
       )}

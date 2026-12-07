@@ -17,6 +17,7 @@ import { type ComposedMessage, MessageComposer } from './message-composer';
 import { PersonMessageView } from './person-message';
 import { TemporaryChatNote, useKeepAlive } from './temporary-chat';
 import { useAttachments } from './use-attachments';
+import { useMessageFocus } from './use-message-focus';
 import { useSendTurn, useStopTurn } from './use-send-turn';
 import { useTurnEvents } from './use-turn-events';
 
@@ -66,6 +67,7 @@ export function ConversationChat({
   const liveParts = useTurnEvents(conversationId, running);
   const busy = running || send.isPending;
   useKeepAlive(conversationId, conversation?.temporary != null);
+  const focused = useMessageFocus(conversation, running);
 
   const start = (input: TurnInput) => send.mutate(input);
   const showVersion = (messageId: string) => {
@@ -129,6 +131,7 @@ export function ConversationChat({
               key={message.id}
               message={message}
               latest={latest}
+              focused={message.id === focused}
               busy={busy || !canSend}
               onSelectVersion={showVersion}
               onEdit={(text) =>
@@ -147,6 +150,7 @@ export function ConversationChat({
               message={message}
               parts={latest && liveParts ? liveParts : message.parts}
               latest={latest}
+              focused={message.id === focused}
               busy={busy || !canSend}
               avatar={latest ? <Mascot size={28} thinking={running} /> : null}
               onSelectVersion={showVersion}

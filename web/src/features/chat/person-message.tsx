@@ -55,6 +55,8 @@ function MessageEditor({ text: initialText, onCancel, onSend }: MessageEditorPro
 export interface PersonMessageViewProps {
   message: PersonMessage;
   latest: boolean;
+  /** Opened from the search: marked for a moment. */
+  focused?: boolean;
   /** An answer is being written in the conversation: nothing may change meanwhile. */
   busy: boolean;
   onEdit: (text: string) => void;
@@ -65,6 +67,7 @@ export interface PersonMessageViewProps {
 export function PersonMessageView({
   message,
   latest,
+  focused = false,
   busy,
   onEdit,
   onSelectVersion,
@@ -88,7 +91,7 @@ export function PersonMessageView({
   );
 
   return (
-    <ChatMessage author="person" footer={footer}>
+    <ChatMessage author="person" footer={footer} data-message-id={message.id} highlighted={focused}>
       {message.files.length > 0 && (
         <Inline gap="xs" wrap justify="end">
           {message.files.map((file) => (

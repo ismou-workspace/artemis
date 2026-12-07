@@ -15,6 +15,20 @@
       "when": 1796584224185,
       "tag": "0001_skills_temporary_conversations",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796636059551,
+      "tag": "0002_message_search_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796636061635,
+      "tag": "0003_message_search",
+      "breakpoints": true
     }
   ]
 }

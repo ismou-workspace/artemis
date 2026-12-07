@@ -98,6 +98,24 @@ export {
   ProjectSchema,
 } from './projects';
 export {
+  ConversationResultGroupSchema,
+  MAX_SEARCH_QUERY_LENGTH,
+  type MessageResult,
+  MessageResultGroupSchema,
+  MessageResultSchema,
+  SEARCH_KIND_COUNT,
+  SEARCH_KINDS,
+  SEARCH_PREVIEW_COUNT,
+  type SearchKind,
+  SearchKindSchema,
+  type SearchQuery,
+  SearchQuerySchema,
+  type SearchResultGroup,
+  SearchResultGroupSchema,
+  type SearchResults,
+  SearchResultsSchema,
+} from './search';
+export {
   MAX_SKILL_BYTES,
   MAX_SKILL_DESCRIPTION_LENGTH,
   MAX_SKILL_NAME_LENGTH,

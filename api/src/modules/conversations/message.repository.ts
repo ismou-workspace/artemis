@@ -1,6 +1,9 @@
 import { type AnswerStatus, DEFAULT_EFFORT, type Effort } from '@ismou-workspace/artemis-contracts';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
+import { createMessageSearchRepository } from '../search/message-search.repository';
+import { messageSearchEntries } from '../search/message-search-entry.entity';
+import { messageSearchText } from '../search/message-search-text';
 import { messages } from './message.entity';
 import type { AnswerContent, PersonContent } from './message-content';
 
@@ -55,17 +58,41 @@ function toRecord(row: MessageRow): MessageRecord {
   };
 }
 
+/**
+ * The messages, each kept in the search index (`message_search`) as it is written, changed and
+ * deleted.
+ */
 export function createMessageRepository(database: ArtemisDatabase) {
+  const search = createMessageSearchRepository(database);
+  const index = (
+    message: Pick<MessageRecord, 'id' | 'conversationId'> &
+      (Pick<PersonMessageRecord, 'author' | 'content'> | Pick<AnswerRecord, 'author' | 'content'>),
+  ) =>
+    search.replace({
+      id: message.id,
+      conversationId: message.conversationId,
+      text: messageSearchText(message),
+    });
+
   return {
     createPerson(
       message: Pick<PersonMessageRecord, 'conversationId' | 'parentId' | 'content'>,
     ): PersonMessageRecord {
-      const row = database
-        .insert(messages)
-        .values({ ...message, author: 'person', createdAt: new Date() })
-        .returning()
-        .get();
-      return { ...message, id: row.id, author: 'person', createdAt: row.createdAt };
+      return database.transaction(() => {
+        const row = database
+          .insert(messages)
+          .values({ ...message, author: 'person', createdAt: new Date() })
+          .returning()
+          .get();
+        const record: PersonMessageRecord = {
+          ...message,
+          id: row.id,
+          author: 'person',
+          createdAt: row.createdAt,
+        };
+        index(record);
+        return record;
+      });
     },
 
     /** An answer about to be written. */
@@ -96,19 +123,29 @@ export function createMessageRepository(database: ArtemisDatabase) {
     },
 
     updatePerson(messageId: string, content: PersonContent): void {
-      database
-        .update(messages)
-        .set({ content })
-        .where(and(eq(messages.id, messageId), eq(messages.author, 'person')))
-        .run();
+      database.transaction(() => {
+        const row = database
+          .update(messages)
+          .set({ content })
+          .where(and(eq(messages.id, messageId), eq(messages.author, 'person')))
+          .returning({ conversationId: messages.conversationId })
+          .get();
+        if (row) index({ ...row, id: messageId, author: 'person', content });
+      });
     },
 
     updateAnswer(messageId: string, changes: AnswerChanges): void {
-      database
-        .update(messages)
-        .set(changes)
-        .where(and(eq(messages.id, messageId), eq(messages.author, 'assistant')))
-        .run();
+      database.transaction(() => {
+        const row = database
+          .update(messages)
+          .set(changes)
+          .where(and(eq(messages.id, messageId), eq(messages.author, 'assistant')))
+          .returning({ conversationId: messages.conversationId })
+          .get();
+        if (row && changes.content) {
+          index({ ...row, id: messageId, author: 'assistant', content: changes.content });
+        }
+      });
     },
 
     /** Every message of the conversation, every version, oldest first. */
@@ -135,7 +172,27 @@ export function createMessageRepository(database: ArtemisDatabase) {
     },
 
     deleteByConversation(conversationId: string): void {
-      database.delete(messages).where(eq(messages.conversationId, conversationId)).run();
+      database.transaction(() => {
+        database.delete(messages).where(eq(messages.conversationId, conversationId)).run();
+        search.deleteByConversation(conversationId);
+      });
+    },
+
+    /**
+     * Puts in the search index the messages it lacks: those written before it existed. Returns
+     * how many.
+     */
+    indexMissing(): number {
+      return database.transaction(() => {
+        const rows = database
+          .select({ message: messages })
+          .from(messages)
+          .leftJoin(messageSearchEntries, eq(messageSearchEntries.messageId, messages.id))
+          .where(isNull(messageSearchEntries.id))
+          .all();
+        for (const { message } of rows) index(toRecord(message));
+        return rows.length;
+      });
     },
   };
 }

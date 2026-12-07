@@ -180,6 +180,12 @@ export const fr: Translation<ArtemisMessages> = {
     loadingImages: 'Chargement des images',
     rating: (rating: number) => `${rating.toLocaleString('fr')} / 5`,
   },
+  search: {
+    placeholder: 'Rechercher dans Artemis',
+    conversations: 'Conversations',
+    messages: 'Messages',
+    recent: 'Conversations récentes',
+  },
   settings: {
     title: 'Réglages',
     description: 'La façon dont Artemis vous répond, et ce qu’il retient de vous.',

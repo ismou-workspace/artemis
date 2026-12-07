@@ -23,3 +23,10 @@ export const conversationPath = (conversationId: string) =>
 
 export const projectPath = (projectId: string) =>
   fillPath(ARTEMIS_WEB_PATHS.project, { projectId });
+
+/** The search parameter of a conversation's page naming the message to show, scrolled to. */
+export const MESSAGE_SEARCH_PARAM = 'message';
+
+/** A conversation, at one of its messages (on its version, shown if another was). */
+export const messagePath = (conversationId: string, messageId: string) =>
+  `${conversationPath(conversationId)}?${new URLSearchParams({ [MESSAGE_SEARCH_PARAM]: messageId })}`;

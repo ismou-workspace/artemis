@@ -35,6 +35,19 @@ A project (`ARTEMIS_API_PATHS.projects`) groups conversations of one subject und
 - Its files (100 at most, one per name: a file added under a name already taken replaces it) are added by people (`ARTEMIS_API_PATHS.projectFiles`, 25 MB at most) or saved by Claude (`save_to_project`: an attachment, or a file it made), and kept on the core storage. Each is copied into a conversation's container with the first message that comes after it was added or changed: a file Claude changes there is saved to the project only once it saves it.
 - Deleting a project deletes its files; its conversations stay, outside any project.
 
+## Search
+
+The sidebar's search (`SearchPalette`, ⌘K / Ctrl K, "Search in Artemis") finds the account's conversations and their messages, never a temporary conversation's: `GET /api/search?q=&kind=` (`ARTEMIS_API_PATHS.search`), answering a group per kind (`SEARCH_KINDS`) with its first results and how many match in all. With no query, it shows the latest conversations.
+
+- `conversations`: by their title, each word of the query in it, lower case and without accents.
+- `messages`: by what people and Claude wrote, every version of an edited conversation (not Claude's thinking, nor what its tools gave, nor the files attached; its visuals' data left out, its Markdown as it reads), each word of the query starting a word of it, latest first. Each comes with its conversation, who wrote it, when, and its words around what matched (`snippet`).
+
+5 results of each kind (`SEARCH_PREVIEW_COUNT`); 50 once a chip narrows them to one kind (`SEARCH_KIND_COUNT`), the other kinds giving their totals only. The query reaches the server once typing settles (250 ms).
+
+Messages are found through `message_search`, an SQLite FTS5 index (`unicode61 remove_diacritics 2`) made by a migration of its own (`0003_message_search.sql`, which Drizzle doesn't describe): each message is a row, numbered by its `message_search_entries` row. The message repository keeps it as it writes, changes and deletes messages; Artemis indexes those it lacks as it starts (`indexMissing`: the messages written before it).
+
+A conversation found opens; a message opens its conversation at that message (`?message=<id>`), scrolled to and marked for a moment, on its version: shown when another one was, unless an answer is being written.
+
 ## Turns
 
 A turn is the answer to one message.

@@ -84,6 +84,12 @@ export const ARTEMIS_API_PATHS = {
   projectFile: '/api/projects/:projectId/files/:fileId',
   /** GET → the content of one file of the project. */
   projectFileContent: '/api/projects/:projectId/files/:fileId/content',
+  /**
+   * GET `SearchQuery` (`?q=&kind=`) → `SearchResults`: the account's conversations (by title)
+   * and messages matching the query, temporary conversations left out; with none, the latest
+   * conversations.
+   */
+  search: '/api/search',
 } as const;
 
 /** How much Claude thinks before it answers, from the quickest to the most thorough. */

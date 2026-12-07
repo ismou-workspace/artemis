@@ -180,6 +180,12 @@ export const en = {
     loadingImages: 'Loading pictures',
     rating: (rating: number) => `${rating} / 5`,
   },
+  search: {
+    placeholder: 'Search in Artemis',
+    conversations: 'Conversations',
+    messages: 'Messages',
+    recent: 'Recent conversations',
+  },
   settings: {
     title: 'Settings',
     description: 'How Artemis answers you, and what it remembers.',

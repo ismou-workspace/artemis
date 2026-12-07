@@ -10,6 +10,7 @@ export { memoryFiles } from '../modules/memory/memory-file.entity';
 export { accountPreferences } from '../modules/preferences/account-preference.entity';
 export { projects } from '../modules/projects/project.entity';
 export { projectFiles } from '../modules/projects/project-file.entity';
+export { messageSearchEntries } from '../modules/search/message-search-entry.entity';
 export { serviceCredentials } from '../modules/settings/service-credential.entity';
 export { skills } from '../modules/skills/skill.entity';
 export { webLookups } from '../modules/visuals/web-lookup.entity';
