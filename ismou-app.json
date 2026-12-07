@@ -6,7 +6,7 @@
   "icon": "icon.svg",
   "runtime": 1,
   "bundle": {
-    "url": "https://github.com/ismou-workspace/artemis/releases/download/v0.3.0/ismou-artemis-0.3.0.tar.gz",
-    "sha256": "a53cf7acf26d2c885c2dadd0699a990ce213b478f956d73da7d52ca33da1f641"
+    "url": "https://github.com/ismou-workspace/artemis/releases/download/v0.4.0/ismou-artemis-0.4.0.tar.gz",
+    "sha256": "c506873726af548cc85c323895260c3854bdb426e6447f4af3364c9adadc7412"
   }
 }
