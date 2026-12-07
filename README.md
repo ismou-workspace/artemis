@@ -26,6 +26,8 @@ pnpm build && pnpm package   # dist/: its marketplace bundle and package file
 
 Set the version in `ismou-app.json`, commit, then tag it (`v0.2.0`) and push the tag: its workflow attaches the bundle to a GitHub release, names it in `ismou-app.json` on `main` and publishes `ghcr.io/ismou-workspace/artemis`.
 
+`sdk-refresh.yml` takes the platform's packages released within the catalog's ranges by itself (hourly): it raises the patch version (`ismou-app.json`), tags it and releases it, as a tag would; cores with automatic updates on install it by themselves. A release out of a range (`0.6.0` for `^0.5.0`) is a deliberate edit of `pnpm-workspace.yaml`'s catalog.
+
 ## License
 
 [MIT](LICENSE)
