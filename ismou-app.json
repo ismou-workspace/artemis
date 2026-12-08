@@ -4,10 +4,11 @@
   "description": "An assistant to talk with: it searches the web, runs code, makes files and pictures, and remembers you.",
   "version": "0.7.2",
   "icon": "icon.svg",
-  "format": 2,
+  "format": 3,
+  "platform": "0.8.0",
   "runtime": 1,
   "bundle": {
-    "url": "https://github.com/ismou-workspace/artemis/releases/download/v0.7.1/ismou-artemis-0.7.1.tar.gz",
-    "sha256": "210b9e851839962c0f0bd61e7a3f3f1a1c1aaaad6726b2a15964344eaadc6495"
+    "url": "https://github.com/ismou-workspace/artemis/releases/download/v0.7.2/ismou-artemis-0.7.2.tar.gz",
+    "sha256": "854f133a52580a39ab730aa741e84d08b9186611ec23f0ff44e6319191358471"
   }
 }
