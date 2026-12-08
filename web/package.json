@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@ismou-workspace/app-client": "catalog:",
     "@ismou-workspace/app-react": "catalog:",
     "@ismou-workspace/artemis-contracts": "workspace:^",
     "@ismou-workspace/contracts": "catalog:",

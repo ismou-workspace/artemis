@@ -1,10 +1,10 @@
 import type { TemporaryMode } from '@ismou-workspace/artemis-contracts';
+import { useCapabilities } from '@ismou-workspace/artemis-contracts/client';
 import { Panel, PanelCorner } from '@ismou-workspace/ui';
 import { useState } from 'react';
 import { ChatIntro } from '../features/chat/chat-intro';
 import { ConversationChat } from '../features/chat/conversation-chat';
 import { TemporaryChatControls, TemporaryChatIntro } from '../features/chat/temporary-chat';
-import { useCapabilities } from '../features/settings/use-capabilities';
 
 /** A new conversation: its first message starts it, kept or temporary. */
 export function NewConversationPage() {

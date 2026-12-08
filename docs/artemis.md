@@ -12,7 +12,7 @@ A conversation is a tree of messages: editing a message of the person, or retryi
 
 Each message remembers when it was last shown (`visitedAt`, set on the path shown by a branch change or a new turn). Showing a version again goes on by the versions shown last below it, down to a leaf (`leafFrom`), rather than by the latest ones: going back to an earlier answer brings back the follow-up seen with it.
 
-Clients name a new conversation themselves (a UUID): its first message, posted to `turns` under that id, starts it. The list (`GET /api/conversations`) is the conversations' summaries: each says whether an answer is being written (`running`) and whether one ended while no client followed it (`unread`, cleared once the conversation is shown). Clients refresh it when they come back into view and after their own changes: no list is pushed.
+Clients name a new conversation themselves (a UUID): its first message, posted to `turns` under that id, starts it. The list (`GET /api/conversations`) is the conversations' summaries: each says whether an answer is being written (`running`) and whether one ended while no client followed it (`unread`, cleared once the conversation is shown). Each change of an account's conversations (one started, renamed, moved, answered, shown at another version, deleted) is reported to its clients as the live topic `conversations` (`ARTEMIS_TOPICS`), the root of their conversations' queries: every client, on any device, reads them again (see the SDK's [Live updates](https://github.com/ismou-workspace/sdk/blob/main/docs/architecture/live-updates.md)).
 
 Messages are served as the AI SDK's UI messages (`ArtemisUIMessage`, `contracts/src/messages.ts`): the person's text, files (`file`, at their content's address) and attached entities (`data-entity`); an answer's reasoning, text (each followed by the pages it cites, `source-url`) and tools (`tool-<name>`, its input, then its result or why it has none). Their `metadata` holds their place (`parentId`, `versionIds`, `createdAt`) and an answer's model, effort, status, error and prompt length. Each part's times are in its provider metadata, under `artemis` (`partTiming`).
 
@@ -23,6 +23,10 @@ A conversation may belong to one of the account's projects (`projectId`): it sta
 A conversation keeps the system prompt, tools and skills it started with, word for word: Claude's earlier reasoning (its thinking blocks, the cache) holds only with the same ones. Its context (the date, which services work, the attachments, the project; for its first message, the person's memory profile) is written once, with the person's message, and sent as it was from then on.
 
 The system prompt (`systemPromptFor`) gives Artemis her personality and teaches her how Artemis shows what she writes: the context of each message, her container and the files she gives, the sources she cites, her memory, her style, and each visual with when and how to use it (an image visual in every answer that presents a subject, a product group then a comparison table to compare products). It also tells her about her skills, the pictures she draws when OpenAI is set, and, in a temporary conversation, what she knows of the person there.
+
+## Clients
+
+Artemis has two clients: its web client (`web/`) and its Android app (the [`mobile`](https://github.com/ismou-workspace/mobile) repository, `net.ismou.artemis`), which signs in with the device's Ismou account and calls this API through a native session. Both call the API with `@ismou-workspace/artemis-contracts/client` (`contracts/src/client`): its calls, their queries and mutations, the answers followed as they stream (`createTurnStreams`, `useTurn`, `useSendTurn`), the files attached to a message being written, what a message's parts say (`segmentsOf`, `sourcesOf`…) and what each step of an answer did (`describeToolStep`, its words in English and French, `TOOL_STEP_MESSAGES`). It is built on the SDK's `@ismou-workspace/app-client` (see the SDK's [Clients](https://github.com/ismou-workspace/sdk/blob/main/docs/architecture/clients.md)); what is drawn stays in each client.
 
 ## Temporary conversations
 
@@ -40,6 +44,8 @@ A project (`ARTEMIS_API_PATHS.projects`) groups conversations of one subject und
 - Its instructions (4,000 characters at most) are given to Claude with each message of its conversations, in their context (`<project_instructions>`), with the list of its files.
 - Its files (100 at most, one per name: a file added under a name already taken replaces it) are added by people (`ARTEMIS_API_PATHS.projectFiles`, 25 MB at most) or saved by Claude (`save_to_project`: an attachment, or a file it made), and kept on the core storage. Each is copied into a conversation's container with the first message that comes after it was added or changed: a file Claude changes there is saved to the project only once it saves it.
 - Deleting a project deletes its files; its conversations stay, outside any project.
+
+Projects change for their account's clients as the live topic `projects`.
 
 ## Search
 

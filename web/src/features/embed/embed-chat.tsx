@@ -1,5 +1,18 @@
 import type { Conversation, TurnInput, TurnPage } from '@ismou-workspace/artemis-contracts';
 import {
+  confirmationsOf,
+  fileContentUrl,
+  filesOf,
+  isRunning,
+  segmentsOf,
+  sourcesOf,
+  textOf,
+  useAttachments,
+  useEntityAttachments,
+  useStopTurn,
+  useTurn,
+} from '@ismou-workspace/artemis-contracts/client';
+import {
   AssistantSurface,
   AttachmentChip,
   Button,
@@ -14,25 +27,13 @@ import {
 import { appPath } from '@ismou-workspace/web-kit';
 import { NotePencilIcon } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fileContentUrl } from '../../api/files.api';
 import { ARTEMIS_WEB_PATHS, conversationPath } from '../../app.paths';
 import { useMessages } from '../../translations';
 import { AnswerMarkdown } from '../chat/answer-markdown';
 import { ChangeConfirmation } from '../chat/change-confirmation';
 import { type ComposedMessage, MessageComposer } from '../chat/message-composer';
-import {
-  confirmationsOf,
-  filesOf,
-  isRunning,
-  segmentsOf,
-  sourcesOf,
-  textOf,
-} from '../chat/message-parts';
-import { useAttachments } from '../chat/use-attachments';
-import { useEntityAttachments } from '../chat/use-entity-attachments';
 import { type PageActionRunner, usePageActionWaits } from '../chat/use-page-action-waits';
-import { useSendTurn, useStopTurn } from '../chat/use-send-turn';
-import { useTurn } from '../chat/use-turn';
+import { useSendTurn } from '../chat/use-send-turn';
 import { useEmbedFrame } from './use-embed-frame';
 
 /** How close to its end the answer must be read for it to follow the text as it comes. */

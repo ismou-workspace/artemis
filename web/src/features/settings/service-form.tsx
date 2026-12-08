@@ -1,4 +1,5 @@
 import { MIN_SERVICE_KEY_LENGTH, type ServiceSetting } from '@ismou-workspace/artemis-contracts';
+import { useSaveService } from '@ismou-workspace/artemis-contracts/client';
 import {
   Badge,
   Button,
@@ -13,7 +14,6 @@ import {
 import { type FormEvent, useState } from 'react';
 import { useMessages } from '../../translations';
 import { RemoveServiceDialog } from './remove-service-dialog';
-import { useSaveService } from './use-services';
 
 export interface ServiceFormProps {
   setting: ServiceSetting;

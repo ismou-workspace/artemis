@@ -1,8 +1,8 @@
 import type { Conversation } from '@ismou-workspace/artemis-contracts';
+import { useSelectBranch } from '@ismou-workspace/artemis-contracts/client';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { MESSAGE_SEARCH_PARAM } from '../../app.paths';
-import { useSelectBranch } from '../conversations/use-conversations';
 
 /** How long a message opened from the search stays marked. */
 export const MESSAGE_FOCUS_MS = 2000;

@@ -1,4 +1,5 @@
 import type { Service } from '@ismou-workspace/artemis-contracts';
+import { useRemoveService } from '@ismou-workspace/artemis-contracts/client';
 import {
   Button,
   Dialog,
@@ -11,7 +12,6 @@ import {
   ErrorAlert,
 } from '@ismou-workspace/ui';
 import { useMessages } from '../../translations';
-import { useRemoveService } from './use-services';
 
 export interface RemoveServiceDialogProps {
   service: Service;

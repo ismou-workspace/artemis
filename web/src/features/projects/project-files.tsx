@@ -1,4 +1,10 @@
 import { MAX_ATTACHMENT_BYTES, MAX_PROJECT_FILES } from '@ismou-workspace/artemis-contracts';
+import {
+  projectFileContentUrl,
+  useDeleteProjectFile,
+  useProjectFiles,
+  useUploadProjectFiles,
+} from '@ismou-workspace/artemis-contracts/client';
 import type { Locale } from '@ismou-workspace/contracts';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
@@ -22,9 +28,7 @@ import {
 } from '@ismou-workspace/ui';
 import { TrashIcon, UploadSimpleIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { projectFileContentUrl } from '../../api/projects.api';
 import { useMessages } from '../../translations';
-import { useDeleteProjectFile, useProjectFiles, useUploadProjectFiles } from './use-projects';
 
 const UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const;
 

@@ -5,6 +5,7 @@ import type {
   SearchKind,
   SearchResults,
 } from '@ismou-workspace/artemis-contracts';
+import { useProjects, useSearch } from '@ismou-workspace/artemis-contracts/client';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
   EntityAvatar,
@@ -20,8 +21,6 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { conversationPath, messagePath } from '../../app.paths';
 import { useMessages } from '../../translations';
-import { useProjects } from '../projects/use-projects';
-import { useSearch } from './use-search';
 
 /** The size of a result's picture, as the palette lays it out (an `IconMark`'s). */
 const MEDIA_SIZE = 40;

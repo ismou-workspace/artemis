@@ -1,6 +1,6 @@
+import { usePreferences } from '@ismou-workspace/artemis-contracts/client';
 import { ErrorAlert, SettingsSection, Skeleton } from '@ismou-workspace/ui';
 import { PreferencesForm } from '../features/settings/preferences-form';
-import { usePreferences } from '../features/settings/use-preferences';
 import { useMessages } from '../translations';
 
 /** The settings' first tab: the account's own preferences, how Artemis answers it. */

@@ -1,4 +1,5 @@
 import { MAX_SKILL_BYTES, MAX_SKILLS } from '@ismou-workspace/artemis-contracts';
+import { useSkills, useUploadSkill } from '@ismou-workspace/artemis-contracts/client';
 import {
   Alert,
   AlertTitle,
@@ -12,7 +13,6 @@ import {
 import { UploadSimpleIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { SkillList } from '../features/settings/skill-list';
-import { useSkills, useUploadSkill } from '../features/settings/use-skills';
 import { useMessages } from '../translations';
 
 /** The settings' skills tab: the account's own skills, added, turned off and on, removed. */

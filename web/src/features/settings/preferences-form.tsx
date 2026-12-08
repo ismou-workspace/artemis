@@ -3,6 +3,7 @@ import {
   MAX_INSTRUCTIONS_LENGTH,
   type Preferences,
 } from '@ismou-workspace/artemis-contracts';
+import { useSavePreferences } from '@ismou-workspace/artemis-contracts/client';
 import {
   Button,
   CheckboxField,
@@ -16,7 +17,6 @@ import {
 import { type FormEvent, useState } from 'react';
 import { useMessages } from '../../translations';
 import { EffortSelect } from '../chat/effort-select';
-import { useSavePreferences } from './use-preferences';
 
 export interface PreferencesFormProps {
   preferences: Preferences;

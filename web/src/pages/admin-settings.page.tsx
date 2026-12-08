@@ -1,9 +1,9 @@
 import { useAppSession } from '@ismou-workspace/app-react';
+import { useServices } from '@ismou-workspace/artemis-contracts/client';
 import { Caption, ErrorAlert, SectionLabel, Skeleton, Stack } from '@ismou-workspace/ui';
 import { Navigate } from 'react-router';
 import { ARTEMIS_WEB_PATHS } from '../app.paths';
 import { ServiceForm } from '../features/settings/service-form';
-import { useServices } from '../features/settings/use-services';
 import { useMessages } from '../translations';
 
 /** The outside services, as the server says them. */

@@ -2,6 +2,7 @@ import {
   type ConversationSummary,
   ConversationUpdateSchema,
 } from '@ismou-workspace/artemis-contracts';
+import { useUpdateConversation } from '@ismou-workspace/artemis-contracts/client';
 import {
   Button,
   Dialog,
@@ -18,7 +19,6 @@ import {
 import { parseForm } from '@ismou-workspace/web-kit';
 import { type FormEvent, useState } from 'react';
 import { useMessages } from '../../translations';
-import { useUpdateConversation } from './use-conversations';
 
 interface RenameFormProps {
   conversation: ConversationSummary;

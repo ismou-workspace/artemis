@@ -3,6 +3,7 @@ import {
   TEMPORARY_MODES,
   type TemporaryMode,
 } from '@ismou-workspace/artemis-contracts';
+import { keepConversationAlive } from '@ismou-workspace/artemis-contracts/client';
 import {
   Badge,
   Button,
@@ -19,7 +20,6 @@ import {
 } from '@ismou-workspace/ui';
 import { DetectiveIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import { keepConversationAlive } from '../../api/conversations.api';
 import { useMessages } from '../../translations';
 
 export interface TemporaryChatControlsProps {

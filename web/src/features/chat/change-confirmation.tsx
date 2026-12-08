@@ -1,4 +1,5 @@
 import type { ChangedField, Wait, WaitAnswer } from '@ismou-workspace/artemis-contracts';
+import { answerWait } from '@ismou-workspace/artemis-contracts/client';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
   Button,
@@ -18,7 +19,6 @@ import {
   Text,
 } from '@ismou-workspace/ui';
 import { useMutation } from '@tanstack/react-query';
-import { answerWait } from '../../api/conversations.api';
 import { useMessages } from '../../translations';
 
 type Confirmation = Extract<Wait, { kind: 'confirmation' }>;

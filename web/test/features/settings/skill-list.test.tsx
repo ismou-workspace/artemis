@@ -1,21 +1,22 @@
-import type { Skill } from '@ismou-workspace/artemis-contracts';
+import { type StubbedRoutes, stubFetch } from '@ismou-workspace/app-client/testing';
+import { ARTEMIS_API_PATHS, type Skill } from '@ismou-workspace/artemis-contracts';
+import { fillPath } from '@ismou-workspace/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deleteSkill, fetchSkills, setSkillEnabled } from '../../../src/api/skills.api';
 import { SkillList } from '../../../src/features/settings/skill-list';
 
-vi.mock('../../../src/api/skills.api', () => ({
-  fetchSkills: vi.fn(),
-  setSkillEnabled: vi.fn(),
-  deleteSkill: vi.fn(),
-  uploadSkill: vi.fn(),
-}));
+const skillPath = (skillId: string) => fillPath(ARTEMIS_API_PATHS.skill, { skillId });
+
+/** Artemis's skills routes, answering with `skills`; every other answer as given. */
+function stubSkills(skills: Skill[], routes: StubbedRoutes = {}) {
+  return stubFetch({ [`GET ${ARTEMIS_API_PATHS.skills}`]: () => Response.json(skills), ...routes });
+}
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const skillOf = (name: string, enabled: boolean): Skill => ({
@@ -36,10 +37,7 @@ function renderList() {
 
 describe('the skills list', () => {
   it('lists the account’s skills, the ones turned off marked', async () => {
-    vi.mocked(fetchSkills).mockResolvedValue([
-      skillOf('invoices', true),
-      skillOf('letters', false),
-    ]);
+    stubSkills([skillOf('invoices', true), skillOf('letters', false)]);
     renderList();
 
     expect(await screen.findByText('invoices')).toBeTruthy();
@@ -50,23 +48,32 @@ describe('the skills list', () => {
   });
 
   it('turns a skill off and removes one', async () => {
-    vi.mocked(fetchSkills).mockResolvedValue([skillOf('invoices', true)]);
-    vi.mocked(setSkillEnabled).mockResolvedValue(skillOf('invoices', false));
-    vi.mocked(deleteSkill).mockResolvedValue(undefined);
+    const changed: unknown[] = [];
+    let removed = false;
+    stubSkills([skillOf('invoices', true)], {
+      [`PATCH ${skillPath('skill-invoices')}`]: ({ init }) => {
+        changed.push(JSON.parse(String(init?.body)));
+        return Response.json(skillOf('invoices', false));
+      },
+      [`DELETE ${skillPath('skill-invoices')}`]: () => {
+        removed = true;
+        return new Response(null, { status: 204 });
+      },
+    });
     renderList();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Turn invoices off' }));
-    await waitFor(() => expect(setSkillEnabled).toHaveBeenCalledWith('skill-invoices', false));
+    await waitFor(() => expect(changed).toEqual([{ enabled: false }]));
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove invoices' }));
-    await waitFor(() =>
-      expect(deleteSkill).toHaveBeenCalledWith('skill-invoices', expect.anything()),
-    );
+    await waitFor(() => expect(removed).toBe(true));
   });
 
   it('shows why a skill couldn’t be removed', async () => {
-    vi.mocked(fetchSkills).mockResolvedValue([skillOf('invoices', true)]);
-    vi.mocked(deleteSkill).mockRejectedValue(new Error('Claude is unreachable.'));
+    stubSkills([skillOf('invoices', true)], {
+      [`DELETE ${skillPath('skill-invoices')}`]: () =>
+        Response.json({ error: { message: 'Claude is unreachable.' } }, { status: 502 }),
+    });
     renderList();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Remove invoices' }));
@@ -74,7 +81,7 @@ describe('the skills list', () => {
   });
 
   it('says when there is none yet', async () => {
-    vi.mocked(fetchSkills).mockResolvedValue([]);
+    stubSkills([]);
     renderList();
     expect(await screen.findByText('You have no skills yet')).toBeTruthy();
   });

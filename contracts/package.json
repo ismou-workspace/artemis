@@ -1,25 +1,56 @@
 {
   "name": "@ismou-workspace/artemis-contracts",
-  "version": "0.7.2",
-  "description": "The DTOs of the API of Ismou's Artemis app: its conversations, its answer stream (the AI SDK's UI messages) and its visual blocks.",
+  "version": "0.8.0",
+  "description": "The contracts of Ismou's Artemis app: its API's DTOs, its answer stream (the AI SDK's UI messages), its visual blocks; and its client (./client), shared by its web client and its mobile app.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
   },
   "scripts": {
     "build": "tsc --project tsconfig.build.json",
-    "typecheck": "tsc --project tsconfig.json"
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "vitest run"
   },
   "dependencies": {
     "@ismou-workspace/contracts": "catalog:",
     "ai": "catalog:",
     "zod": "catalog:"
   },
+  "peerDependencies": {
+    "@ismou-workspace/app-client": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "react": "catalog:",
+    "use-debounce": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@ismou-workspace/app-client": {
+      "optional": true
+    },
+    "@tanstack/react-query": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "use-debounce": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@ismou-workspace/app-client": "catalog:",
     "@ismou-workspace/tsconfig": "catalog:",
-    "typescript": "catalog:"
+    "@tanstack/react-query": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/react": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "use-debounce": "catalog:",
+    "vitest": "catalog:"
   },
   "repository": {
     "type": "git",
@@ -35,6 +66,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./client": {
+        "types": "./dist/client/index.d.ts",
+        "default": "./dist/client/index.js"
       }
     }
   }

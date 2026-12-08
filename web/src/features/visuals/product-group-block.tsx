@@ -1,10 +1,9 @@
 import type { ProductGroupBlock } from '@ismou-workspace/artemis-contracts';
+import { pictureUrl, useProductLookup } from '@ismou-workspace/artemis-contracts/client';
 import { Identity, Tile, TileGrid, TileMedia, TileTarget } from '@ismou-workspace/ui';
 import { ShoppingBagIcon } from '@phosphor-icons/react';
 import type * as React from 'react';
-import { pictureUrl } from '../../api/visuals.api';
 import { useMessages } from '../../translations';
-import { useProductLookup } from './use-visuals';
 
 type Product = ProductGroupBlock['products'][number];
 

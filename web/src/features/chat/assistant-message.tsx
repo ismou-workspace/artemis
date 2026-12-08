@@ -1,5 +1,13 @@
 import type { ArtemisUIMessage } from '@ismou-workspace/artemis-contracts';
 import {
+  confirmationsOf,
+  fileContentUrl,
+  filesOf,
+  segmentsOf,
+  sourcesOf,
+  textOf,
+} from '@ismou-workspace/artemis-contracts/client';
+import {
   AttachmentChip,
   Caption,
   ChatMessage,
@@ -12,12 +20,10 @@ import {
 import { ArrowClockwiseIcon, CheckIcon, CopyIcon } from '@phosphor-icons/react';
 import type * as React from 'react';
 import { useMemo } from 'react';
-import { fileContentUrl } from '../../api/files.api';
 import { useMessages } from '../../translations';
 import { AnswerActivity } from './answer-activity';
 import { AnswerMarkdown } from './answer-markdown';
 import { ChangeConfirmation } from './change-confirmation';
-import { confirmationsOf, filesOf, segmentsOf, sourcesOf, textOf } from './message-parts';
 import { MessageVersions } from './message-versions';
 
 export interface AssistantMessageViewProps {

@@ -61,11 +61,29 @@ export function toConversationListing(record: ConversationRecord): ConversationL
   };
 }
 
-export function createConversationRepository(database: ArtemisDatabase) {
+/** What only Artemis reads of a conversation: its clients show none of it. */
+const UNSHOWN_CHANGES: ReadonlySet<keyof ConversationChanges> = new Set([
+  'containerId',
+  'skills',
+  'keptAliveAt',
+]);
+
+export interface ConversationRepositoryOptions {
+  /**
+   * Told each time an account's conversations change as its clients show them (a conversation
+   * started, renamed, moved, answered, deleted): they read them again.
+   */
+  changed?: (accountId: string) => void;
+}
+
+export function createConversationRepository(
+  database: ArtemisDatabase,
+  { changed = () => {} }: ConversationRepositoryOptions = {},
+) {
   return {
     create(conversation: NewConversation): ConversationRecord {
       const now = new Date();
-      return database
+      const record = database
         .insert(conversations)
         .values({
           ...conversation,
@@ -75,6 +93,8 @@ export function createConversationRepository(database: ArtemisDatabase) {
         })
         .returning()
         .get();
+      changed(record.accountId);
+      return record;
     },
 
     find(conversationId: string): ConversationRecord | undefined {
@@ -123,20 +143,36 @@ export function createConversationRepository(database: ArtemisDatabase) {
     },
 
     update(conversationId: string, changes: ConversationChanges): void {
-      database.update(conversations).set(changes).where(eq(conversations.id, conversationId)).run();
+      const updated = database
+        .update(conversations)
+        .set(changes)
+        .where(eq(conversations.id, conversationId))
+        .returning({ accountId: conversations.accountId })
+        .get();
+      const shown = Object.keys(changes).some(
+        (key) => !UNSHOWN_CHANGES.has(key as keyof ConversationChanges),
+      );
+      if (updated && shown) changed(updated.accountId);
     },
 
     /** Takes the project's conversations out of it: the project is deleted. */
     clearProject(projectId: string): void {
-      database
+      const cleared = database
         .update(conversations)
         .set({ projectId: null })
         .where(eq(conversations.projectId, projectId))
-        .run();
+        .returning({ accountId: conversations.accountId })
+        .all();
+      for (const accountId of new Set(cleared.map((row) => row.accountId))) changed(accountId);
     },
 
     delete(conversationId: string): void {
-      database.delete(conversations).where(eq(conversations.id, conversationId)).run();
+      const deleted = database
+        .delete(conversations)
+        .where(eq(conversations.id, conversationId))
+        .returning({ accountId: conversations.accountId })
+        .get();
+      if (deleted) changed(deleted.accountId);
     },
   };
 }

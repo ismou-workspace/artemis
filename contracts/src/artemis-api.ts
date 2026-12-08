@@ -3,6 +3,7 @@ import {
   AssistantValueSchema,
   EntityPointerSchema,
   EntityRefSchema,
+  type LiveTopic,
   PageActionNameSchema,
   PageContextSchema,
   WebUrlSchema,
@@ -108,6 +109,17 @@ export const ARTEMIS_API_PATHS = {
 } as const;
 
 /** How much Claude thinks before it answers, from the quickest to the most thorough. */
+/**
+ * The live-update topics of Artemis's own data (see the SDK's live updates): each is the root of
+ * its query keys in the clients, reported by the server when that data changes for the account.
+ */
+export const ARTEMIS_TOPICS = {
+  /** The account's conversations: the list, each one, its messages. */
+  conversations: 'conversations',
+  /** The account's projects and their files. */
+  projects: 'projects',
+} as const satisfies Record<string, LiveTopic>;
+
 export const EFFORTS = ['low', 'medium', 'high', 'max'] as const;
 
 export const EffortSchema = z.enum(EFFORTS);

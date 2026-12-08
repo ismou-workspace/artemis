@@ -1,4 +1,5 @@
 import type { ConversationSummary } from '@ismou-workspace/artemis-contracts';
+import { useDeleteConversation } from '@ismou-workspace/artemis-contracts/client';
 import {
   Button,
   Dialog,
@@ -11,7 +12,6 @@ import {
   ErrorAlert,
 } from '@ismou-workspace/ui';
 import { useMessages } from '../../translations';
-import { useDeleteConversation } from './use-conversations';
 
 export interface DeleteConversationDialogProps {
   conversation: ConversationSummary;

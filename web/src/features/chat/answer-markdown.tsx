@@ -3,10 +3,10 @@ import {
   FILE_LINK_SCHEME,
   type Source,
 } from '@ismou-workspace/artemis-contracts';
+import { fileContentUrl } from '@ismou-workspace/artemis-contracts/client';
 import { SourceBadge } from '@ismou-workspace/ui';
 import { Markdown, type MarkdownLink } from '@ismou-workspace/ui/markdown';
 import { useCallback } from 'react';
-import { fileContentUrl } from '../../api/files.api';
 import { VISUAL_BLOCKS } from '../visuals/visual-blocks';
 
 /** The name a link of the answer gives a file it made (`artemis-file:report.pdf`). */

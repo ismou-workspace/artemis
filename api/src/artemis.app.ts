@@ -3,7 +3,7 @@ import {
   createPlatform,
   type PlatformConfig,
 } from '@ismou-workspace/app-server';
-import { KEEP_ALIVE_INTERVAL_MS } from '@ismou-workspace/artemis-contracts';
+import { ARTEMIS_TOPICS, KEEP_ALIVE_INTERVAL_MS } from '@ismou-workspace/artemis-contracts';
 import {
   createApiApp,
   createSilentLogger,
@@ -132,7 +132,10 @@ export function createArtemisApp({
   });
   settingsService.seed(config.serviceSeeds);
 
-  const conversations = createConversationRepository(database);
+  const conversations = createConversationRepository(database, {
+    // The platform is made below: no conversation changes before a request comes.
+    changed: (accountId) => void platform.changes.topic(accountId, ARTEMIS_TOPICS.conversations),
+  });
   const messages = createMessageRepository(database);
   const interrupted = messages.failRunning(INTERRUPTED_ANSWER_ERROR);
   if (interrupted > 0) log.warn({ count: interrupted }, 'Answers were interrupted by a restart.');
@@ -189,6 +192,7 @@ export function createArtemisApp({
     conversations,
     storage: storage ?? platform.storage,
     claudeFiles,
+    changes: platform.changes,
     logger: log,
   });
   const conversationService = createConversationService({

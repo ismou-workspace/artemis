@@ -1,3 +1,4 @@
+import { TOOL_STEP_MESSAGES } from '@ismou-workspace/artemis-contracts/client';
 import type { Translation } from '@ismou-workspace/translations';
 import type { ArtemisMessages } from './en';
 
@@ -161,35 +162,7 @@ export const fr: Translation<ArtemisMessages> = {
       duration: (seconds: number) =>
         seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`,
     },
-    tools: {
-      searched: (query: string) => `Recherche « ${query} »`,
-      read: (site: string) => `Lecture de ${site}`,
-      ranCode: 'Exécution de code',
-      ran: (command: string) => `Exécution de ${command}`,
-      opened: (name: string) => `Ouverture de ${name}`,
-      wrote: (name: string) => `Écriture de ${name}`,
-      edited: (name: string) => `Modification de ${name}`,
-      memoryLooked: 'Consultation de la mémoire',
-      memoryRead: (name: string) => `Lecture de ${name} en mémoire`,
-      memoryWrote: (name: string) => `Mémorisé dans ${name}`,
-      memoryForgot: (name: string) => `${name} oublié`,
-      memoryRenamed: (from: string, to: string) => `${from} renommé en ${to} en mémoire`,
-      savedToProject: (name: string) => `${name} enregistré dans le projet`,
-      drewImage: (name: string) => `Création de l’image ${name}`,
-      used: (tool: string) => `Utilisation de ${tool}`,
-      exitCode: (code: number) => `La commande s’est terminée avec le code ${code}.`,
-      entities: 'éléments',
-      foundEntities: (plural: string) => `Consultation de vos ${plural}`,
-      searchedEntities: (plural: string, query: string) =>
-        `Recherche de « ${query} » dans vos ${plural}`,
-      readEntity: (plural: string) => `Lecture d’un élément de vos ${plural}`,
-      readEntityFile: (plural: string) => `Lecture du contenu d’un élément de vos ${plural}`,
-      describedType: (plural: string) => `Examen du contenu des ${plural}`,
-      createdEntity: (plural: string) => `Ajout à vos ${plural}`,
-      updatedEntity: (plural: string) => `Modification d’un élément de vos ${plural}`,
-      deletedEntity: (plural: string) => `Suppression d’un élément de vos ${plural}`,
-      ranPageAction: (action: string) => `Action sur la page : ${action}`,
-    },
+    tools: TOOL_STEP_MESSAGES.fr,
     confirmation: {
       titles: {
         create: 'Ajouter ceci ?',

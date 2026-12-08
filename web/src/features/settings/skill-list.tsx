@@ -1,5 +1,10 @@
 import type { Skill } from '@ismou-workspace/artemis-contracts';
 import {
+  useDeleteSkill,
+  useSetSkillEnabled,
+  useSkills,
+} from '@ismou-workspace/artemis-contracts/client';
+import {
   Badge,
   Button,
   EmptyState,
@@ -12,7 +17,6 @@ import {
 } from '@ismou-workspace/ui';
 import { PuzzlePieceIcon, ToggleLeftIcon, ToggleRightIcon, TrashIcon } from '@phosphor-icons/react';
 import { useMessages } from '../../translations';
-import { useDeleteSkill, useSetSkillEnabled, useSkills } from './use-skills';
 
 interface SkillRowProps {
   skill: Skill;

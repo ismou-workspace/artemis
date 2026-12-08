@@ -4,6 +4,11 @@ import {
   MemoryFileInputSchema,
 } from '@ismou-workspace/artemis-contracts';
 import {
+  memoryFileName,
+  useMemoryFile,
+  useWriteMemoryFile,
+} from '@ismou-workspace/artemis-contracts/client';
+import {
   Button,
   Dialog,
   DialogClose,
@@ -21,8 +26,6 @@ import {
 import { parseForm } from '@ismou-workspace/web-kit';
 import { type FormEvent, useState } from 'react';
 import { useMessages } from '../../translations';
-import { memoryFileName } from './memory-file-name';
-import { useMemoryFile, useWriteMemoryFile } from './use-memories';
 
 interface MemoryFileFormProps {
   file: MemoryFile;

@@ -3,6 +3,14 @@ import {
   type Effort,
   MAX_ATTACHMENT_BYTES,
 } from '@ismou-workspace/artemis-contracts';
+import {
+  type Attachments,
+  type EntityAttachments,
+  fileContentUrl,
+  type PendingAttachment,
+  transcribe,
+  useCapabilities,
+} from '@ismou-workspace/artemis-contracts/client';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
   AppLogo,
@@ -17,14 +25,10 @@ import {
 } from '@ismou-workspace/ui';
 import type * as React from 'react';
 import { useMemo, useState } from 'react';
-import { fileContentUrl } from '../../api/files.api';
-import { transcribe } from '../../api/transcriptions.api';
 import { useMessages } from '../../translations';
-import { useCapabilities } from '../settings/use-capabilities';
 import { AttachMenu } from './attach-menu';
 import { EffortSelect } from './effort-select';
-import type { Attachments, PendingAttachment } from './use-attachments';
-import type { EntityAttachments } from './use-entity-attachments';
+import { pickedFile } from './picked-file';
 
 /** What the composer sends. */
 export interface ComposedMessage {
@@ -117,7 +121,7 @@ export function MessageComposer({
   const [text, setText] = useState('');
   const refusal = useRefusal(attachments.attachments);
   const picker = useFilePicker({
-    onPick: (picked) => attachments.add(picked.map(({ file }) => file)),
+    onPick: (picked) => attachments.add(picked.map(({ file }) => pickedFile(file))),
   });
   const something =
     text.trim() !== '' || attachments.attachments.length > 0 || entities.entities.length > 0;
@@ -156,7 +160,7 @@ export function MessageComposer({
         running={running}
         onStop={onStop}
         canSubmit={something && attachments.ready && !disabled}
-        onPasteFiles={attachments.add}
+        onPasteFiles={(files) => attachments.add(files.map(pickedFile))}
         dictation={dictation}
         placeholder={bar?.placeholder ?? t.placeholder}
         layout={bar ? 'bar' : 'stacked'}

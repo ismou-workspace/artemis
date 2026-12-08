@@ -1,5 +1,10 @@
 import type { ConversationSummary, Project } from '@ismou-workspace/artemis-contracts';
 import {
+  useConversations,
+  useProjects,
+  useUpdateConversation,
+} from '@ismou-workspace/artemis-contracts/client';
+import {
   Button,
   ColorDot,
   EntityMenu,
@@ -28,14 +33,8 @@ import { ARTEMIS_WEB_PATHS, conversationPath, projectPath } from '../../app.path
 import { useMessages } from '../../translations';
 import { DeleteConversationDialog } from '../conversations/delete-conversation-dialog';
 import { RenameConversationDialog } from '../conversations/rename-conversation-dialog';
-import {
-  useConversations,
-  useConversationsOnReturn,
-  useUpdateConversation,
-} from '../conversations/use-conversations';
 import { DeleteProjectDialog } from '../projects/delete-project-dialog';
 import { ProjectDialog } from '../projects/project-dialog';
-import { useProjects } from '../projects/use-projects';
 
 /** What a menu of the sidebar opened. */
 type Opened =
@@ -167,7 +166,6 @@ export function ConversationNavigation() {
   const openId = useMatch(ARTEMIS_WEB_PATHS.conversation)?.params.conversationId;
   const openProjectId = useMatch(ARTEMIS_WEB_PATHS.project)?.params.projectId;
   const conversations = useConversations().data;
-  useConversationsOnReturn();
   const projects = useProjects().data;
   const [opened, setOpened] = useState<Opened>();
   const close = (open: boolean) => {

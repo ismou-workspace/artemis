@@ -1,13 +1,19 @@
 import { partTiming } from '@ismou-workspace/artemis-contracts';
+import {
+  type ActivityPart,
+  describeToolStep,
+  type ReasoningPart,
+  reachesEntities,
+  useTypePlurals,
+} from '@ismou-workspace/artemis-contracts/client';
+import { useLocale } from '@ismou-workspace/translations/react';
 import { ChatActivity, ChatActivityStep } from '@ismou-workspace/ui';
 import { Markdown } from '@ismou-workspace/ui/markdown';
 import { LightbulbIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { useMessages } from '../../translations';
 import type { ArtemisMessages } from '../../translations/en';
-import type { ActivityPart, ReasoningPart } from './message-parts';
-import { reachesEntities, ToolStep, toolTitle } from './tool-step';
-import { useTypePlurals } from './use-type-plurals';
+import { ToolStep } from './tool-step';
 
 type ActivityMessages = ArtemisMessages['chat']['activity'];
 
@@ -76,7 +82,7 @@ export function AnswerActivity({ parts, active, startedAt }: AnswerActivityProps
   const messages = useMessages().chat;
   const t = messages.activity;
   const now = useNow(active);
-  const plural = useTypePlurals(reachesEntities(parts));
+  const plural = useTypePlurals(reachesEntities(parts), useLocale());
 
   const start = timeOf(startedAt) ?? timeOf(parts[0] && partTiming(parts[0]).startedAt);
   const ends = parts.flatMap((part) => {
@@ -94,7 +100,7 @@ export function AnswerActivity({ parts, active, startedAt }: AnswerActivityProps
       ? undefined
       : last.type === 'reasoning'
         ? thoughtTitle(last, active, now, t)
-        : toolTitle(last, messages.tools, plural);
+        : describeToolStep(last, messages.tools, plural).title;
 
   return (
     <ChatActivity title={title} active={active} current={current}>

@@ -4,6 +4,7 @@ export {
   ANSWER_STATUSES,
   type AnswerStatus,
   ARTEMIS_API_PATHS,
+  ARTEMIS_TOPICS,
   type AttachedEntity,
   AttachedEntitySchema,
   type BranchSelection,

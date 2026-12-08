@@ -4,10 +4,9 @@ import {
   type ImageResult,
   MAX_IMAGE_RESULTS,
 } from '@ismou-workspace/artemis-contracts';
+import { pictureUrl, useImageSearches } from '@ismou-workspace/artemis-contracts/client';
 import { PictureStrip, PictureStripSkeleton } from '@ismou-workspace/ui';
-import { pictureUrl } from '../../api/visuals.api';
 import { useMessages } from '../../translations';
-import { useImageSearches } from './use-visuals';
 
 /** Each shape of tiles, as a width over a height. */
 const RATIOS: Record<ImageAspectRatio, number> = { '1:1': 1, '5:4': 5 / 4, '16:9': 16 / 9 };

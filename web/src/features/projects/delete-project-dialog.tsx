@@ -1,4 +1,5 @@
 import type { Project } from '@ismou-workspace/artemis-contracts';
+import { useDeleteProject } from '@ismou-workspace/artemis-contracts/client';
 import {
   Button,
   Dialog,
@@ -11,7 +12,6 @@ import {
   ErrorAlert,
 } from '@ismou-workspace/ui';
 import { useMessages } from '../../translations';
-import { useDeleteProject } from './use-projects';
 
 export interface DeleteProjectDialogProps {
   project: Project;

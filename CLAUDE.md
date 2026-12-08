@@ -4,7 +4,7 @@ An app of Ismou. An assistant to talk with, its conversations grouped in project
 
 - `api/`: its server (Hono, `@ismou-workspace/app-server`), which serves the built web client
 - `web/`: its web client (Vite, React, `@ismou-workspace/app-react`, `@ismou-workspace/ui`)
-- `contracts/`: `@ismou-workspace/artemis-contracts`, its own API's DTOs and visual blocks, shared by `api/` and `web/`, published on npm with each release for the mobile app
+- `contracts/`: `@ismou-workspace/artemis-contracts`, its own API's DTOs and visual blocks, shared by `api/` and `web/`; and its client (`./client`, `contracts/src/client`: the API's calls and hooks, the answer streams), shared by `web/` and the mobile app. Published on npm with each release
 - `ismou-app.json`, `icon.svg`: how the marketplace shows it (`pnpm package` adds its bundle)
 - `Dockerfile`: to run it on a server of its own
 
@@ -40,6 +40,7 @@ The Git Bash shell can't run pnpm (its PATH points at the wrong Node): use it fo
 - The platform's packages come from npm (`@ismou-workspace/*`, versions in `pnpm-workspace.yaml`'s catalog): a change to them goes to the SDK first and is released. `.github/workflows/sdk-refresh.yml` takes releases within the catalog's ranges by itself, hourly, and releases the result as a patch version (calling `release.yml`: a tag pushed with `GITHUB_TOKEN` triggers no workflow); a release out of a range is bumped in the catalog by hand.
 - Claude's tools (`chat-tools.ts`) are Anthropic's own (web search, web fetch, code execution) and Artemis's (memory, `save_to_project`, `generate_image`), whose input is checked against its schema before it runs.
 - Skills (`modules/skills`) go to Anthropic's Skills API; a conversation is given Anthropic's and the person's own, each pinned to its version when it starts.
+- The clients' data (calls, hooks, query keys, streams) lives in `contracts/src/client`, never in `web/`: the mobile app uses it too. Changes of an account's conversations and projects reach its clients as live topics (`ARTEMIS_TOPICS`), reported by the conversation repository and the project service.
 - The search (`modules/search`, `GET /api/search`) finds conversations by title and messages through `message_search`, an FTS5 index the message repository keeps in sync (see `docs/artemis.md`).
 - A conversation keeps the system prompt, tools and skills it started with, and each message's context as it was first written: change them for new conversations only.
 - Tests reach no outside service: `createArtemisTest` (`api/test/support`) gives fakes of Claude (its Files and Skills APIs too), Brave, Groq, OpenAI, the web, the core storage and the core's entities (`fake-entity-core.ts`).

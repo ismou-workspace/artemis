@@ -1,15 +1,16 @@
 import { KEEP_ALIVE_INTERVAL_MS, type TemporaryMode } from '@ismou-workspace/artemis-contracts';
+import { keepConversationAlive } from '@ismou-workspace/artemis-contracts/client';
 import { cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { keepConversationAlive } from '../../../src/api/conversations.api';
 import {
   TemporaryChatControls,
   TemporaryChatNote,
   useKeepAlive,
 } from '../../../src/features/chat/temporary-chat';
 
-vi.mock('../../../src/api/conversations.api', () => ({
+vi.mock('@ismou-workspace/artemis-contracts/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@ismou-workspace/artemis-contracts/client')>()),
   keepConversationAlive: vi.fn(() => Promise.resolve()),
 }));
 

@@ -1,4 +1,5 @@
 import { EntityPickerDialog, useEntityProviders, useEntityTypes } from '@ismou-workspace/app-react';
+import type { EntityAttachments, OfferedType } from '@ismou-workspace/artemis-contracts/client';
 import { entityTypeMessages } from '@ismou-workspace/contracts';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
@@ -13,7 +14,6 @@ import {
 import { PlusIcon, UploadSimpleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useMessages } from '../../translations';
-import type { EntityAttachments, OfferedType } from './use-entity-attachments';
 
 /**
  * The types the `+` menu offers: those with a provider the person consented to (it keeps their

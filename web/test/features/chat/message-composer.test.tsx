@@ -1,5 +1,6 @@
 import { PlatformProvider, relayed } from '@ismou-workspace/app-react';
 import { ARTEMIS_API_PATHS } from '@ismou-workspace/artemis-contracts';
+import { useAttachments, useEntityAttachments } from '@ismou-workspace/artemis-contracts/client';
 import {
   APP_PROTOCOL_PATHS,
   type AppSessionState,
@@ -19,8 +20,6 @@ import {
   type ComposerBar,
   MessageComposer,
 } from '../../../src/features/chat/message-composer';
-import { useAttachments } from '../../../src/features/chat/use-attachments';
-import { useEntityAttachments } from '../../../src/features/chat/use-entity-attachments';
 
 const ADA = '1f0c6a52-8a39-4c43-9d55-0f6c1b0e2a11';
 

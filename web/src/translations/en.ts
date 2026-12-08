@@ -1,4 +1,5 @@
 import type { Effort, EntityChangeOperation, Service } from '@ismou-workspace/artemis-contracts';
+import { TOOL_STEP_MESSAGES } from '@ismou-workspace/artemis-contracts/client';
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
@@ -163,35 +164,7 @@ export const en = {
       duration: (seconds: number) =>
         seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
     },
-    tools: {
-      searched: (query: string) => `Searched “${query}”`,
-      read: (site: string) => `Read ${site}`,
-      ranCode: 'Ran code',
-      ran: (command: string) => `Ran ${command}`,
-      opened: (name: string) => `Opened ${name}`,
-      wrote: (name: string) => `Wrote ${name}`,
-      edited: (name: string) => `Edited ${name}`,
-      memoryLooked: 'Looked through its memory',
-      memoryRead: (name: string) => `Recalled ${name}`,
-      memoryWrote: (name: string) => `Remembered in ${name}`,
-      memoryForgot: (name: string) => `Forgot ${name}`,
-      memoryRenamed: (from: string, to: string) => `Renamed ${from} to ${to} in its memory`,
-      savedToProject: (name: string) => `Saved ${name} to the project`,
-      drewImage: (name: string) => `Drew ${name}`,
-      used: (tool: string) => `Used ${tool}`,
-      exitCode: (code: number) => `Ended with code ${code}.`,
-      /** A type's plural, lowercase, when it isn't known: "entities". */
-      entities: 'entities',
-      foundEntities: (plural: string) => `Looked through your ${plural}`,
-      searchedEntities: (plural: string, query: string) => `Searched your ${plural} for “${query}”`,
-      readEntity: (plural: string) => `Read one of your ${plural}`,
-      readEntityFile: (plural: string) => `Read the content of one of your ${plural}`,
-      describedType: (plural: string) => `Looked at what ${plural} hold`,
-      createdEntity: (plural: string) => `Added to your ${plural}`,
-      updatedEntity: (plural: string) => `Changed one of your ${plural}`,
-      deletedEntity: (plural: string) => `Deleted one of your ${plural}`,
-      ranPageAction: (action: string) => `Acted on the page: ${action}`,
-    },
+    tools: TOOL_STEP_MESSAGES.en,
     /** A change the person confirms before it is made. */
     confirmation: {
       titles: {

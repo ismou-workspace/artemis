@@ -1,9 +1,8 @@
 import type { ArtemisUIMessagePart, PageActionResult } from '@ismou-workspace/artemis-contracts';
+import { answerWait, openWaitsOf } from '@ismou-workspace/artemis-contracts/client';
 import type { AssistantValueSchema } from '@ismou-workspace/contracts';
 import { useEffect, useRef } from 'react';
 import type { z } from 'zod';
-import { answerWait } from '../../api/conversations.api';
-import { openWaitsOf } from './message-parts';
 
 /** Runs an action of the page the dock is on: what came of it. */
 export type PageActionRunner = (

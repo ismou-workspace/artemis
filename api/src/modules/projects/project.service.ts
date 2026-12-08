@@ -1,5 +1,6 @@
-import type { CoreStorageClient } from '@ismou-workspace/app-server';
+import type { CoreChangesClient, CoreStorageClient } from '@ismou-workspace/app-server';
 import {
+  ARTEMIS_TOPICS,
   MAX_ATTACHMENT_BYTES,
   MAX_PROJECT_FILES,
   type Project,
@@ -34,6 +35,8 @@ export interface ProjectServiceOptions {
   /** Every file's content is a private file of this app on the core storage. */
   storage: Pick<CoreStorageClient, 'upload' | 'read' | 'delete'>;
   claudeFiles: Pick<ClaudeFiles, 'forget'>;
+  /** Tells the account's clients its projects changed (fire and forget). */
+  changes: Pick<CoreChangesClient, 'topic'>;
   logger: Logger;
 }
 
@@ -48,8 +51,11 @@ export function createProjectService({
   conversations,
   storage,
   claudeFiles,
+  changes,
   logger,
 }: ProjectServiceOptions) {
+  const changed = (accountId: string) => void changes.topic(accountId, ARTEMIS_TOPICS.projects);
+
   /** Deletes deleted files' contents; one that can't be deleted now stays there, logged. */
   async function discard(deleted: readonly DeletedFile[]): Promise<void> {
     const stored = deleted.map((file) => file.storedFileId);
@@ -102,6 +108,7 @@ export function createProjectService({
       size: stored.size,
       origin: file.origin,
     });
+    changed(project.accountId);
     if (replaced) await discard([replaced]);
     return toProjectFile(record);
   }
@@ -110,6 +117,7 @@ export function createProjectService({
     conversations.clearProject(project.id);
     const stored = files.deleteByProject(project.id);
     projects.delete(project.id);
+    changed(project.accountId);
     await discard(stored);
   }
 
@@ -126,13 +134,16 @@ export function createProjectService({
     },
 
     create(accountId: string, input: ProjectInput): Project {
-      return toProject(projects.create(accountId, normalized(input)));
+      const project = toProject(projects.create(accountId, normalized(input)));
+      changed(accountId);
+      return project;
     },
 
     update(accountId: string, projectId: string, input: ProjectInput): Project {
       const record = getOwned(accountId, projectId);
       const updated = projects.update(record.id, normalized(input));
       if (!updated) throw projectNotFound();
+      changed(accountId);
       return toProject(updated);
     },
 
@@ -192,6 +203,7 @@ export function createProjectService({
     async removeFile(accountId: string, projectId: string, fileId: string): Promise<void> {
       const record = getOwnedFile(accountId, projectId, fileId);
       const stored = files.delete(record.id);
+      changed(accountId);
       if (stored) await discard([stored]);
     },
 

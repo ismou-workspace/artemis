@@ -1,4 +1,9 @@
 import type { MemoryFile } from '@ismou-workspace/artemis-contracts';
+import {
+  memoryFileName,
+  useForgetMemoryFile,
+  useMemoryFiles,
+} from '@ismou-workspace/artemis-contracts/client';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
   Button,
@@ -16,8 +21,6 @@ import { BrainIcon, TrashIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useMessages } from '../../translations';
 import { MemoryFileDialog } from './memory-file-dialog';
-import { memoryFileName } from './memory-file-name';
-import { useForgetMemoryFile, useMemoryFiles } from './use-memories';
 
 interface MemoryRowProps {
   file: MemoryFile;

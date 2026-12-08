@@ -6,24 +6,30 @@ import {
   type TemporaryMode,
   type TurnInput,
 } from '@ismou-workspace/artemis-contracts';
+import {
+  attachedEntitiesOf,
+  attachedFilesOf,
+  fileIdOf,
+  isRunning,
+  useAttachments,
+  useEntityAttachments,
+  usePreferences,
+  useSelectBranch,
+  useStopTurn,
+  useTurn,
+} from '@ismou-workspace/artemis-contracts/client';
 import { ChatThread, ErrorAlert, FileDropZone, Mascot, Stack } from '@ismou-workspace/ui';
 import type * as React from 'react';
 import { useState } from 'react';
-import { fileIdOf } from '../../api/files.api';
 import { useMessages } from '../../translations';
-import { useSelectBranch } from '../conversations/use-conversations';
-import { usePreferences } from '../settings/use-preferences';
 import { AssistantMessageView } from './assistant-message';
 import { LongConversationNote } from './long-conversation-note';
 import { type ComposedMessage, MessageComposer } from './message-composer';
-import { attachedEntitiesOf, attachedFilesOf, isRunning } from './message-parts';
 import { PersonMessageView } from './person-message';
+import { pickedFile } from './picked-file';
 import { TemporaryChatNote, useKeepAlive } from './temporary-chat';
-import { useAttachments } from './use-attachments';
-import { useEntityAttachments } from './use-entity-attachments';
 import { useMessageFocus } from './use-message-focus';
-import { useSendTurn, useStopTurn } from './use-send-turn';
-import { useTurn } from './use-turn';
+import { useSendTurn } from './use-send-turn';
 
 /** A message of the person sent again, its text edited: a new version, with what it carried. */
 function editOf(message: ArtemisUIMessage, text: string, effort: Effort | undefined): TurnInput {
@@ -121,7 +127,7 @@ export function ConversationChat({
     <FileDropZone
       label={t.dropFiles}
       disabled={!canSend}
-      onDrop={(picked) => attachments.add(picked.map(({ file }) => file))}
+      onDrop={(picked) => attachments.add(picked.map(({ file }) => pickedFile(file)))}
     >
       <ChatThread
         followKey={last?.id}

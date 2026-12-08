@@ -1,4 +1,9 @@
 import {
+  useCapabilities,
+  useConversations,
+  useProjects,
+} from '@ismou-workspace/artemis-contracts/client';
+import {
   Button,
   EmptyState,
   ErrorAlert,
@@ -12,11 +17,8 @@ import { Link, useParams } from 'react-router';
 import { ARTEMIS_WEB_PATHS } from '../app.paths';
 import { ChatIntro } from '../features/chat/chat-intro';
 import { ConversationChat } from '../features/chat/conversation-chat';
-import { useConversations } from '../features/conversations/use-conversations';
 import { ProjectConversations } from '../features/projects/project-conversations';
 import { ProjectFiles } from '../features/projects/project-files';
-import { useProjects } from '../features/projects/use-projects';
-import { useCapabilities } from '../features/settings/use-capabilities';
 import { useMessages } from '../translations';
 
 function ProjectContent({ projectId }: { projectId: string }) {

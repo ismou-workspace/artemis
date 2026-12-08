@@ -1,10 +1,12 @@
 import type { TurnPage } from '@ismou-workspace/artemis-contracts';
+import {
+  useCapabilities,
+  useConversation,
+  useKeepTurn,
+} from '@ismou-workspace/artemis-contracts/client';
 import { useMemo, useState } from 'react';
-import { useKeepTurn } from '../features/chat/use-turn';
-import { useConversation } from '../features/conversations/use-conversations';
 import { EmbedChat } from '../features/embed/embed-chat';
 import { useEmbedBridge } from '../features/embed/use-embed-bridge';
-import { useCapabilities } from '../features/settings/use-capabilities';
 
 /** Where the embed keeps its conversation: the tab's, so it follows the person across apps. */
 export const EMBED_CONVERSATION_KEY = 'artemis.embed.conversation';

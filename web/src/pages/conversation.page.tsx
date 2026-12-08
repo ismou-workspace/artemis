@@ -1,12 +1,14 @@
+import {
+  useCapabilities,
+  useConversation,
+  useKeepTurn,
+} from '@ismou-workspace/artemis-contracts/client';
 import { Button, EmptyState, ErrorAlert, Panel, Skeleton, Stack } from '@ismou-workspace/ui';
 import { ApiError } from '@ismou-workspace/web-kit';
 import { ChatsCircleIcon } from '@phosphor-icons/react';
 import { Link, useParams } from 'react-router';
 import { ARTEMIS_WEB_PATHS } from '../app.paths';
 import { ConversationChat } from '../features/chat/conversation-chat';
-import { useKeepTurn } from '../features/chat/use-turn';
-import { useConversation } from '../features/conversations/use-conversations';
-import { useCapabilities } from '../features/settings/use-capabilities';
 import { useMessages } from '../translations';
 
 const NOT_FOUND = 404;

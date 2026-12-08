@@ -1,11 +1,11 @@
 import { ARTEMIS_METADATA_KEY } from '@ismou-workspace/artemis-contracts';
+import type { ActivityPart } from '@ismou-workspace/artemis-contracts/client';
 import { createQueryClient } from '@ismou-workspace/web-kit';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render as renderPage, screen } from '@testing-library/react';
 import type * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnswerActivity } from '../../../src/features/chat/answer-activity';
-import type { ActivityPart } from '../../../src/features/chat/message-parts';
 
 /** Steps reaching entities read the types: the page holds a query client. */
 const render = (element: React.ReactElement) =>

@@ -1,5 +1,11 @@
 import { useEntityProviders, useEntityTypes } from '@ismou-workspace/app-react';
 import type { ArtemisUIMessage, MessageEntity } from '@ismou-workspace/artemis-contracts';
+import {
+  attachedEntitiesOf,
+  attachedFilesOf,
+  type FilePart,
+  textOf,
+} from '@ismou-workspace/artemis-contracts/client';
 import { entityTypeMessages } from '@ismou-workspace/contracts';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
@@ -19,7 +25,6 @@ import { appPath } from '@ismou-workspace/web-kit';
 import { CheckIcon, CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useMessages } from '../../translations';
-import { attachedEntitiesOf, attachedFilesOf, type FilePart, textOf } from './message-parts';
 import { MessageVersions } from './message-versions';
 
 /** Its files' small pictures: an image's own. */

@@ -6,6 +6,7 @@ import {
   type ProjectColor,
   ProjectInputSchema,
 } from '@ismou-workspace/artemis-contracts';
+import { useSaveProject } from '@ismou-workspace/artemis-contracts/client';
 import {
   Button,
   ColorDot,
@@ -26,7 +27,6 @@ import {
 import { parseForm } from '@ismou-workspace/web-kit';
 import { type FormEvent, useState } from 'react';
 import { useMessages } from '../../translations';
-import { useSaveProject } from './use-projects';
 
 interface ProjectFormProps {
   project?: Project;
