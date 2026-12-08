@@ -1,6 +1,10 @@
-import type { Conversation, ConversationUpdate } from '@ismou-workspace/artemis-contracts';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import type {
+  Conversation,
+  ConversationSummary,
+  ConversationUpdate,
+} from '@ismou-workspace/artemis-contracts';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect } from 'react';
 import {
   deleteConversation,
   fetchConversation,
@@ -23,27 +27,66 @@ export function useConversations() {
   });
 }
 
-/** A conversation, the version shown. */
+/**
+ * Reads the list again whenever the page comes back into view (its tab shown, its window
+ * focused): no list is pushed, and answers end meanwhile.
+ */
+export function useConversationsOnReturn() {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      // Both events come as a tab is shown again: one reading will do.
+      void queryClient.invalidateQueries(
+        { queryKey: conversationQueryKeys.list() },
+        { cancelRefetch: false },
+      );
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [queryClient]);
+}
+
+/** A conversation, the version shown. Shown, it is read: its answers are no longer new. */
 export function useConversation(conversationId: string | undefined) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: conversationQueryKeys.detail(conversationId ?? ''),
-    queryFn: ({ signal }) => fetchConversation(conversationId ?? '', signal),
+    queryFn: async ({ signal }) => {
+      const conversation = await fetchConversation(conversationId ?? '', signal);
+      // The server cleared its mark as it gave it.
+      queryClient.setQueryData<ConversationSummary[]>(conversationQueryKeys.list(), (list) =>
+        list?.map((summary) =>
+          summary.id === conversation.id && summary.unread
+            ? { ...summary, unread: false }
+            : summary,
+        ),
+      );
+      return conversation;
+    },
     // None for a conversation not started yet.
     enabled: conversationId !== undefined,
   });
 }
 
 /** Reads the conversation (and the list) again: after an answer, a rename, a deletion. */
+export async function refreshConversation(queryClient: QueryClient, conversationId?: string) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: conversationQueryKeys.list() }),
+    conversationId &&
+      queryClient.invalidateQueries({ queryKey: conversationQueryKeys.detail(conversationId) }),
+  ]);
+}
+
+/** `refreshConversation`, in the page's query client. */
 export function useRefreshConversation() {
   const queryClient = useQueryClient();
   return useCallback(
-    async (conversationId?: string) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: conversationQueryKeys.list() }),
-        conversationId &&
-          queryClient.invalidateQueries({ queryKey: conversationQueryKeys.detail(conversationId) }),
-      ]);
-    },
+    (conversationId?: string) => refreshConversation(queryClient, conversationId),
     [queryClient],
   );
 }

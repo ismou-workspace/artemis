@@ -1,5 +1,5 @@
 import { type AnswerStatus, DEFAULT_EFFORT, type Effort } from '@ismou-workspace/artemis-contracts';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { createMessageSearchRepository } from '../search/message-search.repository';
 import { messageSearchEntries } from '../search/message-search-entry.entity';
@@ -12,6 +12,8 @@ interface MessageRecordBase {
   conversationId: string;
   parentId: string | null;
   createdAt: Date;
+  /** When the version shown last went through it. */
+  visitedAt: Date | null;
 }
 
 /** A person's message, as stored. */
@@ -43,6 +45,7 @@ function toRecord(row: MessageRow): MessageRecord {
     conversationId: row.conversationId,
     parentId: row.parentId,
     createdAt: row.createdAt,
+    visitedAt: row.visitedAt,
   };
   if (row.author === 'person') {
     return { ...base, author: 'person', content: row.content as PersonContent };
@@ -89,6 +92,7 @@ export function createMessageRepository(database: ArtemisDatabase) {
           id: row.id,
           author: 'person',
           createdAt: row.createdAt,
+          visitedAt: null,
         };
         index(record);
         return record;
@@ -119,6 +123,7 @@ export function createMessageRepository(database: ArtemisDatabase) {
         error: null,
         content,
         createdAt: row.createdAt,
+        visitedAt: null,
       };
     },
 
@@ -157,6 +162,16 @@ export function createMessageRepository(database: ArtemisDatabase) {
         .orderBy(asc(messages.createdAt))
         .all()
         .map(toRecord);
+    },
+
+    /** The version shown goes through these messages now. */
+    markVisited(messageIds: readonly string[], at = new Date()): void {
+      if (messageIds.length === 0) return;
+      database
+        .update(messages)
+        .set({ visitedAt: at })
+        .where(inArray(messages.id, [...messageIds]))
+        .run();
     },
 
     /**

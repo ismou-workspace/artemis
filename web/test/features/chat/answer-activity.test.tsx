@@ -1,10 +1,11 @@
-import { TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
+import { ARTEMIS_METADATA_KEY } from '@ismou-workspace/artemis-contracts';
 import { createQueryClient } from '@ismou-workspace/web-kit';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render as renderPage, screen } from '@testing-library/react';
 import type * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ActivityPart, AnswerActivity } from '../../../src/features/chat/answer-activity';
+import { AnswerActivity } from '../../../src/features/chat/answer-activity';
+import type { ActivityPart } from '../../../src/features/chat/message-parts';
 
 /** Steps reaching entities read the types: the page holds a query client. */
 const render = (element: React.ReactElement) =>
@@ -15,23 +16,37 @@ const START = Date.parse('2026-12-06T10:00:00.000Z');
 /** The instant `seconds` after the answer's start. */
 const at = (seconds: number) => new Date(START + seconds * 1000).toISOString();
 
-const thought = (from: number, to: number | null): ActivityPart => ({
-  kind: 'thinking',
-  text: 'Which engine?',
-  startedAt: at(from),
-  endedAt: to === null ? null : at(to),
+/** When a part was written, as its provider metadata says. */
+const timing = (from: number | null, to: number | null) => ({
+  [ARTEMIS_METADATA_KEY]: {
+    startedAt: from === null ? null : at(from),
+    endedAt: to === null ? null : at(to),
+  },
 });
 
-const search = (from: number, to: number | null): ActivityPart => ({
-  kind: 'tool',
-  id: `toolu_${from}`,
-  tool: TOOL_NAMES.webSearch,
-  input: { query: 'Analytical Engine' },
-  status: to === null ? 'running' : 'done',
-  result: null,
-  startedAt: at(from),
-  endedAt: to === null ? null : at(to),
+const thought = (from: number, to: number | null): ActivityPart => ({
+  type: 'reasoning',
+  text: 'Which engine?',
+  state: to === null ? 'streaming' : 'done',
+  providerMetadata: timing(from, to),
 });
+
+const search = (from: number, to: number | null): ActivityPart => {
+  const call = {
+    type: 'tool-web_search',
+    toolCallId: `srvtoolu_${from}`,
+    input: { query: 'Analytical Engine' },
+    providerExecuted: true,
+    callProviderMetadata: timing(from, null),
+  } as const;
+  if (to === null) return { ...call, state: 'input-available' };
+  return {
+    ...call,
+    state: 'output-available',
+    output: { output: null, exitCode: null, sources: [], files: [], error: null },
+    resultProviderMetadata: timing(null, to),
+  };
+};
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });

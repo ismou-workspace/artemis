@@ -18,7 +18,7 @@ import { createEntityTools, type EntityToolsOptions } from './entity-tool-runner
 import { type ToolHandler, withInput } from './tool-input';
 import { failed, succeeded, type ToolOutcome } from './tool-outcome';
 
-/** The tools reaching the person's entities and page: they need the person's app session. */
+/** The tools reaching the person's entities and page: only conversations that have them. */
 const ENTITY_TOOL_NAMES: ReadonlySet<string> = new Set([
   TOOL_NAMES.findEntities,
   TOOL_NAMES.readEntity,
@@ -162,7 +162,7 @@ export function createToolRunner({
       const handler = handlers[name];
       if (!handler && ENTITY_TOOL_NAMES.has(name)) {
         return failed(
-          'The person writes from an app that can’t reach their other apps (a native client): nothing was done. Tell them to ask from Artemis’s web pages.',
+          'This conversation can’t reach the person’s other apps (it started without them): nothing was done. Tell them to ask in a new conversation.',
         );
       }
       if (!handler) return failed(`There is no tool named ${name}.`);

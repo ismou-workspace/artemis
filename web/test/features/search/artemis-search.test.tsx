@@ -27,6 +27,8 @@ const GARDEN = {
   projectId: 'home',
   temporary: null,
   updatedAt: '2026-11-02T10:00:00.000Z',
+  running: false,
+  unread: false,
 };
 
 const RECENT: SearchResults = {

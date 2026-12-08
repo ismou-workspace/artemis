@@ -1,17 +1,13 @@
-import type { AssistantPart } from '@ismou-workspace/artemis-contracts';
+import { partTiming } from '@ismou-workspace/artemis-contracts';
 import { ChatActivity, ChatActivityStep } from '@ismou-workspace/ui';
 import { Markdown } from '@ismou-workspace/ui/markdown';
 import { LightbulbIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { useMessages } from '../../translations';
 import type { ArtemisMessages } from '../../translations/en';
+import type { ActivityPart, ReasoningPart } from './message-parts';
 import { reachesEntities, ToolStep, toolTitle } from './tool-step';
 import { useTypePlurals } from './use-type-plurals';
-
-/** What the assistant does on its way to its text: thinking, running tools. */
-export type ActivityPart = Exclude<AssistantPart, { kind: 'text' }>;
-
-type ThinkingPart = Extract<AssistantPart, { kind: 'thinking' }>;
 
 type ActivityMessages = ArtemisMessages['chat']['activity'];
 
@@ -34,9 +30,10 @@ function useNow(live: boolean): number {
 }
 
 /** A thought's title: "Thinking 3s" while it goes on, "Thought for 4s" once it ended. */
-function thoughtTitle(part: ThinkingPart, live: boolean, now: number, t: ActivityMessages) {
-  const start = timeOf(part.startedAt);
-  const end = timeOf(part.endedAt);
+function thoughtTitle(part: ReasoningPart, live: boolean, now: number, t: ActivityMessages) {
+  const { startedAt, endedAt } = partTiming(part);
+  const start = timeOf(startedAt);
+  const end = timeOf(endedAt);
   if (live && end === undefined) {
     return start === undefined ? t.thinking : t.thinkingFor(t.duration(secondsOf(now - start)));
   }
@@ -57,8 +54,8 @@ function activityTitle(
 ): string {
   if (active) return duration === undefined ? t.working : t.workingFor(duration);
   const [only] = parts;
-  if (parts.length === 1 && only?.kind === 'thinking') return thoughtTitle(only, false, now, t);
-  const thinkingOnly = parts.length > 0 && parts.every((part) => part.kind === 'thinking');
+  if (parts.length === 1 && only?.type === 'reasoning') return thoughtTitle(only, false, now, t);
+  const thinkingOnly = parts.length > 0 && parts.every((part) => part.type === 'reasoning');
   if (duration !== undefined) return thinkingOnly ? t.thoughtFor(duration) : t.workedFor(duration);
   return thinkingOnly ? t.thought : t.steps(parts.length);
 }
@@ -81,8 +78,11 @@ export function AnswerActivity({ parts, active, startedAt }: AnswerActivityProps
   const now = useNow(active);
   const plural = useTypePlurals(reachesEntities(parts));
 
-  const start = timeOf(startedAt) ?? timeOf(parts[0]?.startedAt);
-  const ends = parts.flatMap((part) => timeOf(part.endedAt ?? part.startedAt) ?? []);
+  const start = timeOf(startedAt) ?? timeOf(parts[0] && partTiming(parts[0]).startedAt);
+  const ends = parts.flatMap((part) => {
+    const timing = partTiming(part);
+    return timeOf(timing.endedAt ?? timing.startedAt) ?? [];
+  });
   const end = active ? now : ends.length > 0 ? Math.max(...ends) : undefined;
   const duration =
     start === undefined || end === undefined ? undefined : t.duration(secondsOf(end - start));
@@ -92,14 +92,14 @@ export function AnswerActivity({ parts, active, startedAt }: AnswerActivityProps
   const current =
     last === undefined
       ? undefined
-      : last.kind === 'thinking'
+      : last.type === 'reasoning'
         ? thoughtTitle(last, active, now, t)
         : toolTitle(last, messages.tools, plural);
 
   return (
     <ChatActivity title={title} active={active} current={current}>
       {parts.map((part, index) =>
-        part.kind === 'thinking' ? (
+        part.type === 'reasoning' ? (
           // Thoughts have no id: their place in the answer is theirs for good.
           <ChatActivityStep
             key={index}
@@ -109,7 +109,7 @@ export function AnswerActivity({ parts, active, startedAt }: AnswerActivityProps
             <Markdown>{part.text}</Markdown>
           </ChatActivityStep>
         ) : (
-          <ToolStep key={part.id} part={part} plural={plural} />
+          <ToolStep key={part.toolCallId} part={part} plural={plural} />
         ),
       )}
     </ChatActivity>

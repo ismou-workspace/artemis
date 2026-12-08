@@ -1,62 +1,79 @@
 import type { AppSession, Platform } from '@ismou-workspace/app-server';
 import {
   ARTEMIS_API_PATHS,
-  TURN_EVENT_NAME,
-  type TurnEvent,
+  type ArtemisUIMessageChunk,
   TurnInputSchema,
-  type TurnStarted,
   WaitAnswerSchema,
 } from '@ismou-workspace/artemis-contracts';
 import type { Account } from '@ismou-workspace/contracts';
 import { validate } from '@ismou-workspace/server-kit';
+import { UI_MESSAGE_STREAM_HEADERS } from 'ai';
+import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { ConversationParamsSchema } from '../conversations/conversation.routes';
 import type { ConversationService } from '../conversations/conversation.service';
 import type { Asker, TurnService } from './turn.service';
-import type { TurnRegistry } from './turn-registry';
+import type { FollowableTurn, TurnRegistry } from './turn-registry';
+import { createUIChunkWriter } from './ui-stream';
 
 /** How often a quiet stream says it is still there, so no proxy closes it. */
 const HEARTBEAT_INTERVAL_MS = 15_000;
 
 const encoder = new TextEncoder();
 const HEARTBEAT = encoder.encode(': still writing\n\n');
+const DONE = encoder.encode('data: [DONE]\n\n');
+
+/** A chunk, as a server-sent event. */
+const frame = (chunk: ArtemisUIMessageChunk) => `data: ${JSON.stringify(chunk)}\n\n`;
 
 /**
- * The turn's events as a server-sent event stream, each written once the page reads the last;
- * it ends after `end`, and stops following once the page goes.
+ * The answer being written, from its start, as the AI SDK's UI message stream (server-sent
+ * events, `[DONE]` last), each event written once the client read the last. Following stops when
+ * the client goes; the answer goes on.
  */
-function eventStream(events: AsyncGenerator<TurnEvent>, closed: AbortController) {
+function answerStream({ identity, follow }: FollowableTurn): ReadableStream<Uint8Array> {
+  const closed = new AbortController();
+  const events = follow(closed.signal);
+  const writer = createUIChunkWriter(identity.messageId, identity.metadata);
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  const end = (controller: ReadableStreamDefaultController<Uint8Array>) => {
+    clearInterval(heartbeat);
+    controller.enqueue(DONE);
+    controller.close();
+  };
   return new ReadableStream<Uint8Array>({
     start(controller) {
+      controller.enqueue(encoder.encode(writer.start().map(frame).join('')));
       heartbeat = setInterval(() => controller.enqueue(HEARTBEAT), HEARTBEAT_INTERVAL_MS);
     },
     async pull(controller) {
       const next = await events.next();
-      if (next.done) {
-        clearInterval(heartbeat);
-        controller.close();
-        return;
-      }
-      const data = JSON.stringify(next.value);
-      controller.enqueue(encoder.encode(`event: ${TURN_EVENT_NAME}\ndata: ${data}\n\n`));
+      if (next.done) return end(controller);
+      controller.enqueue(encoder.encode(writer.write(next.value).map(frame).join('')));
+      if (next.value.type === 'end') end(controller);
     },
-    cancel() {
+    async cancel() {
       clearInterval(heartbeat);
       closed.abort();
+      await events.return(undefined);
     },
   });
+}
+
+/** The answer's stream, as a response. */
+function answerResponse(context: Context, turn: FollowableTurn) {
+  return context.body(answerStream(turn), 200, UI_MESSAGE_STREAM_HEADERS);
 }
 
 /** A wait of a conversation's turn, as its answer names it. */
 const WaitParamsSchema = ConversationParamsSchema.extend({ waitId: z.string().min(1).max(100) });
 
-/** Who asks: the account, its app session (none for a native client) and what it granted. */
+/** Who asks: the account, its app session and what it granted. */
 function askerOf(
   current: { account: Account; permissions: readonly string[] },
-  session: AppSession | undefined,
+  session: AppSession,
 ): Asker {
   return {
     accountId: current.account.id,
@@ -73,7 +90,7 @@ export interface TurnRoutesOptions {
   requirePermissions: Platform['requirePermissions'];
 }
 
-/** Answers: started, followed as they are written, stopped. */
+/** Answers: started and streamed, followed again as they are written, stopped. */
 export function createTurnRoutes({
   turnService,
   conversationService,
@@ -81,19 +98,6 @@ export function createTurnRoutes({
   requirePermissions,
 }: TurnRoutesOptions) {
   return new Hono()
-    .post(
-      ARTEMIS_API_PATHS.conversations,
-      requirePermissions(),
-      validate('json', TurnInputSchema),
-      async (context) => {
-        const started = await turnService.start(
-          askerOf(context.get('current'), context.get('appSession')),
-          undefined,
-          context.req.valid('json'),
-        );
-        return context.json(started satisfies TurnStarted, 201);
-      },
-    )
     .post(
       ARTEMIS_API_PATHS.turns,
       requirePermissions(),
@@ -105,7 +109,7 @@ export function createTurnRoutes({
           context.req.valid('param').conversationId,
           context.req.valid('json'),
         );
-        return context.json(started satisfies TurnStarted, 201);
+        return answerResponse(context, started);
       },
     )
     .get(
@@ -117,13 +121,9 @@ export function createTurnRoutes({
           context.get('current').account.id,
           context.req.valid('param').conversationId,
         );
-        const closed = new AbortController();
-        const events = turns.follow(id, closed.signal);
-        if (!events) return context.body(null, 204);
-        return context.body(eventStream(events, closed), 200, {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-        });
+        const turn = turns.find(id);
+        if (!turn) return context.body(null, 204);
+        return answerResponse(context, turn);
       },
     )
     .delete(

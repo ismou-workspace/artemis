@@ -1,6 +1,5 @@
 import {
   ARTEMIS_API_PATHS,
-  type Conversation,
   MAX_MEMORY_FILE_LENGTH,
   MEMORY_PROFILE_LENGTH,
   MEMORY_PROFILE_PATH,
@@ -17,6 +16,7 @@ import {
 } from '../../../src/modules/memory/memory.service';
 import { createMemoryFileRepository } from '../../../src/modules/memory/memory-file.repository';
 import { createArtemisTest, GRACE } from '../../support/artemis-test-app';
+import { answerOf } from '../../support/ui-messages';
 
 const ACCOUNT = 'account';
 
@@ -214,12 +214,11 @@ describe('memory', () => {
         },
       ],
     });
-    const answer = conversation.messages.at(-1) as Extract<
-      Conversation['messages'][number],
-      { author: 'assistant' }
-    >;
-    expect(answer.parts).toContainEqual(
-      expect.objectContaining({ kind: 'tool', tool: TOOL_NAMES.memory }),
+    expect(answerOf(conversation).parts).toContainEqual(
+      expect.objectContaining({
+        type: `tool-${TOOL_NAMES.memory}`,
+        input: { command: 'create', path: '/memories/ada.md', file_text: 'Likes engines.' },
+      }),
     );
     expect((await listOf(test, ada)).map(({ path }) => path)).toEqual(['/memories/ada.md']);
   });

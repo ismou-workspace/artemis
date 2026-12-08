@@ -4,11 +4,9 @@ import type { CoreStorageClient } from '@ismou-workspace/app-server';
 import { createTestAppSession, createTestCore } from '@ismou-workspace/app-server/testing';
 import {
   ARTEMIS_API_PATHS,
+  type ArtemisUIMessageChunk,
   type Conversation,
-  TURN_EVENT_NAME,
-  type TurnEvent,
   type TurnInput,
-  type TurnStarted,
 } from '@ismou-workspace/artemis-contracts';
 import { type DelegablePermission, fillPath, type StoredFile } from '@ismou-workspace/contracts';
 import { createSecretBox, IN_MEMORY_DATABASE, loadSecretKey } from '@ismou-workspace/server-kit';
@@ -444,6 +442,37 @@ export interface ArtemisTestOptions {
  * answering from a script (with its Files and Skills APIs), Brave Search, Groq, OpenAI and the
  * open web answering what each test says.
  */
+/**
+ * The UI message chunks of an answer's stream, `[DONE]` and heartbeats left out: all of them, or
+ * up to the first that `until` matches, the stream then left.
+ */
+export async function readChunks(
+  response: Response,
+  until?: (chunk: ArtemisUIMessageChunk) => boolean,
+): Promise<ArtemisUIMessageChunk[]> {
+  const reader = response.body?.getReader();
+  if (!reader) return [];
+  const decoder = new TextDecoder();
+  const chunks: ArtemisUIMessageChunk[] = [];
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return chunks;
+    text += decoder.decode(value, { stream: true });
+    const frames = text.split('\n\n');
+    text = frames.pop() ?? '';
+    for (const frame of frames) {
+      if (!frame.startsWith('data: ') || frame === 'data: [DONE]') continue;
+      const chunk = JSON.parse(frame.slice('data: '.length)) as ArtemisUIMessageChunk;
+      chunks.push(chunk);
+      if (until?.(chunk)) {
+        await reader.cancel();
+        return chunks;
+      }
+    }
+  }
+}
+
 export function createArtemisTest({ services = { anthropic: true } }: ArtemisTestOptions = {}) {
   const { database } = openArtemisDatabase({
     databasePath: IN_MEMORY_DATABASE,
@@ -593,19 +622,18 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
       body: body === undefined ? undefined : JSON.stringify(body),
     });
 
-  /** The turn's events until it ends (none when it ended already). */
-  const follow = async (cookie: string, conversationId: string): Promise<TurnEvent[]> => {
+  /** The turn's chunks until it ends (none when no answer is being written). */
+  const follow = async (
+    cookie: string,
+    conversationId: string,
+  ): Promise<ArtemisUIMessageChunk[]> => {
     const response = await call(
       'GET',
       fillPath(ARTEMIS_API_PATHS.turn, { conversationId }),
       cookie,
     );
     if (response.status === 204) return [];
-    const text = await response.text();
-    return text
-      .split('\n\n')
-      .filter((chunk) => chunk.startsWith(`event: ${TURN_EVENT_NAME}`))
-      .map((chunk) => JSON.parse(chunk.slice(chunk.indexOf('data: ') + 6)) as TurnEvent);
+    return readChunks(response);
   };
 
   const conversation = async (cookie: string, conversationId: string): Promise<Conversation> =>
@@ -613,22 +641,38 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
       await call('GET', fillPath(ARTEMIS_API_PATHS.conversation, { conversationId }), cookie)
     ).json() as Promise<Conversation>;
 
+  /** Posts a turn: a new conversation, under an id of its own, without `conversationId`. */
+  const post = async (cookie: string, input: unknown, conversationId: string = randomUUID()) => {
+    const path = fillPath(ARTEMIS_API_PATHS.turns, { conversationId });
+    return { conversationId, response: await call('POST', path, cookie, input) };
+  };
+
+  /** Starts a turn and goes, its answer written on: the answer's id. */
+  const start = async (cookie: string, input: unknown, conversationId?: string) => {
+    const posted = await post(cookie, input, conversationId);
+    if (posted.response.status !== 200) {
+      throw new Error(
+        `The turn did not start (${posted.response.status}): ${await posted.response.text()}`,
+      );
+    }
+    const [first] = await readChunks(posted.response, ({ type }) => type === 'start');
+    if (first?.type !== 'start' || !first.messageId) throw new Error('The answer has no id.');
+    return { conversationId: posted.conversationId, messageId: first.messageId };
+  };
+
   /** Starts a turn (a new conversation without `conversationId`), and waits for its end. */
   const send = async (cookie: string, input: TurnInput, conversationId?: string) => {
-    const response = await call(
-      'POST',
-      conversationId === undefined
-        ? ARTEMIS_API_PATHS.conversations
-        : fillPath(ARTEMIS_API_PATHS.turns, { conversationId }),
-      cookie,
-      input,
-    );
-    if (response.status !== 201) {
-      throw new Error(`The turn did not start (${response.status}): ${await response.text()}`);
+    const posted = await post(cookie, input, conversationId);
+    if (posted.response.status !== 200) {
+      throw new Error(
+        `The turn did not start (${posted.response.status}): ${await posted.response.text()}`,
+      );
     }
-    const started = (await response.json()) as TurnStarted;
-    const events = await follow(cookie, started.conversationId);
-    return { started, events, conversation: await conversation(cookie, started.conversationId) };
+    const chunks = await readChunks(posted.response);
+    const first = chunks[0];
+    if (first?.type !== 'start' || !first.messageId) throw new Error('The answer has no id.');
+    const started = { conversationId: posted.conversationId, messageId: first.messageId };
+    return { started, chunks, conversation: await conversation(cookie, started.conversationId) };
   };
 
   /** Uploads an attachment. */
@@ -660,6 +704,8 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     storage: memory.files,
     signedIn,
     call,
+    post,
+    start,
     follow,
     conversation,
     send,

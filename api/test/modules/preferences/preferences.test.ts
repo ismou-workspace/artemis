@@ -6,6 +6,7 @@ import {
 } from '@ismou-workspace/artemis-contracts';
 import { describe, expect, it } from 'vitest';
 import { createArtemisTest, GRACE } from '../../support/artemis-test-app';
+import { answerOf, metadataOf } from '../../support/ui-messages';
 
 const CHANGED: Preferences = {
   instructions: 'Answer in short sentences.',
@@ -58,6 +59,6 @@ describe('preferences', () => {
     const [request] = test.claude.requests;
     expect(request?.output_config).toEqual({ effort: 'high' });
     expect(String(request?.system)).toContain(CHANGED.instructions);
-    expect(conversation.messages.at(-1)).toMatchObject({ effort: 'high' });
+    expect(metadataOf(answerOf(conversation)).effort).toBe('high');
   });
 });

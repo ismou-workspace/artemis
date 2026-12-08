@@ -36,6 +36,8 @@ export const fr: Translation<ArtemisMessages> = {
     moveToProject: 'Déplacer vers un projet',
     removeFromProject: 'Retirer du projet',
     moveFailed: (title: string) => `« ${title} » n’a pas pu être déplacée`,
+    running: 'Artemis répond',
+    unread: 'Nouvelle réponse',
   },
   projects: {
     notFound: 'Projet introuvable',

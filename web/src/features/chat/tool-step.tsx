@@ -1,4 +1,10 @@
-import { type AssistantPart, TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
+import {
+  type ArtemisUIMessagePart,
+  isToolPart,
+  TOOL_NAMES,
+  type ToolPart,
+  toolNameOf,
+} from '@ismou-workspace/artemis-contracts';
 import {
   AttachmentChip,
   Caption,
@@ -31,8 +37,7 @@ import { fileContentUrl } from '../../api/files.api';
 import { useMessages } from '../../translations';
 import type { ArtemisMessages } from '../../translations/en';
 import { isMemoryFolder, memoryFileName } from '../settings/memory-file-name';
-
-type ToolPart = Extract<AssistantPart, { kind: 'tool' }>;
+import { toolInputOf, toolResultOf, toolStatusOf } from './message-parts';
 
 type ToolMessages = ArtemisMessages['chat']['tools'];
 
@@ -51,13 +56,13 @@ const ENTITY_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** Whether some step reaches the person's entities: their types are then read for its titles. */
-export function reachesEntities(parts: readonly AssistantPart[]): boolean {
-  return parts.some((part) => part.kind === 'tool' && ENTITY_TOOLS.has(part.tool));
+export function reachesEntities(parts: readonly ArtemisUIMessagePart[]): boolean {
+  return parts.some((part) => isToolPart(part) && ENTITY_TOOLS.has(toolNameOf(part)));
 }
 
 /** The type an entity tool was given: its own, or its entity's. */
 function inputType(part: ToolPart): string {
-  const ref = part.input.ref;
+  const ref = toolInputOf(part).ref;
   if (typeof ref === 'object' && ref !== null && 'type' in ref && typeof ref.type === 'string') {
     return ref.type;
   }
@@ -67,12 +72,9 @@ function inputType(part: ToolPart): string {
 /** A page action's name as words: `show_date` → "show date". */
 const actionWords = (name: string) => name.replaceAll('_', ' ');
 
-/** How a step shows: a step waiting for the person or the page goes on meanwhile. */
-const stepStatus = (status: ToolPart['status']) => (status === 'waiting' ? 'running' : status);
-
 /** A text the tool was given, if it was given one. */
 function inputText(part: ToolPart, key: string): string {
-  const value = part.input[key];
+  const value = toolInputOf(part)[key];
   return typeof value === 'string' ? value : '';
 }
 
@@ -126,7 +128,8 @@ function describe(
   t: ToolMessages,
   plural: TypePlural,
 ): { icon: React.ReactNode; title: string; code?: string } {
-  switch (part.tool) {
+  const tool = toolNameOf(part);
+  switch (tool) {
     case TOOL_NAMES.findEntities: {
       const search = inputText(part, 'search');
       const types = plural(inputType(part));
@@ -190,10 +193,10 @@ function describe(
       // The file's name once kept (a name taken gets a number), the one asked for until then.
       return {
         icon: <PaintBrushIcon />,
-        title: t.drewImage(part.result?.files[0]?.name ?? inputText(part, 'name')),
+        title: t.drewImage(toolResultOf(part)?.files[0]?.name ?? inputText(part, 'name')),
       };
     default:
-      return { icon: <WrenchIcon />, title: t.used(part.tool) };
+      return { icon: <WrenchIcon />, title: t.used(tool) };
   }
 }
 
@@ -202,16 +205,19 @@ export function toolTitle(part: ToolPart, t: ToolMessages, plural: TypePlural): 
   return describe(part, t, plural).title;
 }
 
-/** One tool the assistant ran: what it did, and what came of it. */
+/**
+ * One tool the assistant ran: what it did, and what came of it. A tool waiting for the person or
+ * the page goes on meanwhile.
+ */
 export function ToolStep({ part, plural }: { part: ToolPart; plural: TypePlural }) {
   const t = useMessages().chat.tools;
-  const { result } = part;
+  const result = toolResultOf(part);
   const { icon, title, code } = describe(part, t, plural);
   // How a command that ended badly ended (0 is success; none when it didn't end).
   const failedWith = result?.exitCode || undefined;
 
   return (
-    <ChatActivityStep icon={icon} title={title} status={stepStatus(part.status)}>
+    <ChatActivityStep icon={icon} title={title} status={toolStatusOf(part)}>
       {(code || result) && (
         <Stack gap="sm">
           {code && <CodeBlock>{code}</CodeBlock>}

@@ -1,6 +1,5 @@
 import {
   ARTEMIS_API_PATHS,
-  type AssistantMessage,
   type ConversationSummary,
   MEMORY_PROFILE_PATH,
   TEMPORARY_CONVERSATION_TTL_MS,
@@ -9,6 +8,7 @@ import {
 import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
 import { createArtemisTest, GRACE, skillsOf } from '../../support/artemis-test-app';
+import { answerOf } from '../../support/ui-messages';
 
 /** The texts Claude is given with the latest message of the request at `index`. */
 function latestTexts(test: ReturnType<typeof createArtemisTest>, index: number): string {
@@ -55,14 +55,14 @@ describe('temporary conversations', () => {
       { projectId: project.id },
     );
     expect(moved.status).toBe(400);
-    const both = await test.call('POST', ARTEMIS_API_PATHS.conversations, ada, {
+    const both = await test.post(ada, {
       kind: 'message',
       parentId: null,
       text: 'Hi',
       temporary: 'personalized',
       projectId: project.id,
     });
-    expect(both.status).toBe(400);
+    expect(both.response.status).toBe(400);
   });
 
   it('personalized, know the person, read their memory and never write it', async () => {
@@ -159,11 +159,11 @@ describe('temporary conversations', () => {
         release = resolve;
       }),
     });
-    await test.call('POST', fillPath(ARTEMIS_API_PATHS.turns, { conversationId }), ada, {
-      kind: 'message',
-      parentId: (conversation.messages.at(-1) as AssistantMessage).id,
-      text: 'Still there?',
-    });
+    await test.start(
+      ada,
+      { kind: 'message', parentId: answerOf(conversation).id, text: 'Still there?' },
+      conversationId,
+    );
     await test.sweepTemporary(Date.now() + TEMPORARY_CONVERSATION_TTL_MS + 60_000);
     expect((await test.call('GET', path, ada)).status).toBe(200);
     release();

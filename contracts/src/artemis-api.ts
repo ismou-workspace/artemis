@@ -15,23 +15,25 @@ import { z } from 'zod';
 export const ARTEMIS_API_PATHS = {
   /** GET → `Capabilities`: what Artemis can do, as its administrators set it up. */
   capabilities: '/api/capabilities',
-  /**
-   * GET → `ConversationSummary[]`, the account's conversations, latest first; POST `TurnInput`
-   * (a first message) → `TurnStarted`: a new conversation, its answer being written.
-   */
+  /** GET → `ConversationSummary[]`, the account's conversations, latest first. */
   conversations: '/api/conversations',
   /**
    * GET → `Conversation`, with the messages of the version shown; PATCH `ConversationUpdate` →
    * `ConversationSummary`; DELETE → 204, with its files.
    */
   conversation: '/api/conversations/:conversationId',
-  /** POST `TurnInput` → `TurnStarted`: a message (new, or an edited one), or an answer again. */
+  /**
+   * POST `TurnInput` → the answer, streamed as the AI SDK's UI message chunks (server-sent
+   * events): to a message (new, or an edited one), or an answer again. A first message to an
+   * unknown id (a UUID the client chose) starts the conversation.
+   */
   turns: '/api/conversations/:conversationId/turns',
   /**
-   * GET → the answer being written, as server-sent `TurnEvent`s from its start (204 when none);
-   * DELETE → 204: stops it, keeping what was written.
+   * GET → the answer being written, streamed from its start as `turns` streams it (204 when
+   * none); DELETE → 204: stops it, keeping what was written.
    */
   turn: '/api/conversations/:conversationId/turn',
+
   /**
    * POST `WaitAnswer` → 204: answers what the answer being written waits for (a change to
    * confirm, a page action's result); 404 when it waits for no such thing, 409 once answered.
@@ -212,11 +214,6 @@ export const ToolResultSchema = z.object({
 
 export type ToolResult = z.infer<typeof ToolResultSchema>;
 
-/** `waiting`: the tool waits for the person (a change to confirm) or the page (an action). */
-export const TOOL_STATUSES = ['running', 'waiting', 'done', 'failed'] as const;
-
-export type ToolStatus = (typeof TOOL_STATUSES)[number];
-
 /**
  * The tools the assistant runs, by name: Claude's own, run by Anthropic (the web, code
  * execution), and Artemis's (memory, projects).
@@ -248,15 +245,6 @@ export const TOOL_NAMES = {
   /** An action of the page the person writes from (the assistant's dock): run by that page. */
   pageAction: 'page_action',
 } as const;
-
-/**
- * When a part was written: the time it began, and the time it ended (a tool's, when its result
- * came back); `null` while it goes on.
- */
-const PartTimingSchema = z.object({
-  startedAt: z.iso.datetime().nullable(),
-  endedAt: z.iso.datetime().nullable(),
-});
 
 /** How long a change waits for the person to confirm it: unconfirmed, it is refused. */
 export const CONFIRMATION_TIMEOUT_MS = 10 * 60 * 1000;
@@ -340,34 +328,6 @@ export const WaitAnswerSchema = z.discriminatedUnion('kind', [
 
 export type WaitAnswer = z.infer<typeof WaitAnswerSchema>;
 
-/** One part of an answer, in the order it was written. */
-export const AssistantPartSchema = z.discriminatedUnion('kind', [
-  /** A summary of the assistant's reasoning. */
-  PartTimingSchema.extend({ kind: z.literal('thinking'), text: z.string() }),
-  /**
-   * Text for the person, in Markdown, with the pages it cites. One answer's text may run over
-   * several of these parts (a sentence citing a page is a part of its own): they read as one.
-   */
-  PartTimingSchema.extend({
-    kind: z.literal('text'),
-    text: z.string(),
-    sources: z.array(SourceSchema),
-  }),
-  /** A tool it ran, with what it was given and what came of it. */
-  PartTimingSchema.extend({
-    kind: z.literal('tool'),
-    id: z.string(),
-    tool: z.string(),
-    input: z.record(z.string(), z.unknown()),
-    status: z.enum(TOOL_STATUSES),
-    result: ToolResultSchema.nullable(),
-    /** What it waits for, while `waiting`. */
-    wait: WaitSchema.optional(),
-  }),
-]);
-
-export type AssistantPart = z.infer<typeof AssistantPartSchema>;
-
 /**
  * The prompt beyond which an answer costs more: Haiku 5.5 bills a request over 100,000 tokens
  * five times as much. A conversation that long tells people, discreetly.
@@ -377,44 +337,6 @@ export const LONG_PROMPT_TOKENS = 100_000;
 export const ANSWER_STATUSES = ['running', 'complete', 'stopped', 'failed'] as const;
 
 export type AnswerStatus = (typeof ANSWER_STATUSES)[number];
-
-const MessageBaseSchema = z.object({
-  id: z.string(),
-  /** The message it follows (`null` for the first). */
-  parentId: z.string().nullable(),
-  /** Every version of this message (its own id among them), oldest first. */
-  versionIds: z.array(z.string()).min(1),
-  createdAt: z.iso.datetime(),
-});
-
-export const MessageSchema = z.discriminatedUnion('author', [
-  MessageBaseSchema.extend({
-    author: z.literal('person'),
-    text: z.string(),
-    files: z.array(ConversationFileSchema),
-    /** The entities attached with it, as they were then. */
-    entities: z.array(MessageEntitySchema),
-  }),
-  MessageBaseSchema.extend({
-    author: z.literal('assistant'),
-    /** The model that wrote it. */
-    model: z.string(),
-    /** How much it thought. */
-    effort: EffortSchema,
-    status: z.enum(ANSWER_STATUSES),
-    /** Why it failed, when it did. */
-    error: z.string().nullable(),
-    /** How long its prompt was, in tokens, at its last request: none before Claude answered. */
-    promptTokens: z.number().int().nonnegative().nullable(),
-    parts: z.array(AssistantPartSchema),
-  }),
-]);
-
-export type Message = z.infer<typeof MessageSchema>;
-
-export type PersonMessage = Extract<Message, { author: 'person' }>;
-
-export type AssistantMessage = Extract<Message, { author: 'assistant' }>;
 
 /**
  * A temporary conversation: kept out of the conversations listed and of the assistant's memory,
@@ -443,16 +365,13 @@ export const ConversationSummarySchema = z.object({
   /** How it is temporary; `null` for a conversation kept. */
   temporary: TemporaryModeSchema.nullable(),
   updatedAt: z.iso.datetime(),
+  /** An answer is being written. */
+  running: z.boolean(),
+  /** An answer ended while no page followed it, and no page showed it since. */
+  unread: z.boolean(),
 });
 
 export type ConversationSummary = z.infer<typeof ConversationSummarySchema>;
-
-export const ConversationSchema = ConversationSummarySchema.extend({
-  /** The version shown, first message first. */
-  messages: z.array(MessageSchema),
-});
-
-export type Conversation = z.infer<typeof ConversationSchema>;
 
 /** A conversation renamed, or moved into a project (`null`: out of its project). */
 export const ConversationUpdateSchema = z
@@ -512,39 +431,6 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
 ]);
 
 export type TurnInput = z.input<typeof TurnInputSchema>;
-
-export const TurnStartedSchema = z.object({
-  conversationId: z.string(),
-  /** The answer being written. */
-  messageId: z.string(),
-});
-
-export type TurnStarted = z.infer<typeof TurnStartedSchema>;
-
-/** What happens to an answer as it is written, sent as server-sent events. */
-export const TurnEventSchema = z.discriminatedUnion('type', [
-  /** The part at `index` starts, or changes (a tool finished): it replaces what was there. */
-  z.object({ type: z.literal('part'), index: z.number().int(), part: AssistantPartSchema }),
-  /** More text for the text or thinking part at `index`. */
-  z.object({ type: z.literal('delta'), index: z.number().int(), text: z.string() }),
-  /** The conversation got its title. */
-  z.object({ type: z.literal('title'), title: z.string() }),
-  /** The answer waits for the person or a page (`turnWait` answers it). */
-  z.object({ type: z.literal('waiting'), wait: WaitSchema }),
-  /** A wait ended: answered, expired, or the answer stopped. */
-  z.object({ type: z.literal('waited'), waitId: z.string() }),
-  /** The answer ended: the conversation, read again, holds it whole. */
-  z.object({
-    type: z.literal('end'),
-    status: z.enum(['complete', 'stopped', 'failed']),
-    error: z.string().nullable(),
-  }),
-]);
-
-export type TurnEvent = z.infer<typeof TurnEventSchema>;
-
-/** The name of the server-sent events carrying `TurnEvent`s. */
-export const TURN_EVENT_NAME = 'turn';
 
 export const BranchSelectionSchema = z.object({
   /** The version to show: the conversation goes on from it, by its latest answers. */

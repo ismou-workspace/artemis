@@ -1,11 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import {
   ARTEMIS_API_PATHS,
-  type AssistantMessage,
   type Conversation,
+  type ConversationSummary,
   DEFAULT_EFFORT,
-  type PersonMessage,
+  isToolPart,
+  partTiming,
   TOOL_NAMES,
-  type TurnStarted,
   VISUAL_LANGUAGES,
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
@@ -18,25 +19,23 @@ import {
   type ScriptedBlock,
   skillsOf,
 } from '../../support/artemis-test-app';
+import { answerOf, metadataOf, personOf, textOf } from '../../support/ui-messages';
 
 type RequestMessage = { role: string; content: Record<string, unknown>[] };
 
 const messagesOf = (request: Record<string, unknown> | undefined) =>
   (request?.messages ?? []) as RequestMessage[];
 
-const answerOf = (conversation: Conversation, index = conversation.messages.length - 1) =>
-  conversation.messages[index] as AssistantMessage;
-
-const personOf = (conversation: Conversation, index = 0) =>
-  conversation.messages[index] as PersonMessage;
-
 /** Waits until `condition` holds, or fails after a second. */
-async function until(condition: () => boolean): Promise<void> {
-  for (let tries = 0; !condition(); tries++) {
+async function until(condition: () => boolean | Promise<boolean>): Promise<void> {
+  for (let tries = 0; !(await condition()); tries++) {
     if (tries > 100) throw new Error('Timed out.');
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
+
+/** A few milliseconds: what is done after is done later. */
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 const BABBAGE = { title: 'Charles Babbage', url: 'https://example.org/babbage' };
 
@@ -76,25 +75,42 @@ describe('turns', () => {
     });
     const ada = test.signedIn();
 
-    const { events, conversation } = await test.send(ada, {
+    const { started, chunks, conversation } = await test.send(ada, {
       kind: 'message',
       parentId: null,
       text: 'Who designed the Analytical Engine?',
     });
 
-    expect(events).toContainEqual({ type: 'title', title: 'Analytical engines' });
-    expect(events).toContainEqual({ type: 'delta', index: 1, text: 'Babbage designed it.' });
-    expect(events.at(-1)).toEqual({ type: 'end', status: 'complete', error: null });
+    // The answer's id and place first, then its parts as they are written, then how it ended.
+    expect(chunks[0]).toMatchObject({
+      type: 'start',
+      messageId: started.messageId,
+      messageMetadata: { parentId: personOf(conversation).id, status: 'running' },
+    });
+    expect(chunks).toContainEqual({
+      type: 'data-title',
+      data: { title: 'Analytical engines' },
+      transient: true,
+    });
+    expect(chunks).toContainEqual(
+      expect.objectContaining({ type: 'text-delta', delta: 'Babbage designed it.' }),
+    );
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'finish',
+      messageMetadata: { status: 'complete', error: null },
+    });
     expect(conversation.title).toBe('Analytical engines');
-    expect(personOf(conversation).text).toBe('Who designed the Analytical Engine?');
+    expect(personOf(conversation)).toMatchObject({
+      role: 'user',
+      parts: [{ type: 'text', text: 'Who designed the Analytical Engine?' }],
+    });
     expect(answerOf(conversation)).toMatchObject({
-      author: 'assistant',
-      model: 'claude-haiku-5-5',
-      effort: DEFAULT_EFFORT,
-      status: 'complete',
+      id: started.messageId,
+      role: 'assistant',
+      metadata: { model: 'claude-haiku-5-5', effort: DEFAULT_EFFORT, status: 'complete' },
       parts: [
-        { kind: 'thinking', text: 'They ask about Babbage.' },
-        { kind: 'text', text: 'Babbage designed it.', sources: [] },
+        { type: 'reasoning', text: 'They ask about Babbage.', state: 'done' },
+        { type: 'text', text: 'Babbage designed it.', state: 'done' },
       ],
     });
 
@@ -161,7 +177,7 @@ describe('turns', () => {
       text: 'And now?',
     });
 
-    expect(answerOf(conversation).promptTokens).toBe(112_500);
+    expect(metadataOf(answerOf(conversation)).promptTokens).toBe(112_500);
   });
 
   it('keeps the conversation in its container, and in a new one once it expired', async () => {
@@ -187,7 +203,7 @@ describe('turns', () => {
       { kind: 'message', parentId: answerOf(next.conversation).id, text: 'Still there?' },
       started.conversationId,
     );
-    expect(answerOf(last.conversation).status).toBe('complete');
+    expect(metadataOf(answerOf(last.conversation)).status).toBe('complete');
     expect(test.claude.requests.slice(2).map(containerIdOf)).toEqual([NEW_CONTAINER, undefined]);
 
     await test.send(
@@ -213,20 +229,20 @@ describe('turns', () => {
 
     expect(answerOf(conversation).parts).toMatchObject([
       {
-        kind: 'tool',
-        id: 'srvtoolu_search',
-        tool: TOOL_NAMES.webSearch,
+        type: `tool-${TOOL_NAMES.webSearch}`,
+        toolCallId: 'srvtoolu_search',
+        providerExecuted: true,
         input: { query: 'Babbage' },
-        status: 'done',
-        result: { sources: [BABBAGE], error: null },
+        state: 'output-available',
+        output: { sources: [BABBAGE], error: null },
       },
-      { kind: 'text', text: 'Babbage designed it.', sources: [BABBAGE] },
+      { type: 'text', text: 'Babbage designed it.' },
+      { type: 'source-url', sourceId: BABBAGE.url, url: BABBAGE.url, title: BABBAGE.title },
     ]);
     // A call of Claude's tools lasts from its call to its result.
-    for (const part of answerOf(conversation).parts) {
-      expect(Date.parse(part.endedAt ?? '')).toBeGreaterThanOrEqual(
-        Date.parse(part.startedAt ?? ''),
-      );
+    for (const part of answerOf(conversation).parts.slice(0, 2)) {
+      const { startedAt, endedAt } = partTiming(part);
+      expect(Date.parse(endedAt ?? '')).toBeGreaterThanOrEqual(Date.parse(startedAt ?? ''));
     }
 
     await test.send(
@@ -270,9 +286,9 @@ describe('turns', () => {
     });
 
     expect(answerOf(conversation).parts[0]).toMatchObject({
-      kind: 'tool',
-      status: 'failed',
-      result: { error: 'too many requests' },
+      type: `tool-${TOOL_NAMES.webSearch}`,
+      state: 'output-available',
+      output: { error: 'too many requests' },
     });
   });
 
@@ -314,17 +330,19 @@ describe('turns', () => {
 
     const [tool] = answerOf(conversation).parts;
     expect(tool).toMatchObject({
-      kind: 'tool',
-      tool: TOOL_NAMES.bash,
+      type: `tool-${TOOL_NAMES.bash}`,
       input: { command: 'python make.py' },
-      status: 'done',
-      result: {
+      state: 'output-available',
+      output: {
         output: 'Written.',
         exitCode: 0,
         files: [{ name: 'report.csv', contentType: 'text/csv', origin: 'assistant' }],
       },
     });
-    const file = tool?.kind === 'tool' ? tool.result?.files[0] : undefined;
+    const file =
+      tool && isToolPart(tool) && tool.state === 'output-available'
+        ? tool.output.files[0]
+        : undefined;
     const path = fillPath(ARTEMIS_API_PATHS.fileContent, { fileId: file?.id ?? '' });
     const served = await test.call('GET', path, ada);
     expect(await served.text()).toBe('year,engine\n1837,analytical\n');
@@ -351,27 +369,26 @@ describe('turns', () => {
       },
     );
 
-    const { events, conversation } = await test.send(test.signedIn(), {
+    const { chunks, conversation } = await test.send(test.signedIn(), {
       kind: 'message',
       parentId: null,
       text: 'Look Babbage up.',
     });
 
     // Its call, shown while it paused, ends with the result of the next request.
-    expect(events).toContainEqual({
-      type: 'part',
-      index: 0,
-      part: expect.objectContaining({ id: 'srvtoolu_search', status: 'done' }),
-    });
+    expect(chunks).toContainEqual(
+      expect.objectContaining({ type: 'tool-output-available', toolCallId: 'srvtoolu_search' }),
+    );
     expect(test.claude.requests).toHaveLength(2);
     const after = messagesOf(test.claude.requests[1]);
     expect(after.map((message) => message.role)).toEqual(['user', 'assistant']);
     expect(after[1]?.content).toMatchObject([{ type: 'server_tool_use', id: 'srvtoolu_search' }]);
     expect(answerOf(conversation)).toMatchObject({
-      status: 'complete',
+      metadata: { status: 'complete' },
       parts: [
-        { kind: 'tool', status: 'done', result: { sources: [BABBAGE] } },
-        { kind: 'text', text: 'Found him.' },
+        { state: 'output-available', output: { sources: [BABBAGE], error: null } },
+        { type: 'text', text: 'Found him.' },
+        { type: 'source-url', url: BABBAGE.url },
       ],
     });
   });
@@ -397,11 +414,14 @@ describe('turns', () => {
     });
 
     expect(answerOf(conversation).parts).toMatchObject([
-      { kind: 'thinking' },
-      { kind: 'tool', id: 'toolu_1', status: 'failed' },
-      { kind: 'tool', id: 'toolu_2', status: 'failed' },
-      { kind: 'text', text: 'I could not.' },
+      { type: 'reasoning' },
+      { type: `tool-${TOOL_NAMES.saveToProject}`, toolCallId: 'toolu_1', providerExecuted: false },
+      { type: 'tool-unknown_tool', toolCallId: 'toolu_2' },
+      { type: 'text', text: 'I could not.' },
     ]);
+    for (const part of answerOf(conversation).parts.slice(1, 3)) {
+      expect(part).toMatchObject({ state: expect.stringMatching(/^output-/) });
+    }
     const after = messagesOf(test.claude.requests[1]);
     expect(after.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
     expect(after[1]?.content[0]).toMatchObject({ type: 'thinking', signature: 'signature-0' });
@@ -431,9 +451,11 @@ describe('turns', () => {
       started.conversationId,
     );
     const second = answerOf(again.conversation);
-    expect(second).toMatchObject({ effort: 'max', parts: [{ kind: 'text', text: 'Second.' }] });
+    expect(second).toMatchObject({
+      metadata: { effort: 'max', versionIds: [first.id, second.id] },
+      parts: [{ type: 'text', text: 'Second.' }],
+    });
     expect(test.claude.requests[1]?.output_config).toEqual({ effort: 'max' });
-    expect(second.versionIds).toEqual([first.id, second.id]);
     // Written again, the answer is given the same conversation, without the first answer.
     expect(messagesOf(test.claude.requests[1])).toEqual(messagesOf(test.claude.requests[0]));
 
@@ -461,8 +483,8 @@ describe('turns', () => {
       started.conversationId,
     );
 
-    expect(personOf(edited.conversation).text).toBe('Hello');
-    expect(personOf(edited.conversation).versionIds).toEqual([
+    expect(textOf(personOf(edited.conversation))).toBe('Hello');
+    expect(metadataOf(personOf(edited.conversation)).versionIds).toEqual([
       personOf(conversation).id,
       personOf(edited.conversation).id,
     ]);
@@ -482,33 +504,34 @@ describe('turns', () => {
       }),
     });
     const ada = test.signedIn();
-    const response = await test.call('POST', ARTEMIS_API_PATHS.conversations, ada, {
+    const { conversationId } = await test.start(ada, {
       kind: 'message',
       parentId: null,
       text: 'Write a lot.',
     });
-    const { conversationId } = (await response.json()) as TurnStarted;
     const following = test.follow(ada, conversationId);
     await until(() => test.claude.requests.length === 1);
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     const turn = fillPath(ARTEMIS_API_PATHS.turn, { conversationId });
-    const second = await test.call(
-      'POST',
-      fillPath(ARTEMIS_API_PATHS.turns, { conversationId }),
+    const second = await test.post(
       ada,
       { kind: 'message', parentId: null, text: 'Another' },
+      conversationId,
     );
-    expect(second.status).toBe(409);
+    expect(second.response.status).toBe(409);
     expect((await test.call('DELETE', turn, ada)).status).toBe(204);
     release();
 
-    expect((await following).at(-1)).toEqual({ type: 'end', status: 'stopped', error: null });
+    expect((await following).at(-1)).toMatchObject({
+      type: 'finish',
+      messageMetadata: { status: 'stopped', error: null },
+    });
     const answer = answerOf(await test.conversation(ada, conversationId));
-    expect(answer.status).toBe('stopped');
-    expect(answer.parts).toMatchObject([
-      { kind: 'text', text: 'Partial', startedAt: expect.any(String) },
-    ]);
+    expect(metadataOf(answer).status).toBe('stopped');
+    expect(answer.parts).toMatchObject([{ type: 'text', text: 'Partial', state: 'done' }]);
+    const [partial] = answer.parts;
+    expect(partial && partTiming(partial).startedAt).toEqual(expect.any(String));
   });
 
   it('keeps what was written of an answer cut short', async () => {
@@ -525,9 +548,8 @@ describe('turns', () => {
     });
 
     expect(answerOf(conversation)).toMatchObject({
-      status: 'failed',
-      error: 'The answer grew too long and was cut.',
-      parts: [{ kind: 'text', text: 'A long story' }],
+      metadata: { status: 'failed', error: 'The answer grew too long and was cut.' },
+      parts: [{ type: 'text', text: 'A long story' }],
     });
   });
 
@@ -536,21 +558,26 @@ describe('turns', () => {
     test.claude.script.push({ blocks: [], stopReason: 'refusal' });
     const ada = test.signedIn();
     const declined = await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });
-    expect(answerOf(declined.conversation).error).toBe('Claude declined to answer this.');
+    expect(metadataOf(answerOf(declined.conversation)).error).toBe(
+      'Claude declined to answer this.',
+    );
 
     test.claude.refuses = true;
-    const { events, conversation } = await test.send(ada, {
+    const { chunks, conversation } = await test.send(ada, {
       kind: 'message',
       parentId: null,
       text: 'Hello',
     });
-    expect(events.at(-1)).toMatchObject({ type: 'end', status: 'failed' });
-    expect(answerOf(conversation).error).toContain("refused Artemis's key");
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'finish',
+      messageMetadata: { status: 'failed' },
+    });
+    expect(metadataOf(answerOf(conversation)).error).toContain("refused Artemis's key");
   });
 
   it('needs Claude set up', async () => {
     const test = createArtemisTest({ services: {} });
-    const response = await test.call('POST', ARTEMIS_API_PATHS.conversations, test.signedIn(), {
+    const { response } = await test.post(test.signedIn(), {
       kind: 'message',
       parentId: null,
       text: 'Hello',
@@ -574,12 +601,118 @@ describe('turns', () => {
     expect(await (await test.call('GET', ARTEMIS_API_PATHS.conversations, grace)).json()).toEqual(
       [],
     );
-    const retried = await test.call(
-      'POST',
-      fillPath(ARTEMIS_API_PATHS.turns, { conversationId: started.conversationId }),
+    const retried = await test.post(
       grace,
       { kind: 'message', parentId: null, text: 'Mine?' },
+      started.conversationId,
     );
-    expect(retried.status).toBe(404);
+    expect(retried.response.status).toBe(404);
+  });
+
+  it('starts a conversation under the id its client chose, by a first message only', async () => {
+    const test = createArtemisTest();
+    const ada = test.signedIn();
+    const hello = { kind: 'message', parentId: null, text: 'Hello' } as const;
+
+    expect((await test.post(ada, hello, 'not-a-uuid')).response.status).toBe(400);
+    const reply = { ...hello, parentId: randomUUID() };
+    expect((await test.post(ada, reply)).response.status).toBe(404);
+    const retry = { kind: 'retry', messageId: randomUUID() };
+    expect((await test.post(ada, retry)).response.status).toBe(404);
+
+    const conversationId = randomUUID();
+    const { started } = await test.send(ada, hello, conversationId);
+    expect(started.conversationId).toBe(conversationId);
+    expect((await test.conversation(ada, conversationId)).id).toBe(conversationId);
+  });
+
+  it('tells no answer is being written once it ended', async () => {
+    const test = createArtemisTest();
+    const ada = test.signedIn();
+    const { started } = await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });
+
+    const turn = fillPath(ARTEMIS_API_PATHS.turn, { conversationId: started.conversationId });
+    expect((await test.call('GET', turn, ada)).status).toBe(204);
+    expect(await test.follow(ada, started.conversationId)).toEqual([]);
+  });
+
+  it('marks a conversation unread when its answer ended unseen, until it is shown', async () => {
+    const test = createArtemisTest();
+    let release = () => {};
+    test.claude.script.push({
+      blocks: [{ type: 'text', text: 'Done at last.' }],
+      hold: new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    });
+    const ada = test.signedIn();
+    const list = async () =>
+      (await (
+        await test.call('GET', ARTEMIS_API_PATHS.conversations, ada)
+      ).json()) as ConversationSummary[];
+
+    // Its client went as the answer was being written.
+    const { conversationId } = await test.start(ada, {
+      kind: 'message',
+      parentId: null,
+      text: 'Take your time.',
+    });
+    expect(await list()).toMatchObject([{ id: conversationId, running: true, unread: false }]);
+    release();
+    await until(async () => (await list())[0]?.running === false);
+    expect(await list()).toMatchObject([{ id: conversationId, running: false, unread: true }]);
+
+    // Shown, it is read.
+    const shown = await test.conversation(ada, conversationId);
+    expect(shown.unread).toBe(false);
+    expect(await list()).toMatchObject([{ id: conversationId, unread: false }]);
+
+    // Followed to its end, an answer is seen.
+    await test.send(
+      ada,
+      { kind: 'message', parentId: answerOf(shown).id, text: 'Thanks.' },
+      conversationId,
+    );
+    expect(await list()).toMatchObject([{ id: conversationId, unread: false }]);
+  });
+
+  it('goes back to the versions shown last when a branch is shown again', async () => {
+    const test = createArtemisTest();
+    const ada = test.signedIn();
+    const { started, conversation } = await test.send(ada, {
+      kind: 'message',
+      parentId: null,
+      text: 'Hello',
+    });
+    const { conversationId } = started;
+    const branch = async (messageId: string) => {
+      await tick();
+      const shown = await test.call(
+        'PUT',
+        fillPath(ARTEMIS_API_PATHS.branch, { conversationId }),
+        ada,
+        { messageId },
+      );
+      return (await shown.json()) as Conversation;
+    };
+    const first = answerOf(conversation);
+    // Two versions of the next message: "More!" the latest.
+    const more = await test.send(
+      ada,
+      { kind: 'message', parentId: first.id, text: 'More' },
+      conversationId,
+    );
+    await tick();
+    await test.send(ada, { kind: 'message', parentId: first.id, text: 'More!' }, conversationId);
+    // "More" shown again, then the first answer written again.
+    await branch(personOf(more.conversation, 2).id);
+    await tick();
+    const again = await test.send(ada, { kind: 'retry', messageId: first.id }, conversationId);
+    expect(again.conversation.messages).toHaveLength(2);
+
+    // Back to the first answer: on by "More", the version shown last, not the latest.
+    const back = await branch(first.id);
+    expect(textOf(personOf(back, 2))).toBe('More');
+    expect(answerOf(back).id).toBe(answerOf(more.conversation).id);
   });
 });

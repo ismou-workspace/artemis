@@ -20,6 +20,7 @@ const person = (content: Partial<PersonMessageRecord['content']>): PersonMessage
   conversationId: 'conversation',
   parentId: null,
   createdAt: new Date(0),
+  visitedAt: null,
   author: 'person',
   content: { text: '', attachments: [], projectFiles: [], context: 'Now: today.', ...content },
 });
@@ -29,6 +30,7 @@ const answer = (steps: AnswerStep[]): AnswerRecord => ({
   conversationId: 'conversation',
   parentId: 'person',
   createdAt: new Date(0),
+  visitedAt: null,
   author: 'assistant',
   model: 'claude-haiku-5-5',
   effort: 'medium',

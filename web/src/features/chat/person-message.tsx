@@ -1,5 +1,5 @@
 import { useEntityProviders, useEntityTypes } from '@ismou-workspace/app-react';
-import type { PersonMessage } from '@ismou-workspace/artemis-contracts';
+import type { ArtemisUIMessage, MessageEntity } from '@ismou-workspace/artemis-contracts';
 import { entityTypeMessages } from '@ismou-workspace/contracts';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
@@ -15,18 +15,17 @@ import {
   Textarea,
   useCopy,
 } from '@ismou-workspace/ui';
+import { appPath } from '@ismou-workspace/web-kit';
 import { CheckIcon, CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { fileContentUrl } from '../../api/files.api';
 import { useMessages } from '../../translations';
+import { attachedEntitiesOf, attachedFilesOf, type FilePart, textOf } from './message-parts';
 import { MessageVersions } from './message-versions';
 
 /** Its files' small pictures: an image's own. */
-function thumbnailOf(file: PersonMessage['files'][number]): string | undefined {
-  return file.contentType.startsWith('image/') ? fileContentUrl(file.id) : undefined;
+function thumbnailOf(file: FilePart): string | undefined {
+  return file.mediaType.startsWith('image/') ? appPath(file.url) : undefined;
 }
-
-type MessageEntity = PersonMessage['entities'][number];
 
 /** An entity sent with the message, as it was then: its title, its type, its app's icon. */
 function EntityChip({ entity }: { entity: MessageEntity }) {
@@ -75,7 +74,7 @@ function MessageEditor({ text: initialText, onCancel, onSend }: MessageEditorPro
 }
 
 export interface PersonMessageViewProps {
-  message: PersonMessage;
+  message: ArtemisUIMessage;
   latest: boolean;
   /** Opened from the search: marked for a moment. */
   focused?: boolean;
@@ -97,11 +96,14 @@ export function PersonMessageView({
   const t = useMessages().chat;
   const { copied, copy } = useCopy();
   const [editing, setEditing] = useState(false);
+  const text = textOf(message.parts);
+  const files = attachedFilesOf(message.parts);
+  const entities = attachedEntitiesOf(message.parts);
 
   const footer = !editing && (
     <ChatMessageActions revealOnHover={!latest}>
-      {message.text && (
-        <ChatMessageAction label={copied ? t.copied : t.copy} onClick={() => copy(message.text)}>
+      {text && (
+        <ChatMessageAction label={copied ? t.copied : t.copy} onClick={() => copy(text)}>
           {copied ? <CheckIcon /> : <CopyIcon />}
         </ChatMessageAction>
       )}
@@ -114,28 +116,28 @@ export function PersonMessageView({
 
   return (
     <ChatMessage author="person" footer={footer} data-message-id={message.id} highlighted={focused}>
-      {(message.files.length > 0 || message.entities.length > 0) && (
+      {(files.length > 0 || entities.length > 0) && (
         <Inline gap="xs" wrap justify="end">
-          {message.entities.map((entity) => (
+          {entities.map((entity) => (
             <EntityChip
               key={`${entity.type}:${entity.providerId}:${entity.ownerId}:${entity.id}`}
               entity={entity}
             />
           ))}
-          {message.files.map((file) => (
+          {files.map((file) => (
             <AttachmentChip
-              key={file.id}
-              name={file.name}
-              contentType={file.contentType}
+              key={file.url}
+              name={file.filename ?? ''}
+              contentType={file.mediaType}
               thumbnailUrl={thumbnailOf(file)}
-              href={fileContentUrl(file.id)}
+              href={appPath(file.url)}
             />
           ))}
         </Inline>
       )}
       {editing ? (
         <MessageEditor
-          text={message.text}
+          text={text}
           onCancel={() => setEditing(false)}
           onSend={(text) => {
             setEditing(false);
@@ -143,7 +145,7 @@ export function PersonMessageView({
           }}
         />
       ) : (
-        message.text && <ChatBubble>{message.text}</ChatBubble>
+        text && <ChatBubble>{text}</ChatBubble>
       )}
     </ChatMessage>
   );

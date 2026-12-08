@@ -3,6 +3,7 @@ import { fillPath } from '@ismou-workspace/contracts';
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { createArtemisTest, GRACE, PUBLIC_URL, skillsOf } from '../../support/artemis-test-app';
+import { answerOf, metadataOf } from '../../support/ui-messages';
 
 /** A `SKILL.md` of front matter `name` and `description`. */
 const skillFile = (name: string, description = 'Writes meeting notes. Use it after a meeting.') =>
@@ -176,7 +177,7 @@ describe('skills', () => {
     test.claude.refusesSkills = true;
     const { conversation } = await test.send(ada, { kind: 'message', parentId: null, text: 'Hi' });
 
-    expect(conversation.messages.at(-1)).toMatchObject({ status: 'complete' });
+    expect(metadataOf(answerOf(conversation)).status).toBe('complete');
     expect(skillsOf(test.claude.requests.at(-1))).toEqual([]);
   });
 });

@@ -1,15 +1,24 @@
 import {
   ARTEMIS_API_PATHS,
+  type ArtemisUIMessageChunk,
   ConversationSchema,
   ConversationSummarySchema,
   type ConversationUpdate,
   type TurnInput,
-  TurnStartedSchema,
   type WaitAnswer,
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
-import { appPath, fetchJson, fetchNoContent } from '@ismou-workspace/web-kit';
+import {
+  appPath,
+  fetchJson,
+  fetchNoContent,
+  readApiError,
+  UnexpectedResponseError,
+} from '@ismou-workspace/web-kit';
+import { parseJsonEventStream, uiMessageChunkSchema } from 'ai';
 import { z } from 'zod';
+
+const NO_CONTENT = 204;
 
 const withId = (path: string, conversationId: string) => fillPath(path, { conversationId });
 
@@ -52,13 +61,55 @@ export function selectBranch(conversationId: string, messageId: string) {
   });
 }
 
-/** Starts an answer: in a new conversation without `conversationId`. */
-export function startTurn(conversationId: string | undefined, input: TurnInput) {
-  const path =
-    conversationId === undefined
-      ? ARTEMIS_API_PATHS.conversations
-      : withId(ARTEMIS_API_PATHS.turns, conversationId);
-  return fetchJson(path, TurnStartedSchema, { method: 'POST', body: input });
+/**
+ * The chunks of an answer's stream, the AI SDK's UI message stream (server-sent events, its
+ * heartbeats and its closing `[DONE]` left out): a chunk this client can't read is skipped.
+ */
+function chunksOf(body: ReadableStream<Uint8Array>): ReadableStream<ArtemisUIMessageChunk> {
+  return parseJsonEventStream({ stream: body, schema: uiMessageChunkSchema }).pipeThrough(
+    new TransformStream({
+      transform(parsed, controller) {
+        if (parsed.success) controller.enqueue(parsed.value as ArtemisUIMessageChunk);
+      },
+    }),
+  );
+}
+
+/** An answer's stream; none when no answer is being written (`204`). */
+async function answerStream(
+  path: string,
+  init: { method: 'GET' } | { method: 'POST'; body: unknown },
+  signal?: AbortSignal,
+): Promise<ReadableStream<ArtemisUIMessageChunk> | undefined> {
+  const headers = new Headers({ Accept: 'text/event-stream' });
+  if (init.method === 'POST') headers.set('Content-Type', 'application/json');
+  const response = await fetch(appPath(path), {
+    method: init.method,
+    headers,
+    body: init.method === 'POST' ? JSON.stringify(init.body) : undefined,
+    credentials: 'same-origin',
+    signal,
+  });
+  if (!response.ok) throw await readApiError(response);
+  if (response.status === NO_CONTENT || !response.body) return undefined;
+  return chunksOf(response.body);
+}
+
+/**
+ * Sends a message (new, or an edited one), or asks for an answer again: the answer, streamed as
+ * it is written. A first message to an id no conversation has yet (a new UUID) starts one.
+ */
+export async function startTurn(conversationId: string, input: TurnInput, signal?: AbortSignal) {
+  const path = withId(ARTEMIS_API_PATHS.turns, conversationId);
+  const stream = await answerStream(path, { method: 'POST', body: input }, signal);
+  // A turn started always streams its answer.
+  if (!stream) throw new UnexpectedResponseError(path);
+  return stream;
+}
+
+/** The answer being written, streamed from its start: none when none is. */
+export function followTurn(conversationId: string, signal?: AbortSignal) {
+  return answerStream(withId(ARTEMIS_API_PATHS.turn, conversationId), { method: 'GET' }, signal);
 }
 
 export function stopTurn(conversationId: string) {
@@ -71,9 +122,4 @@ export function answerWait(conversationId: string, waitId: string, answer: WaitA
     method: 'POST',
     body: answer,
   });
-}
-
-/** Where the answer being written streams from, as server-sent events. */
-export function turnEventsUrl(conversationId: string) {
-  return appPath(withId(ARTEMIS_API_PATHS.turn, conversationId));
 }

@@ -1,5 +1,5 @@
 import {
-  type AssistantMessage,
+  type ArtemisUIMessage,
   type Conversation,
   LONG_PROMPT_TOKENS,
 } from '@ismou-workspace/artemis-contracts';
@@ -14,28 +14,31 @@ afterEach(() => {
 
 /** A conversation whose latest answer's prompt took that many tokens. */
 function conversationOf(promptTokens: number | null, id = 'conversation'): Conversation {
-  const answer = {
+  const answer: ArtemisUIMessage = {
     id: 'answer',
-    parentId: 'person',
-    versionIds: ['answer'],
-    createdAt: new Date(0).toISOString(),
-    author: 'assistant',
-    model: 'claude-haiku-5-5',
-    effort: 'medium',
-    status: 'complete',
-    error: null,
-    promptTokens,
+    role: 'assistant',
+    metadata: {
+      parentId: 'person',
+      versionIds: ['answer'],
+      createdAt: new Date(0).toISOString(),
+      model: 'claude-haiku-5-5',
+      effort: 'medium',
+      status: 'complete',
+      error: null,
+      promptTokens,
+    },
     parts: [],
-  } satisfies AssistantMessage;
+  };
   return {
     id,
     title: 'Engines',
     projectId: null,
     temporary: null,
-    createdAt: new Date(0).toISOString(),
     updatedAt: new Date(0).toISOString(),
+    running: false,
+    unread: false,
     messages: [answer],
-  } as Conversation;
+  };
 }
 
 const NOTE = /costs five times as much/;

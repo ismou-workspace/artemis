@@ -41,6 +41,8 @@ export const conversations = sqliteTable(
     keptAliveAt: integer({ mode: 'timestamp_ms' }),
     /** The last message of the version shown (`messages.id`). */
     activeLeafId: text(),
+    /** An answer ended while no page followed it, and no page showed it since. */
+    unread: integer({ mode: 'boolean' }).notNull().default(false),
     /**
      * Its code execution container at Anthropic, once Claude ran code: its files stay from one
      * message to the next (30 days at most; a new one replaces it then).

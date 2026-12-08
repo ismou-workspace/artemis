@@ -1,9 +1,9 @@
 import {
+  type ArtemisUIMessage,
   type Conversation,
   type ConversationFile,
   type ConversationSummary,
   type ConversationUpdate,
-  type Message,
   TEMPORARY_CONVERSATION_TTL_MS,
 } from '@ismou-workspace/artemis-contracts';
 import { HTTPException } from 'hono/http-exception';
@@ -13,14 +13,15 @@ import {
   toConversationFile,
 } from '../files/conversation-file.service';
 import type { ProjectService } from '../projects/project.service';
-import { answerParts } from './answer-parts';
 import {
+  type ConversationListing,
   type ConversationRecord,
   type ConversationRepository,
-  toConversationSummary,
+  toConversationListing,
 } from './conversation.repository';
 import type { MessageRecord, MessageRepository } from './message.repository';
 import { createMessageTree } from './message-tree';
+import { answerUIMessage, personUIMessage } from './ui-messages';
 
 export const conversationNotFound = () =>
   new HTTPException(404, { message: 'Conversation not found.' });
@@ -49,13 +50,21 @@ export function createConversationService({
   turns,
   projects,
 }: ConversationServiceOptions) {
+  const summaryOf = (listing: ConversationListing): ConversationSummary => ({
+    ...listing,
+    running: turns.isRunning(listing.id),
+  });
+
   function getRecord(accountId: string, conversationId: string): ConversationRecord {
     const record = conversations.find(conversationId);
     if (!record || record.accountId !== accountId) throw conversationNotFound();
     return record;
   }
 
-  /** The conversation as its owner sees it: the version shown, every message's versions named. */
+  /**
+   * The conversation as its owner sees it: the version shown, as UI messages, every message's
+   * versions named. Shown, it is read.
+   */
   function view(record: ConversationRecord): Conversation {
     const tree = createMessageTree(messages.listByConversation(record.id));
     const path = tree.pathTo(record.activeLeafId);
@@ -65,48 +74,35 @@ export function createConversationService({
     const attached = new Map<string, ConversationFile>(
       files.findMany(attachedIds).map((file) => [file.id, toConversationFile(file)]),
     );
-    const toMessage = (message: MessageRecord): Message => {
-      const base = {
-        id: message.id,
-        parentId: message.parentId,
-        versionIds: tree.versionIdsOf(message),
-        createdAt: message.createdAt.toISOString(),
-      };
-      if (message.author === 'person') {
-        return {
-          ...base,
-          author: 'person',
-          text: message.content.text,
-          // An attached entity's content shows as the entity.
-          files: message.content.attachments.flatMap((file) =>
-            file.fromEntity ? [] : (attached.get(file.fileId) ?? []),
-          ),
-          entities: (message.content.entities ?? []).map(
-            ({ type, providerId, ownerId, id, via, title, providerName, file }) => ({
-              type,
-              providerId,
-              ownerId,
-              id,
-              via,
-              title,
-              providerName,
-              file,
-            }),
-          ),
-        };
-      }
-      return {
-        ...base,
-        author: 'assistant',
-        model: message.model,
-        effort: message.effort,
-        status: message.status,
-        error: message.error,
-        promptTokens: message.content.promptTokens ?? null,
-        parts: answerParts(message.content, message.status === 'running'),
-      };
+    const toMessage = (message: MessageRecord): ArtemisUIMessage => {
+      const placement = { versionIds: tree.versionIdsOf(message) };
+      if (message.author === 'assistant') return answerUIMessage(message, placement);
+      return personUIMessage(
+        message,
+        // An attached entity's content shows as the entity.
+        message.content.attachments.flatMap((file) =>
+          file.fromEntity ? [] : (attached.get(file.fileId) ?? []),
+        ),
+        (message.content.entities ?? []).map(
+          ({ type, providerId, ownerId, id, via, title, providerName, file }) => ({
+            type,
+            providerId,
+            ownerId,
+            id,
+            via,
+            title,
+            providerName,
+            file,
+          }),
+        ),
+        placement,
+      );
     };
-    return { ...toConversationSummary(record), messages: path.map(toMessage) };
+    if (record.unread) conversations.update(record.id, { unread: false });
+    return {
+      ...summaryOf(toConversationListing({ ...record, unread: false })),
+      messages: path.map(toMessage),
+    };
   }
 
   /** Deletes a conversation once its answer stopped, with its files. */
@@ -123,10 +119,7 @@ export function createConversationService({
 
     /** The account's conversations, latest first: temporary ones are never listed. */
     list(accountId: string): ConversationSummary[] {
-      return conversations
-        .listByAccount(accountId)
-        .filter((record) => record.temporary === null)
-        .map(toConversationSummary);
+      return conversations.listKept(accountId).map(summaryOf);
     },
 
     get(accountId: string, conversationId: string): Conversation {
@@ -165,7 +158,7 @@ export function createConversationService({
         ...(update.projectId !== undefined && { projectId: update.projectId }),
       };
       conversations.update(record.id, changes);
-      return toConversationSummary({ ...record, ...changes }) satisfies ConversationSummary;
+      return summaryOf(toConversationListing({ ...record, ...changes }));
     },
 
     /** Shows another version of a message, and the conversation from it by its latest answers. */
@@ -173,9 +166,10 @@ export function createConversationService({
       const record = getRecord(accountId, conversationId);
       if (turns.isRunning(record.id)) throw turnRunning();
       const tree = createMessageTree(messages.listByConversation(record.id));
-      const leaf = tree.latestLeafFrom(messageId);
+      const leaf = tree.leafFrom(messageId);
       if (!leaf) throw new HTTPException(404, { message: 'Message not found.' });
       conversations.update(record.id, { activeLeafId: leaf.id });
+      messages.markVisited(tree.pathTo(leaf.id).map((message) => message.id));
       return view({ ...record, activeLeafId: leaf.id });
     },
 

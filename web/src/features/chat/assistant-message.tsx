@@ -1,9 +1,4 @@
-import type {
-  AssistantMessage,
-  AssistantPart,
-  ConversationFile,
-  Source,
-} from '@ismou-workspace/artemis-contracts';
+import type { ArtemisUIMessage } from '@ismou-workspace/artemis-contracts';
 import {
   AttachmentChip,
   Caption,
@@ -19,91 +14,17 @@ import type * as React from 'react';
 import { useMemo } from 'react';
 import { fileContentUrl } from '../../api/files.api';
 import { useMessages } from '../../translations';
-import { type ActivityPart, AnswerActivity } from './answer-activity';
+import { AnswerActivity } from './answer-activity';
 import { AnswerMarkdown } from './answer-markdown';
 import { ChangeConfirmation } from './change-confirmation';
+import { confirmationsOf, filesOf, segmentsOf, sourcesOf, textOf } from './message-parts';
 import { MessageVersions } from './message-versions';
-
-/** A stretch of an answer: its steps folded together, or a text. */
-export type Segment =
-  | { kind: 'activity'; start: number; parts: ActivityPart[] }
-  | { kind: 'text'; start: number; text: string };
-
-type TextPart = Extract<AssistantPart, { kind: 'text' }>;
-
-/**
- * A text part as it reads, the pages it cites after it (before its closing spaces): links that
- * show as sources.
- */
-function citedText({ text, sources }: TextPart): string {
-  if (sources.length === 0) return text;
-  const body = text.trimEnd();
-  const links = sources.map((source) => ` [source](<${source.url}>)`).join('');
-  return body + links + text.slice(body.length);
-}
-
-/**
- * The answer's parts as it reads: consecutive steps together, consecutive texts together (a
- * sentence citing a page is a part of its own).
- */
-export function segmentsOf(parts: readonly AssistantPart[]): Segment[] {
-  const segments: Segment[] = [];
-  parts.forEach((part, start) => {
-    const last = segments.at(-1);
-    if (part.kind === 'text') {
-      if (last?.kind === 'text') last.text += citedText(part);
-      else segments.push({ kind: 'text', start, text: citedText(part) });
-    } else if (last?.kind === 'activity') last.parts.push(part);
-    else segments.push({ kind: 'activity', start, parts: [part] });
-  });
-  return segments;
-}
-
-/** The pages the answer found, read or cited, by address. */
-export function sourcesOf(parts: readonly AssistantPart[]): ReadonlyMap<string, Source> {
-  return new Map(
-    parts.flatMap((part) => {
-      const sources =
-        part.kind === 'text' ? part.sources : part.kind === 'tool' ? part.result?.sources : [];
-      return (sources ?? []).map((source) => [source.url, source] as const);
-    }),
-  );
-}
-
-/** The files the answer's tools made, by name: the last made of a name is the one it means. */
-export function filesOf(parts: readonly AssistantPart[]): ReadonlyMap<string, ConversationFile> {
-  return new Map(
-    parts.flatMap((part) =>
-      part.kind === 'tool' && part.result
-        ? part.result.files.map((file) => [file.name, file] as const)
-        : [],
-    ),
-  );
-}
-
-/** The changes the answer waits for the person to confirm. */
-export function confirmationsOf(parts: readonly AssistantPart[]) {
-  return parts.flatMap((part) =>
-    part.kind === 'tool' && part.status === 'waiting' && part.wait?.kind === 'confirmation'
-      ? [part.wait]
-      : [],
-  );
-}
-
-/** What an answer said to the person: its texts. */
-export function answerText(parts: readonly AssistantPart[]): string {
-  return parts
-    .flatMap((part) => (part.kind === 'text' ? [part.text] : []))
-    .join('\n\n')
-    .trim();
-}
 
 export interface AssistantMessageViewProps {
   /** The conversation it is in: the changes it asks to confirm are answered there. */
   conversationId: string;
-  message: AssistantMessage;
-  /** The parts to show: the message's, or those of the answer being written. */
-  parts: readonly AssistantPart[];
+  /** The answer: as the conversation keeps it, or as it is being written. */
+  message: ArtemisUIMessage;
   /** The last message of the conversation: its actions stay in view. */
   latest: boolean;
   /** Opened from the search: marked for a moment. */
@@ -120,7 +41,6 @@ export interface AssistantMessageViewProps {
 export function AssistantMessageView({
   conversationId,
   message,
-  parts,
   latest,
   focused = false,
   busy,
@@ -130,11 +50,13 @@ export function AssistantMessageView({
 }: AssistantMessageViewProps) {
   const t = useMessages().chat;
   const { copied, copy } = useCopy();
-  const running = message.status === 'running';
+  const { parts, metadata } = message;
+  const status = metadata?.status;
+  const running = status === 'running';
   const segments = useMemo(() => segmentsOf(parts), [parts]);
   const sources = useMemo(() => sourcesOf(parts), [parts]);
   const files = useMemo(() => filesOf(parts), [parts]);
-  const text = answerText(parts);
+  const text = textOf(parts);
   const confirmations = running ? confirmationsOf(parts) : [];
 
   const footer: React.ReactNode = !running && (
@@ -160,7 +82,7 @@ export function AssistantMessageView({
       highlighted={focused}
     >
       {segments.length === 0 && running && (
-        <AnswerActivity parts={[]} active startedAt={message.createdAt} />
+        <AnswerActivity parts={[]} active startedAt={metadata?.createdAt} />
       )}
       {segments.map((segment, index) => {
         const last = index === segments.length - 1;
@@ -169,7 +91,7 @@ export function AssistantMessageView({
             key={segment.start}
             parts={segment.parts}
             active={running && last}
-            startedAt={index === 0 ? message.createdAt : undefined}
+            startedAt={index === 0 ? metadata?.createdAt : undefined}
           />
         ) : (
           <AnswerMarkdown
@@ -196,9 +118,9 @@ export function AssistantMessageView({
           ))}
         </Inline>
       )}
-      {message.status === 'stopped' && <Caption>{t.stopped}</Caption>}
-      {message.status === 'failed' && (
-        <ErrorAlert title={t.answerFailed} error={new Error(message.error ?? t.unknownError)} />
+      {status === 'stopped' && <Caption>{t.stopped}</Caption>}
+      {status === 'failed' && (
+        <ErrorAlert title={t.answerFailed} error={new Error(metadata?.error ?? t.unknownError)} />
       )}
     </ChatMessage>
   );

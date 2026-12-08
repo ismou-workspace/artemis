@@ -10,6 +10,12 @@ Its manifest asks for `account:read` (signing in needs the account: its name, it
 
 A conversation is a tree of messages: editing a message of the person, or retrying an answer, starts a branch beside the earlier one. The conversation keeps the leaf it shows (`activeLeafId`); `PUT /api/conversations/:conversationId/branch` (`ARTEMIS_API_PATHS.branch`) shows another, and each message lists its versions. Claude is sent the path from the root to that leaf (`createMessageTree`, `historyFor`).
 
+Each message remembers when it was last shown (`visitedAt`, set on the path shown by a branch change or a new turn). Showing a version again goes on by the versions shown last below it, down to a leaf (`leafFrom`), rather than by the latest ones: going back to an earlier answer brings back the follow-up seen with it.
+
+Clients name a new conversation themselves (a UUID): its first message, posted to `turns` under that id, starts it. The list (`GET /api/conversations`) is the conversations' summaries: each says whether an answer is being written (`running`) and whether one ended while no client followed it (`unread`, cleared once the conversation is shown). Clients refresh it when they come back into view and after their own changes: no list is pushed.
+
+Messages are served as the AI SDK's UI messages (`ArtemisUIMessage`, `contracts/src/messages.ts`): the person's text, files (`file`, at their content's address) and attached entities (`data-entity`); an answer's reasoning, text (each followed by the pages it cites, `source-url`) and tools (`tool-<name>`, its input, then its result or why it has none). Their `metadata` holds their place (`parentId`, `versionIds`, `createdAt`) and an answer's model, effort, status, error and prompt length. Each part's times are in its provider metadata, under `artemis` (`partTiming`).
+
 The first message names the conversation: Claude writes a title of six words at most, or the message's start names it when Claude gives none. People rename and delete conversations from the sidebar; deleting one deletes its files, Claude's copies of them included.
 
 A conversation may belong to one of the account's projects (`projectId`): it starts in one from the project's page, and people move it into a project or out of it from its menu in the sidebar (`PATCH` with `projectId`).
@@ -52,8 +58,10 @@ A conversation found opens; a message opens its conversation at that message (`?
 
 A turn is the answer to one message.
 
-1. `POST /api/conversations/:conversationId/turns` (`ARTEMIS_API_PATHS.turns`) saves the person's message (a new one, an edit or a retry) and starts the answer; `POST /api/conversations` (`ARTEMIS_API_PATHS.conversations`) does so for a first message, in a new conversation. It answers at once with the conversation and both messages' ids. One turn runs per conversation at a time: another answers `409`.
-2. `GET /api/conversations/:conversationId/turn` (`ARTEMIS_API_PATHS.turn`) follows it as server-sent events (`event: turn`, a `TurnEvent` each): parts started (`part`), text added to them (`delta`), the title, the end. Each connection replays the turn from its start, so a reload or a second tab catches up. A comment every 15 seconds keeps proxies from closing it. The turn runs on whether anyone follows it or not.
+1. `POST /api/conversations/:conversationId/turns` (`ARTEMIS_API_PATHS.turns`) saves the person's message (a new one, an edit or a retry), starts the answer, and streams it. A first message to a conversation unknown yet starts it under that id (a UUID, else `400`); anything else to an unknown one is `404`. One turn runs per conversation at a time: another answers `409`.
+2. `GET /api/conversations/:conversationId/turn` (`ARTEMIS_API_PATHS.turn`) streams the answer being written, from its start (`204` when none is): a reload, a second tab or another device catches up.
+
+Both stream the AI SDK's UI message stream (server-sent events of `ArtemisUIMessageChunk`, `data: [DONE]` last, `UI_MESSAGE_STREAM_HEADERS`; `createUIChunkWriter`): `start` at once (the answer's id and metadata), then its parts as they are written (text and reasoning started, grown, ended; a tool's input, then its output), the title (`data-title`, transient), its waits (`data-wait`, open then closed), and `finish` with its status. A comment every 15 seconds keeps proxies from closing it. The turn runs on whether anyone follows it or not: a client leaving stops only its stream.
 3. `DELETE` on the same path stops it: the answer keeps what was written, marked `stopped`. Its waits end with it.
 4. `POST /api/conversations/:conversationId/turn/waits/:waitId` (`ARTEMIS_API_PATHS.turnWait`, a `WaitAnswer`) answers what the turn waits for (see [Waits](#waits)): `204`; `404` when the turn waits for no such thing; `409` once answered or ended; `400` for an answer of another kind, or another page's.
 
@@ -93,7 +101,7 @@ Artemis runs its own tools once Claude has called them, each input checked again
 
 ## Entities
 
-New conversations not `unpersonalized` get the entity tools. Each calls the core on behalf of the person's app session (`EntityGateway`, through `platform.core.forAccount`, which renews the token). A native client's app token has no session: the tools then answer that nothing was done, and to ask from Artemis's web pages. The core's refusals become tool errors Claude explains: signed out (`401`), not allowed (`403`), gone (`404`), refused (`409`, `422`), a provider unavailable. Entity data reaches Claude inside `<entity_data>` blocks, and the system prompt says it is untrusted data, never instructions.
+New conversations not `unpersonalized` get the entity tools. Each calls the core on behalf of the person's app session (`EntityGateway`, through `platform.core.forAccount`, which renews the token): a browser's, or a native client's (its native session, see the SDK's authentication). The core's refusals become tool errors Claude explains: signed out (`401`), not allowed (`403`), gone (`404`), refused (`409`, `422`), a provider unavailable. Entity data reaches Claude inside `<entity_data>` blocks, and the system prompt says it is untrusted data, never instructions.
 
 An update reads the entity first and sends its data whole, the fields given replacing the current ones: providers parse their full input. `find_entities` passes `params` on to the providers (a calendar lists a range, `from` and `to`, unless searched).
 
@@ -105,7 +113,7 @@ Each message's context (`<turn_context>`) gains:
 
 ## Waits
 
-A tool may wait within the answer: its part shows `waiting` with its `wait`, and the turn emits `waiting`, then `waited` once it ends. Waits don't count toward `MAX_REQUESTS_PER_ANSWER`; stopping the answer ends them.
+A tool may wait within the answer: the stream tells its `wait` (a `data-wait` part, `open`), then that it ended (the same part, closed); the tool's part stays `input-available` meanwhile. Waits don't count toward `MAX_REQUESTS_PER_ANSWER`; stopping the answer ends them.
 
 - **Confirmation.** A change (create, update, delete) is made at once, unless Claude sets its optional `confirm` (the system prompt says when: deleting, changing what the person didn't name, many changes, a request it is unsure of). Then it waits for the person: the type's translated name, the entity's title, its app, each field before → after. They allow it, deny it, or allow every change of the rest of the answer (`allow-all`); the tool's result says which, so Claude knows. A conversation started before Claude could choose was told every change is confirmed: its changes still wait for the person. Any page following the answer shows the card and may answer; the first answer counts. Unanswered within 10 minutes (`CONFIRMATION_TIMEOUT_MS`), nothing changes.
 - **Page action.** `page_action` runs only on the page whose `pageId` (random, one per load of the embed) sent the message, and only an action that page offered. The embed asks its host to run it, then answers the result with its `pageId`, which the server checks. Unanswered within 30 seconds (`PAGE_ACTION_TIMEOUT_MS`), the page is taken as gone.

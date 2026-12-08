@@ -1,5 +1,6 @@
 import type { TurnPage } from '@ismou-workspace/artemis-contracts';
 import { useMemo, useState } from 'react';
+import { useKeepTurn } from '../features/chat/use-turn';
 import { useConversation } from '../features/conversations/use-conversations';
 import { EmbedChat } from '../features/embed/embed-chat';
 import { useEmbedBridge } from '../features/embed/use-embed-bridge';
@@ -25,6 +26,8 @@ export function EmbedPage() {
   // The tab's conversation as this load found it: its answer, done, stays closed.
   const [restoredId] = useState(storedConversation);
   const conversation = useConversation(conversationId);
+  // A new conversation's answer streams on while the conversation loads.
+  useKeepTurn(conversationId);
   // Gone (deleted, or another account's): the embed starts afresh.
   const current = conversation.isError ? undefined : conversation.data;
 

@@ -7,7 +7,7 @@ import {
   type SearchResultGroup,
   type SearchResults,
 } from '@ismou-workspace/artemis-contracts';
-import type { ConversationRepository } from '../conversations/conversation.repository';
+import type { ConversationService } from '../conversations/conversation.service';
 import type { MessageSearchRepository } from './message-search.repository';
 
 /** The most words of a query searched: the others are left out. */
@@ -32,7 +32,8 @@ function fullTextQuery(words: readonly string[]): string {
 }
 
 export interface SearchServiceOptions {
-  conversations: Pick<ConversationRepository, 'listKeptSummaries'>;
+  /** The account's conversations kept, latest first. */
+  conversations: Pick<ConversationService, 'list'>;
   messages: Pick<MessageSearchRepository, 'list' | 'count'>;
 }
 
@@ -46,7 +47,7 @@ export function createSearchService({ conversations, messages }: SearchServiceOp
     words: readonly string[],
     limit: number,
   ): SearchResultGroup {
-    const kept = conversations.listKeptSummaries(accountId);
+    const kept = conversations.list(accountId);
     const found: ConversationSummary[] =
       words.length === 0
         ? kept

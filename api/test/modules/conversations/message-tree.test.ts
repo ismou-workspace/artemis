@@ -34,10 +34,29 @@ describe('the message tree', () => {
     expect(versionsOf('thanks')).toEqual(['thanks']);
   });
 
-  it('goes on from a version by the latest ones', () => {
-    expect(tree.latestLeafFrom('hello')?.id).toBe('thanks');
-    expect(tree.latestLeafFrom('hello2')?.id).toBe('answer3');
-    expect(tree.latestLeafFrom('thanks')?.id).toBe('thanks');
-    expect(tree.latestLeafFrom('missing')).toBeUndefined();
+  it('goes on from a version by the latest ones, when none was shown', () => {
+    expect(tree.leafFrom('hello')?.id).toBe('thanks');
+    expect(tree.leafFrom('hello2')?.id).toBe('answer3');
+    expect(tree.leafFrom('thanks')?.id).toBe('thanks');
+    expect(tree.leafFrom('missing')).toBeUndefined();
+  });
+
+  it('goes on from a version by the ones shown last', () => {
+    const visited = createMessageTree(
+      NODES.map((node) =>
+        node.id === 'answer2' ? { ...node, visitedAt: new Date('2026-12-01') } : node,
+      ),
+    );
+    expect(visited.leafFrom('hello2')?.id).toBe('answer2');
+    const later = createMessageTree(
+      NODES.map((node) =>
+        node.id === 'answer2'
+          ? { ...node, visitedAt: new Date('2026-12-01') }
+          : node.id === 'answer3'
+            ? { ...node, visitedAt: new Date('2026-12-02') }
+            : node,
+      ),
+    );
+    expect(later.leafFrom('hello2')?.id).toBe('answer3');
   });
 });

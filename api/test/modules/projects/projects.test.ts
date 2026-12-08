@@ -7,6 +7,7 @@ import {
 import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
 import { createArtemisTest, GRACE, PUBLIC_URL } from '../../support/artemis-test-app';
+import { answerOf, metadataOf } from '../../support/ui-messages';
 
 type RequestMessage = { role: string; content: { type: string; text?: string }[] };
 
@@ -178,13 +179,13 @@ describe('projects', () => {
     expect(lastOf()[0]).toEqual({ type: 'container_upload', file_id: changed });
 
     const grace = test.signedIn(GRACE);
-    const foreign = await test.call('POST', ARTEMIS_API_PATHS.conversations, grace, {
+    const foreign = await test.post(grace, {
       kind: 'message',
       parentId: null,
       text: 'Hello',
       projectId: project.id,
     });
-    expect(foreign.status).toBe(404);
+    expect(foreign.response.status).toBe(404);
   });
 
   it('keep the files Claude saves to them', async () => {
@@ -232,7 +233,7 @@ describe('projects', () => {
       projectId: project.id,
     });
 
-    expect(conversation.messages.at(-1)).toMatchObject({ status: 'complete' });
+    expect(metadataOf(answerOf(conversation)).status).toBe('complete');
     const listed = (await (
       await test.call('GET', filesPath(project.id), ada)
     ).json()) as ProjectFile[];

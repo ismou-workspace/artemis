@@ -40,6 +40,8 @@ export const en = {
     moveToProject: 'Move to project',
     removeFromProject: 'Remove from project',
     moveFailed: (title: string) => `“${title}” could not be moved`,
+    running: 'Artemis is answering',
+    unread: 'New answer',
   },
   projects: {
     notFound: 'Project not found',

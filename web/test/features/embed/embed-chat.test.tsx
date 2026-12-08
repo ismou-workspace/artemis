@@ -1,17 +1,20 @@
 import { PlatformProvider } from '@ismou-workspace/app-react';
 import {
+  type AnswerStatus,
   ARTEMIS_API_PATHS,
-  type AssistantMessage,
-  type AssistantPart,
+  type ArtemisUIMessage,
+  type ArtemisUIMessageChunk,
+  type ArtemisUIMessagePart,
   type Conversation,
+  type MessageMetadata,
 } from '@ismou-workspace/artemis-contracts';
-import { APP_PROTOCOL_PATHS, type AppSessionState } from '@ismou-workspace/contracts';
+import { APP_PROTOCOL_PATHS, type AppSessionState, fillPath } from '@ismou-workspace/contracts';
 import { createQueryClient } from '@ismou-workspace/web-kit';
 import { stubFetch } from '@ismou-workspace/web-kit/testing';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EmbedChat } from '../../../src/features/embed/embed-chat';
 
 const ADA = '1f0c6a52-8a39-4c43-9d55-0f6c1b0e2a11';
@@ -31,49 +34,76 @@ const SESSION: AppSessionState = {
   coreUrl: 'http://core.test/',
 };
 
-const TIMING = { startedAt: null, endedAt: null };
+const text = (value: string): ArtemisUIMessagePart => ({ type: 'text', text: value });
 
-const text = (value: string): AssistantPart => ({
-  ...TIMING,
-  kind: 'text',
-  text: value,
-  sources: [],
+const metadataOf = (status: AnswerStatus): MessageMetadata => ({
+  parentId: 'person',
+  versionIds: ['answer'],
+  createdAt: new Date(0).toISOString(),
+  model: 'claude-haiku-5-5',
+  effort: 'medium',
+  status,
+  error: null,
+  promptTokens: null,
 });
 
 /** A conversation ending with an answer of these parts, in this state. */
 function conversationOf(
-  parts: AssistantPart[],
-  status: AssistantMessage['status'] = 'complete',
+  parts: ArtemisUIMessagePart[],
+  status: AnswerStatus = 'complete',
 ): Conversation {
-  const answer = {
-    id: `answer-${status}-${parts.length}`,
-    parentId: 'person',
-    versionIds: [],
-    createdAt: new Date(0).toISOString(),
-    author: 'assistant',
-    model: 'claude-haiku-5-5',
-    effort: 'medium',
-    status,
-    error: null,
-    promptTokens: null,
+  const answer: ArtemisUIMessage = {
+    id: 'answer',
+    role: 'assistant',
+    metadata: metadataOf(status),
     parts,
-  } satisfies AssistantMessage;
+  };
   return {
     id: 'c1',
     title: 'Your week',
     projectId: null,
     temporary: null,
-    createdAt: new Date(0).toISOString(),
     updatedAt: new Date(0).toISOString(),
+    running: status === 'running',
+    unread: false,
     messages: [answer],
-  } as Conversation;
+  };
 }
 
-function renderChat(conversation: Conversation, onNewConversation = vi.fn(), restored = false) {
+/** The answer being written, as the server streams it: these chunks, then nothing yet. */
+function streaming(chunks: ArtemisUIMessageChunk[]) {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify(chunk)}
+
+`),
+        );
+      }
+    },
+  });
+  return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
+}
+
+const START: ArtemisUIMessageChunk = {
+  type: 'start',
+  messageId: 'answer',
+  messageMetadata: metadataOf('running'),
+};
+
+function renderChat(
+  conversation: Conversation,
+  { onNewConversation = vi.fn(), restored = false, turn = [] as ArtemisUIMessageChunk[] } = {},
+) {
   stubFetch({
     [`GET ${APP_PROTOCOL_PATHS.session}`]: () => Response.json(SESSION),
     [`GET ${ARTEMIS_API_PATHS.capabilities}`]: () =>
       Response.json({ assistant: true, dictation: false }),
+    // A running answer streams from its start.
+    [`GET ${fillPath(ARTEMIS_API_PATHS.turn, { conversationId: conversation.id })}`]: () =>
+      streaming(turn),
   });
   const queryClient = createQueryClient();
   queryClient.setQueryDefaults([], { retry: false });
@@ -94,18 +124,6 @@ function renderChat(conversation: Conversation, onNewConversation = vi.fn(), res
   );
   return { onNewConversation };
 }
-
-beforeEach(() => {
-  // A running answer streams its events: none come here.
-  vi.stubGlobal(
-    'EventSource',
-    class {
-      static CLOSED = 2;
-      addEventListener() {}
-      close() {}
-    },
-  );
-});
 
 afterEach(() => {
   cleanup();
@@ -139,14 +157,14 @@ describe('Artemis in a dock', () => {
   });
 
   it('keeps the tab’s answer closed on a reload, unless it is still being written', async () => {
-    renderChat(conversationOf([text('Three events this week.')]), vi.fn(), true);
+    renderChat(conversationOf([text('Three events this week.')]), { restored: true });
     await screen.findByPlaceholderText('Ask Artemis');
     expect(screen.queryByRole('region', { name: 'Artemis’s answer' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Artemis’s answer' }));
     expect(screen.getByRole('region', { name: 'Artemis’s answer' })).toBeTruthy();
     cleanup();
 
-    renderChat(conversationOf([text('Three')], 'running'), vi.fn(), true);
+    renderChat(conversationOf([text('Three')], 'running'), { restored: true });
     expect(await screen.findByRole('region', { name: 'Artemis’s answer' })).toBeTruthy();
   });
 
@@ -175,18 +193,35 @@ describe('Artemis in a dock', () => {
     expect(await screen.findByRole('region', { name: 'Artemis’s answer' })).toBeTruthy();
   });
 
+  it('shows the answer as it streams', async () => {
+    renderChat(conversationOf([], 'running'), {
+      turn: [
+        START,
+        { type: 'text-start', id: 'answer-0' },
+        { type: 'text-delta', id: 'answer-0', delta: 'Three events ' },
+        { type: 'text-delta', id: 'answer-0', delta: 'this week.' },
+      ],
+    });
+
+    const answer = await screen.findByRole('region', { name: 'Artemis’s answer' });
+    expect(answer.textContent).toContain('Three events this week.');
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+  });
+
   it('asks the person to allow a change above the composer, never closable', async () => {
-    renderChat(
-      conversationOf(
-        [
-          {
-            ...TIMING,
-            kind: 'tool',
-            id: 'toolu_1',
-            tool: 'delete_entity',
-            input: {},
-            status: 'waiting',
-            result: null,
+    renderChat(conversationOf([], 'running'), {
+      turn: [
+        START,
+        {
+          type: 'tool-input-start',
+          toolCallId: 'toolu_1',
+          toolName: 'delete_entity',
+        },
+        {
+          type: 'data-wait',
+          id: 'wait-1',
+          data: {
+            open: true,
             wait: {
               kind: 'confirmation',
               id: 'wait-1',
@@ -202,10 +237,9 @@ describe('Artemis in a dock', () => {
               },
             },
           },
-        ],
-        'running',
-      ),
-    );
+        },
+      ],
+    });
 
     const card = await screen.findByRole('group', { name: 'Delete this?' });
     expect(card.textContent).toContain('Dentist');

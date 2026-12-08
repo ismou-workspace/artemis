@@ -1,12 +1,13 @@
 import {
   ARTEMIS_API_PATHS,
-  type AssistantMessage,
   type Capabilities,
   FILE_LINK_SCHEME,
+  isToolPart,
   TOOL_NAMES,
 } from '@ismou-workspace/artemis-contracts';
 import { describe, expect, it } from 'vitest';
 import { createArtemisTest } from '../../support/artemis-test-app';
+import { answerOf } from '../../support/ui-messages';
 
 /** Claude calls `generate_image` with `input`, then says it is done. */
 function drawing(test: ReturnType<typeof createArtemisTest>, input: Record<string, unknown>) {
@@ -71,9 +72,8 @@ describe('pictures drawn by OpenAI', () => {
       `Saved as “red-fox.png”. Show it on a line of its own: ![red-fox.png](${FILE_LINK_SCHEME}red-fox.png)`,
     );
 
-    const answer = conversation.messages.at(-1) as AssistantMessage;
-    const step = answer.parts.find((part) => part.kind === 'tool');
-    const [file] = step?.kind === 'tool' ? (step.result?.files ?? []) : [];
+    const tool = answerOf(conversation).parts.find(isToolPart);
+    const [file] = tool?.state === 'output-available' ? tool.output.files : [];
     expect(file).toMatchObject({
       name: 'red-fox.png',
       contentType: 'image/png',
@@ -112,7 +112,7 @@ describe('pictures drawn by OpenAI', () => {
       ada,
       {
         kind: 'message',
-        parentId: (first.conversation.messages.at(-1) as AssistantMessage).id,
+        parentId: answerOf(first.conversation).id,
         text: 'Bigger.',
       },
       first.started.conversationId,
@@ -146,7 +146,7 @@ describe('pictures drawn by OpenAI', () => {
       ada,
       {
         kind: 'message',
-        parentId: (conversation.messages.at(-1) as AssistantMessage).id,
+        parentId: answerOf(conversation).id,
         text: 'A fox then.',
       },
       started.conversationId,

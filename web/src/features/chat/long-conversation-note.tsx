@@ -36,8 +36,8 @@ export interface LongConversationNoteProps {
 export function LongConversationNote({ conversation }: LongConversationNoteProps) {
   const t = useMessages().chat;
   const [dismissed, setDismissed] = useState(() => wasDismissed(conversation.id));
-  const latest = conversation.messages.findLast((message) => message.author === 'assistant');
-  const promptTokens = latest?.author === 'assistant' ? latest.promptTokens : null;
+  const latest = conversation.messages.findLast((message) => message.role === 'assistant');
+  const promptTokens = latest?.metadata?.promptTokens ?? null;
   if (dismissed || promptTokens === null || promptTokens <= LONG_PROMPT_TOKENS) return null;
 
   return (

@@ -67,6 +67,8 @@ describe('search', () => {
         projectId: null,
         temporary: null,
         updatedAt: expect.any(String),
+        running: false,
+        unread: false,
       },
     ]);
 
@@ -78,7 +80,7 @@ describe('search', () => {
         id: answer?.id,
         conversation: { id: lisbon.started.conversationId, title: 'Été à Lisbonne' },
         author: 'assistant',
-        createdAt: answer?.createdAt,
+        createdAt: answer?.metadata?.createdAt,
         // Its Markdown as it reads.
         excerpt: 'Try the pastéis de nata in Belém.',
       },
@@ -225,7 +227,7 @@ describe('search', () => {
     // A message edited: its new version too.
     await test.send(
       ada,
-      { kind: 'message', parentId: question?.parentId ?? null, text: 'Which teapot?' },
+      { kind: 'message', parentId: question?.metadata?.parentId ?? null, text: 'Which teapot?' },
       conversationId,
     );
     expect(totals(await search(test, ada, 'teapot')).messages).toBe(1);

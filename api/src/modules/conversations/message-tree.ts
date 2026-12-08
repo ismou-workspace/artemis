@@ -1,7 +1,20 @@
-/** What the tree needs of a message: where it hangs. */
+/** What the tree needs of a message: where it hangs, and when the version shown last went through it. */
 interface TreeNode {
   id: string;
   parentId: string | null;
+  visitedAt?: Date | null;
+}
+
+/** The version shown last of `versions` (oldest first), or else the latest. */
+function lastVisited<Node extends TreeNode>(
+  versions: readonly Node[] | undefined,
+): Node | undefined {
+  let chosen: Node | undefined;
+  for (const version of versions ?? []) {
+    const at = version.visitedAt?.getTime() ?? -1;
+    if (!chosen || at >= (chosen.visitedAt?.getTime() ?? -1)) chosen = version;
+  }
+  return chosen;
 }
 
 /**
@@ -38,13 +51,16 @@ export function createMessageTree<Node extends TreeNode>(nodes: readonly Node[])
       return (children.get(node.parentId) ?? [node]).map((version) => version.id);
     },
 
-    /** Where the conversation goes on from `id`: by the latest version, all the way down. */
-    latestLeafFrom(id: string): Node | undefined {
+    /**
+     * Where the conversation goes on from `id`: by the version shown last of each message after
+     * it (the latest one, of those never shown), all the way down.
+     */
+    leafFrom(id: string): Node | undefined {
       let node = byId.get(id);
-      let latest = node && children.get(node.id)?.at(-1);
-      while (latest) {
-        node = latest;
-        latest = children.get(latest.id)?.at(-1);
+      let next = node && lastVisited(children.get(node.id));
+      while (next) {
+        node = next;
+        next = lastVisited(children.get(next.id));
       }
       return node;
     },

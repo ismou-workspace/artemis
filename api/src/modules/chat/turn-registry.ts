@@ -1,5 +1,29 @@
 import { randomUUID } from 'node:crypto';
-import type { TurnEvent, Wait, WaitAnswer } from '@ismou-workspace/artemis-contracts';
+import type { MessageMetadata, Wait, WaitAnswer } from '@ismou-workspace/artemis-contracts';
+import type { AssistantPart } from '../conversations/answer-parts';
+
+/**
+ * What happens to an answer as it is written. Streams tell it as UI message chunks
+ * (`createUIChunkWriter`).
+ */
+export type TurnEvent =
+  /** The part at `index` starts, or changes (a tool finished): it replaces what was there. */
+  | { type: 'part'; index: number; part: AssistantPart }
+  /** More text for the text or thinking part at `index`. */
+  | { type: 'delta'; index: number; text: string }
+  /** The conversation got its title. */
+  | { type: 'title'; title: string }
+  /** The answer waits for the person or a page (`turnWait` answers it). */
+  | { type: 'waiting'; wait: Wait }
+  /** A wait ended: answered, expired, or the answer stopped. */
+  | { type: 'waited'; waitId: string }
+  /** The answer ended, saved whole. */
+  | {
+      type: 'end';
+      status: 'complete' | 'stopped' | 'failed';
+      error: string | null;
+      promptTokens: number | null;
+    };
 
 /** What a turn waits for, before the registry names it and gives it its end. */
 export type WaitRequest = Wait extends infer Each
@@ -29,6 +53,13 @@ export interface TurnIdentity {
   /** The answer being written. */
   messageId: string;
   accountId: string;
+  /** What clients are told of the answer as it starts. */
+  metadata: MessageMetadata;
+}
+
+export interface TurnRegistryOptions {
+  /** A turn ended, saved: some stream followed it to its end, or none did. */
+  onEnd?(identity: TurnIdentity, followed: boolean): void;
 }
 
 /** How answering a wait went. */
@@ -59,6 +90,51 @@ interface RunningTurn extends TurnIdentity {
   open: Map<string, OpenWait>;
   /** The waits it had, ended: answering one again is a conflict. */
   closed: Set<string>;
+  /** How many streams follow it now. */
+  followers: number;
+  /** Some stream followed it as it ended. */
+  followedAtEnd: boolean;
+}
+
+/** Follows a turn: what `follow` gives, even once it ended (its events replay). */
+export type FollowTurn = (signal: AbortSignal) => AsyncGenerator<TurnEvent>;
+
+/** A turn being written: who it is, and how to follow it. */
+export interface FollowableTurn {
+  identity: TurnIdentity;
+  follow: FollowTurn;
+}
+
+/**
+ * The turn from its first event, then each one as it happens, until `end` (or `signal` aborts).
+ * It counts as followed from now.
+ */
+function followTurn(turn: RunningTurn, signal: AbortSignal): AsyncGenerator<TurnEvent> {
+  turn.followers++;
+  return (async function* () {
+    try {
+      let next = 0;
+      while (!signal.aborted) {
+        const pending = turn.events.slice(next);
+        next = turn.events.length;
+        for (const event of pending) {
+          yield event;
+          if (event.type === 'end') return;
+        }
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            signal.removeEventListener('abort', wake);
+            turn.waiters.delete(wake);
+            resolve();
+          };
+          turn.waiters.add(wake);
+          signal.addEventListener('abort', wake, { once: true });
+        });
+      }
+    } finally {
+      turn.followers--;
+    }
+  })();
 }
 
 /** Whether `answer` fits `wait`: the same kind and, for a page action, the same page. */
@@ -74,7 +150,7 @@ function fits(wait: Wait, answer: WaitAnswer): boolean {
  * each so far, for the pages following them, and what each waits for. A turn leaves once it
  * ended; what it wrote is saved by then.
  */
-export function createTurnRegistry() {
+export function createTurnRegistry({ onEnd }: TurnRegistryOptions = {}) {
   const turns = new Map<string, RunningTurn>();
 
   return {
@@ -82,7 +158,7 @@ export function createTurnRegistry() {
      * Runs `run` in the background as the conversation's turn. It emits `end` last and never
      * rejects (it saves and reports its own failures): the registry forgets it once it settles.
      */
-    start(identity: TurnIdentity, run: (handle: TurnHandle) => Promise<void>): void {
+    start(identity: TurnIdentity, run: (handle: TurnHandle) => Promise<void>): FollowableTurn {
       const controller = new AbortController();
       const turn: RunningTurn = {
         ...identity,
@@ -92,8 +168,11 @@ export function createTurnRegistry() {
         finished: Promise.resolve(),
         open: new Map(),
         closed: new Set(),
+        followers: 0,
+        followedAtEnd: false,
       };
       const emit = (event: TurnEvent) => {
+        if (event.type === 'end') turn.followedAtEnd = turn.followers > 0;
         turn.events.push(event);
         for (const wake of turn.waiters) wake();
         turn.waiters.clear();
@@ -132,11 +211,20 @@ export function createTurnRegistry() {
       turns.set(identity.conversationId, turn);
       turn.finished = run({ signal: controller.signal, emit, wait }).finally(() => {
         turns.delete(identity.conversationId);
+        onEnd?.(identity, turn.followedAtEnd);
       });
+      return { identity, follow: (signal) => followTurn(turn, signal) };
     },
 
-    find(conversationId: string): TurnIdentity | undefined {
-      return turns.get(conversationId);
+    /** The conversation's turn, when an answer is being written. */
+    find(conversationId: string): FollowableTurn | undefined {
+      const turn = turns.get(conversationId);
+      if (!turn) return undefined;
+      const { conversationId: id, messageId, accountId, metadata } = turn;
+      return {
+        identity: { conversationId: id, messageId, accountId, metadata },
+        follow: (signal) => followTurn(turn, signal),
+      };
     },
 
     isRunning(conversationId: string): boolean {
@@ -151,35 +239,6 @@ export function createTurnRegistry() {
       if (!fits(open.wait, answer)) return 'mismatch';
       open.settle(answer);
       return 'answered';
-    },
-
-    /**
-     * The conversation's turn from its first event, then each one as it happens, until `end`
-     * (or `signal` aborts); `undefined` when no answer is being written.
-     */
-    follow(conversationId: string, signal: AbortSignal): AsyncGenerator<TurnEvent> | undefined {
-      const turn = turns.get(conversationId);
-      if (!turn) return undefined;
-      return (async function* () {
-        let next = 0;
-        while (!signal.aborted) {
-          const pending = turn.events.slice(next);
-          next = turn.events.length;
-          for (const event of pending) {
-            yield event;
-            if (event.type === 'end') return;
-          }
-          await new Promise<void>((resolve) => {
-            const wake = () => {
-              signal.removeEventListener('abort', wake);
-              turn.waiters.delete(wake);
-              resolve();
-            };
-            turn.waiters.add(wake);
-            signal.addEventListener('abort', wake, { once: true });
-          });
-        }
-      })();
     },
 
     /** Stops the conversation's turn, if any (its waits end), and waits until what it wrote is saved. */

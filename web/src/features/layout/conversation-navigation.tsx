@@ -9,7 +9,9 @@ import {
   SidebarNavItem,
   SidebarNavNote,
   SidebarNavSection,
+  Spinner,
   toast,
+  UnreadDot,
 } from '@ismou-workspace/ui';
 import {
   ChatCircleIcon,
@@ -26,7 +28,11 @@ import { ARTEMIS_WEB_PATHS, conversationPath, projectPath } from '../../app.path
 import { useMessages } from '../../translations';
 import { DeleteConversationDialog } from '../conversations/delete-conversation-dialog';
 import { RenameConversationDialog } from '../conversations/rename-conversation-dialog';
-import { useConversations, useUpdateConversation } from '../conversations/use-conversations';
+import {
+  useConversations,
+  useConversationsOnReturn,
+  useUpdateConversation,
+} from '../conversations/use-conversations';
 import { DeleteProjectDialog } from '../projects/delete-project-dialog';
 import { ProjectDialog } from '../projects/project-dialog';
 import { useProjects } from '../projects/use-projects';
@@ -94,9 +100,17 @@ function ConversationItem({ conversation, projects, active, onOpen }: Conversati
     destructive: true,
     onSelect: () => onOpen({ action: 'delete-conversation', conversation }),
   });
+  // Discreetly: an answer being written, or one that ended unseen.
+  const state = conversation.running ? 'running' : conversation.unread ? 'unread' : undefined;
   return (
     <EntityMenu label={t.common.actionsFor(title)} actions={actions}>
-      <SidebarNavItem asChild active={active} action={<EntityMenuButton size="icon-xs" />}>
+      <SidebarNavItem
+        asChild
+        active={active}
+        action={<EntityMenuButton size="icon-xs" />}
+        badge={state === 'running' ? <Spinner /> : state === 'unread' ? <UnreadDot /> : undefined}
+        badgeLabel={state && t.conversations[state]}
+      >
         <Link to={conversationPath(conversation.id)}>
           <span className="truncate">{title}</span>
         </Link>
@@ -153,6 +167,7 @@ export function ConversationNavigation() {
   const openId = useMatch(ARTEMIS_WEB_PATHS.conversation)?.params.conversationId;
   const openProjectId = useMatch(ARTEMIS_WEB_PATHS.project)?.params.projectId;
   const conversations = useConversations().data;
+  useConversationsOnReturn();
   const projects = useProjects().data;
   const [opened, setOpened] = useState<Opened>();
   const close = (open: boolean) => {

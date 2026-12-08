@@ -18,6 +18,7 @@
     "@ismou-workspace/artemis-contracts": "workspace:^",
     "@ismou-workspace/contracts": "catalog:",
     "@ismou-workspace/server-kit": "catalog:",
+    "ai": "catalog:",
     "better-sqlite3": "catalog:",
     "drizzle-orm": "catalog:",
     "fflate": "catalog:",

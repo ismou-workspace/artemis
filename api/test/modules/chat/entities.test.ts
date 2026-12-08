@@ -1,20 +1,23 @@
 import {
   ARTEMIS_API_PATHS,
-  type AssistantMessage,
-  type Conversation,
-  type PersonMessage,
+  type ArtemisUIMessage,
+  type ArtemisUIMessageChunk,
+  type MessageEntity,
   TOOL_NAMES,
-  TURN_EVENT_NAME,
-  type TurnEvent,
   type TurnPage,
-  type TurnStarted,
   type Wait,
   type WaitAnswer,
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
-import { ADA, type ArtemisTest, createArtemisTest } from '../../support/artemis-test-app';
+import {
+  ADA,
+  type ArtemisTest,
+  createArtemisTest,
+  readChunks,
+} from '../../support/artemis-test-app';
 import { EVENT_TYPE, ITEM_TYPE } from '../../support/fake-entity-core';
+import { answerOf, personOf } from '../../support/ui-messages';
 
 type RequestMessage = { role: string; content: { type: string; text?: string }[] };
 
@@ -83,19 +86,14 @@ function scriptCall(
   );
 }
 
-/** Starts a turn without waiting for its end. */
-async function start(test: ArtemisTest, cookie: string, body: unknown, conversationId?: string) {
-  const response = await test.call(
-    'POST',
-    conversationId === undefined
-      ? ARTEMIS_API_PATHS.conversations
-      : fillPath(ARTEMIS_API_PATHS.turns, { conversationId }),
-    cookie,
-    body,
-  );
-  expect(response.status).toBe(201);
-  return (await response.json()) as TurnStarted;
-}
+/** A `data-wait` chunk: what the answer waits for, and whether it still does. */
+type WaitChunk = Extract<ArtemisUIMessageChunk, { type: 'data-wait' }>;
+
+const isWait = (chunk: ArtemisUIMessageChunk): chunk is WaitChunk => chunk.type === 'data-wait';
+
+/** The waits the chunks open. */
+const opened = (chunks: readonly ArtemisUIMessageChunk[]) =>
+  chunks.filter(isWait).filter(({ data }) => data.open);
 
 /** Follows the turn until it waits for something not in `seen`: what it waits for. */
 async function nextWait(
@@ -109,27 +107,22 @@ async function nextWait(
     fillPath(ARTEMIS_API_PATHS.turn, { conversationId }),
     cookie,
   );
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('No turn is running.');
-  const decoder = new TextDecoder();
-  let text = '';
+  if (response.status !== 200) throw new Error('No turn is running.');
   const skipped = new Set(seen.map(({ id }) => id));
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) throw new Error('The turn ended without waiting.');
-    text += decoder.decode(value, { stream: true });
-    const chunks = text.split('\n\n');
-    text = chunks.pop() ?? '';
-    for (const chunk of chunks) {
-      if (!chunk.startsWith(`event: ${TURN_EVENT_NAME}`)) continue;
-      const event = JSON.parse(chunk.slice(chunk.indexOf('data: ') + 6)) as TurnEvent;
-      if (event.type === 'waiting' && !skipped.has(event.wait.id)) {
-        await reader.cancel();
-        return event.wait;
-      }
-    }
+  const chunks = await readChunks(
+    response,
+    (chunk) => isWait(chunk) && chunk.data.open && !skipped.has(chunk.data.wait.id),
+  );
+  const last = chunks.at(-1);
+  if (!last || !isWait(last) || !last.data.open || skipped.has(last.data.wait.id)) {
+    throw new Error('The turn ended without waiting.');
   }
+  return last.data.wait;
 }
+
+/** The entities attached to a person's message, as they were then. */
+const entitiesOf = (message: ArtemisUIMessage): MessageEntity[] =>
+  message.parts.flatMap((part) => (part.type === 'data-entity' ? [part.data] : []));
 
 const answerPath = (conversationId: string, waitId: string) =>
   fillPath(ARTEMIS_API_PATHS.turnWait, { conversationId, waitId });
@@ -141,9 +134,6 @@ const answer = (
   waitId: string,
   body: WaitAnswer,
 ) => test.call('POST', answerPath(conversationId, waitId), cookie, body);
-
-const lastAnswerOf = (conversation: Conversation) =>
-  conversation.messages.at(-1) as AssistantMessage;
 
 describe('the assistant’s entities', () => {
   it('tells Claude the types reached, and finds entities through the core', async () => {
@@ -188,8 +178,12 @@ describe('the assistant’s entities', () => {
         search: '?search=dentist',
       }),
     );
-    expect(lastAnswerOf(conversation).parts).toContainEqual(
-      expect.objectContaining({ kind: 'tool', tool: TOOL_NAMES.findEntities, status: 'done' }),
+    expect(answerOf(conversation).parts).toContainEqual(
+      expect.objectContaining({
+        type: `tool-${TOOL_NAMES.findEntities}`,
+        state: 'output-available',
+        output: expect.objectContaining({ error: null }),
+      }),
     );
   });
 
@@ -217,9 +211,7 @@ describe('the assistant’s entities', () => {
 
     // The core could not renew the session: it ended, and Ada signs in again.
     const message = { kind: 'message', parentId: null, text: 'Hello?' };
-    expect((await test.call('POST', ARTEMIS_API_PATHS.conversations, ada, message)).status).toBe(
-      401,
-    );
+    expect((await test.post(ada, message)).response.status).toBe(401);
     const again = await test.signedIn(ADA, false, [...READ_EVENTS]);
 
     // A type no app provides any more.
@@ -242,7 +234,7 @@ describe('the assistant’s entities', () => {
       confirm: true,
     });
 
-    const started = await start(test, ada, { kind: 'message', parentId: null, text: 'Rename it.' });
+    const started = await test.start(ada, { kind: 'message', parentId: null, text: 'Rename it.' });
     const wait = await nextWait(test, ada, started.conversationId);
     expect(wait).toMatchObject({
       kind: 'confirmation',
@@ -312,7 +304,7 @@ describe('the assistant’s entities', () => {
       { blocks: [{ type: 'text', text: 'Kept it.' }] },
     );
 
-    const started = await start(test, ada, { kind: 'message', parentId: null, text: 'Tidy up.' });
+    const started = await test.start(ada, { kind: 'message', parentId: null, text: 'Tidy up.' });
     const first = await nextWait(test, ada, started.conversationId);
     expect(first).toMatchObject({ change: { operation: 'delete', title: 'Dentist', fields: [] } });
     const denied = await answer(test, ada, started.conversationId, first.id, {
@@ -408,7 +400,7 @@ describe('the assistant’s entities', () => {
       { blocks: [{ type: 'text', text: 'Both added.' }] },
     );
 
-    const started = await start(test, ada, { kind: 'message', parentId: null, text: 'Add both.' });
+    const started = await test.start(ada, { kind: 'message', parentId: null, text: 'Add both.' });
     const wait = await nextWait(test, ada, started.conversationId);
     expect(wait).toMatchObject({
       change: {
@@ -421,9 +413,9 @@ describe('the assistant’s entities', () => {
       kind: 'confirmation',
       decision: 'allow-all',
     });
-    const events = await test.follow(ada, started.conversationId);
+    const chunks = await test.follow(ada, started.conversationId);
 
-    expect(events.filter(({ type }) => type === 'waiting')).toHaveLength(1);
+    expect(opened(chunks)).toHaveLength(1);
     expect(
       test.entities.state.entities.map(({ data }) => (data as { title: string }).title),
     ).toEqual(['Gym', 'Swim']);
@@ -441,10 +433,10 @@ describe('the assistant’s entities', () => {
     const event = dentist(test);
     scriptCall(test, TOOL_NAMES.updateEntity, { ref: ref(event), data: { title: 'Moved' } });
 
-    const started = await start(test, ada, { kind: 'message', parentId: null, text: 'Rename it.' });
-    const events = await test.follow(ada, started.conversationId);
+    const started = await test.start(ada, { kind: 'message', parentId: null, text: 'Rename it.' });
+    const chunks = await test.follow(ada, started.conversationId);
 
-    expect(events.some(({ type }) => type === 'waiting')).toBe(false);
+    expect(chunks.some(isWait)).toBe(false);
     expect(event.data).toMatchObject({ title: 'Moved' });
     expect(toolResultsOf(test.claude.requests[1])[0]?.content).toMatch(/^Changed\./);
   });
@@ -454,7 +446,7 @@ describe('the assistant’s entities', () => {
     const ada = await test.signedIn(ADA, false, [...READ_EVENTS]);
     scriptCall(test, TOOL_NAMES.pageAction, { action: 'show_date', input: { date: '2026-12-24' } });
 
-    const started = await start(test, ada, {
+    const started = await test.start(ada, {
       kind: 'message',
       parentId: null,
       text: 'Show me Christmas Eve.',
@@ -521,8 +513,7 @@ describe('the assistant’s entities', () => {
       entities: [{ ...ref(event), via: null }],
     });
 
-    const person = conversation.messages[0] as PersonMessage;
-    expect(person.entities).toEqual([
+    expect(entitiesOf(personOf(conversation))).toEqual([
       { ...ref(event), via: null, title: 'Dentist', providerName: 'Calendar', file: false },
     ]);
     expect(firstTextOf(test.claude.requests[0])).toContain('<entities>');
@@ -540,7 +531,7 @@ describe('the assistant’s entities', () => {
     expect(history).not.toContain('Orthodontist');
 
     // Out of reach, an entity refuses the message: nothing is saved.
-    const refused = await test.call('POST', ARTEMIS_API_PATHS.conversations, ada, {
+    const { conversationId, response: refused } = await test.post(ada, {
       kind: 'message',
       parentId: null,
       text: 'And this?',
@@ -550,6 +541,8 @@ describe('the assistant’s entities', () => {
     expect(await refused.json()).toMatchObject({
       error: { message: 'An attached entity can’t be reached any more: No such entity.' },
     });
+    const path = fillPath(ARTEMIS_API_PATHS.conversation, { conversationId });
+    expect((await test.call('GET', path, ada)).status).toBe(404);
   });
 
   it('gives a file entity’s content as an attachment', async () => {
@@ -572,10 +565,10 @@ describe('the assistant’s entities', () => {
       entities: [{ ...ref(item), via: null }],
     });
 
-    const person = conversation.messages[0] as PersonMessage;
-    expect(person.entities[0]).toMatchObject({ title: 'notes.md', file: true });
+    const person = personOf(conversation);
+    expect(entitiesOf(person)[0]).toMatchObject({ title: 'notes.md', file: true });
     // Shown as an entity, not as a file of its own.
-    expect(person.files).toEqual([]);
+    expect(person.parts.filter(({ type }) => type === 'file')).toEqual([]);
     const [given] = [...test.claude.files.values()];
     expect(given?.name).toBe('notes.md');
     expect(firstTextOf(test.claude.requests[0])).toContain('Its content is attached as a file.');
@@ -677,7 +670,7 @@ describe('the assistant’s entities', () => {
     expect(context).not.toContain('<entity_types>');
     expect(context).not.toContain('<page>');
 
-    const refused = await test.call('POST', ARTEMIS_API_PATHS.conversations, ada, {
+    const { response: refused } = await test.post(ada, {
       kind: 'message',
       parentId: null,
       text: 'This one.',

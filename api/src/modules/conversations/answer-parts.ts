@@ -1,11 +1,40 @@
 import type { ContentBlock, TextCitation } from '@anthropic-ai/sdk/resources/messages';
-import type {
-  AssistantPart,
-  Source,
-  ToolResult,
-  ToolStatus,
-} from '@ismou-workspace/artemis-contracts';
+import type { Source, ToolResult, Wait } from '@ismou-workspace/artemis-contracts';
 import type { AnswerContent, BlockTime } from './message-content';
+
+/** `waiting`: the tool waits for the person (a change to confirm) or the page (an action). */
+export type ToolStatus = 'running' | 'waiting' | 'done' | 'failed';
+
+/**
+ * When a part was written: the time it began, and the time it ended (a tool's, when its result
+ * came back); `null` while it goes on.
+ */
+interface PartTimes {
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+/**
+ * One part of an answer, in the order it was written: a summary of Claude's reasoning, text for
+ * the person (in Markdown, with the pages it cites: one answer's text may run over several
+ * parts), or a tool it ran, with what came of it. Clients get it as UI message parts
+ * (`ui-messages.ts`).
+ */
+export type AssistantPart =
+  | (PartTimes & { kind: 'thinking'; text: string })
+  | (PartTimes & { kind: 'text'; text: string; sources: Source[] })
+  | (PartTimes & {
+      kind: 'tool';
+      id: string;
+      tool: string;
+      /** One of Claude's own tools, run by Anthropic (not by Artemis). */
+      providerExecuted: boolean;
+      input: Record<string, unknown>;
+      status: ToolStatus;
+      result: ToolResult | null;
+      /** What it waits for, while `waiting`. */
+      wait?: Wait;
+    });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -56,6 +85,7 @@ export function partOfBlock(
         kind: 'tool',
         id: block.id,
         tool: block.name,
+        providerExecuted: block.type === 'server_tool_use',
         input: isRecord(block.input) ? block.input : {},
         status: toolStatus(output, running),
         result: output ?? null,

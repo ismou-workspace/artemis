@@ -164,7 +164,12 @@ export function createArtemisApp({
     logger: log,
   });
   const claudeFiles = createClaudeFiles({ anthropic, settings: settingsService, logger: log });
-  const turns = createTurnRegistry();
+  const turns = createTurnRegistry({
+    // An answer no page saw end is unread, until a page shows its conversation.
+    onEnd: ({ conversationId }, followed) => {
+      if (!followed) conversations.update(conversationId, { unread: true });
+    },
+  });
   const preferencesService = createPreferencesService({
     preferences: createAccountPreferenceRepository(database),
   });
@@ -218,7 +223,7 @@ export function createArtemisApp({
   });
 
   const searchService = createSearchService({
-    conversations,
+    conversations: conversationService,
     messages: createMessageSearchRepository(database),
   });
 

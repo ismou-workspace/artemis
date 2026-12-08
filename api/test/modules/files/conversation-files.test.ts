@@ -1,11 +1,8 @@
-import {
-  ARTEMIS_API_PATHS,
-  type ConversationFile,
-  type PersonMessage,
-} from '@ismou-workspace/artemis-contracts';
+import { ARTEMIS_API_PATHS, type ConversationFile } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
 import { createArtemisTest, GRACE } from '../../support/artemis-test-app';
+import { personOf } from '../../support/ui-messages';
 
 /** The smallest PNG: one transparent pixel. */
 const PIXEL = Buffer.from(
@@ -34,9 +31,16 @@ describe('attachments', () => {
       fileIds: [notes.id, pixel.id],
     });
 
-    expect((conversation.messages[0] as PersonMessage).files.map(({ id }) => id)).toEqual([
-      notes.id,
-      pixel.id,
+    // Shown after its text, each reached at its content.
+    expect(personOf(conversation).parts).toEqual([
+      { type: 'text', text: 'What is this?' },
+      {
+        type: 'file',
+        mediaType: 'text/markdown',
+        filename: 'notes.md',
+        url: contentPath(notes.id),
+      },
+      { type: 'file', mediaType: 'image/png', filename: 'pixel.png', url: contentPath(pixel.id) },
     ]);
     const given = new Map(
       [...test.claude.files].map(([id, file]) => [file.name, { id, type: file.type }]),
@@ -93,17 +97,12 @@ describe('attachments', () => {
       await test.upload(test.signedIn(), new File([PIXEL], 'pixel.png', { type: 'image/png' }))
     ).json()) as ConversationFile;
 
-    const response = await test.call(
-      'POST',
-      ARTEMIS_API_PATHS.conversations,
-      test.signedIn(GRACE),
-      {
-        kind: 'message',
-        parentId: null,
-        text: 'Mine?',
-        fileIds: [pixel.id],
-      },
-    );
+    const { response } = await test.post(test.signedIn(GRACE), {
+      kind: 'message',
+      parentId: null,
+      text: 'Mine?',
+      fileIds: [pixel.id],
+    });
     expect(response.status).toBe(400);
   });
 

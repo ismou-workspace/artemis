@@ -4,6 +4,7 @@ import { ChatsCircleIcon } from '@phosphor-icons/react';
 import { Link, useParams } from 'react-router';
 import { ARTEMIS_WEB_PATHS } from '../app.paths';
 import { ConversationChat } from '../features/chat/conversation-chat';
+import { useKeepTurn } from '../features/chat/use-turn';
 import { useConversation } from '../features/conversations/use-conversations';
 import { useCapabilities } from '../features/settings/use-capabilities';
 import { useMessages } from '../translations';
@@ -13,6 +14,8 @@ const NOT_FOUND = 404;
 function ConversationContent({ conversationId }: { conversationId: string }) {
   const t = useMessages().conversations;
   const conversation = useConversation(conversationId);
+  // The answer started on the page before (a new conversation) streams on while this one loads.
+  useKeepTurn(conversationId);
   const canSend = useCapabilities().data?.assistant ?? true;
 
   if (conversation.isError) {

@@ -18,20 +18,21 @@ import { fileContentUrl } from '../../api/files.api';
 import { ARTEMIS_WEB_PATHS, conversationPath } from '../../app.paths';
 import { useMessages } from '../../translations';
 import { AnswerMarkdown } from '../chat/answer-markdown';
-import {
-  answerText,
-  confirmationsOf,
-  filesOf,
-  segmentsOf,
-  sourcesOf,
-} from '../chat/assistant-message';
 import { ChangeConfirmation } from '../chat/change-confirmation';
 import { type ComposedMessage, MessageComposer } from '../chat/message-composer';
+import {
+  confirmationsOf,
+  filesOf,
+  isRunning,
+  segmentsOf,
+  sourcesOf,
+  textOf,
+} from '../chat/message-parts';
 import { useAttachments } from '../chat/use-attachments';
 import { useEntityAttachments } from '../chat/use-entity-attachments';
 import { type PageActionRunner, usePageActionWaits } from '../chat/use-page-action-waits';
 import { useSendTurn, useStopTurn } from '../chat/use-send-turn';
-import { useTurnEvents } from '../chat/use-turn-events';
+import { useTurn } from '../chat/use-turn';
 import { useEmbedFrame } from './use-embed-frame';
 
 /** How close to its end the answer must be read for it to follow the text as it comes. */
@@ -78,10 +79,11 @@ export function EmbedChat({
   useEmbedFrame(root);
 
   const conversationId = conversation?.id;
-  const messages = conversation?.messages ?? [];
-  const last = messages.at(-1);
-  const answer = last?.author === 'assistant' ? last : undefined;
-  const running = answer?.status === 'running';
+  const last = conversation?.messages.at(-1);
+  // The answer being written, as it is written; else the latest one, as kept.
+  const turn = useTurn(conversationId, isRunning(last));
+  const answer = turn.answer ?? (last?.role === 'assistant' ? last : undefined);
+  const { running } = turn;
 
   const attachments = useAttachments();
   const entities = useEntityAttachments();
@@ -89,13 +91,9 @@ export function EmbedChat({
   const personal = conversation?.temporary !== 'unpersonalized';
   const send = useSendTurn(conversationId, onStarted);
   const stop = useStopTurn();
-  const liveParts = useTurnEvents(conversationId, running);
-  usePageActionWaits(conversationId, liveParts, page?.pageId, runPageAction);
+  usePageActionWaits(conversationId, turn.answer?.parts, page?.pageId, runPageAction);
 
-  const parts = useMemo(
-    () => (running ? (liveParts ?? answer?.parts) : answer?.parts) ?? [],
-    [running, liveParts, answer],
-  );
+  const parts = useMemo(() => answer?.parts ?? [], [answer]);
   const texts = useMemo(
     () => segmentsOf(parts).flatMap((segment) => (segment.kind === 'text' ? [segment] : [])),
     [parts],
@@ -106,16 +104,16 @@ export function EmbedChat({
 
   // The answer the person closed (or the tab's, done, on a reload): the next one comes back.
   const [dismissed, setDismissed] = useState(() => (restored && !running ? answer?.id : undefined));
-  const failed = answer?.status === 'failed';
+  const status = answer?.metadata?.status;
+  const failed = status === 'failed';
   // It has something to show: its text, its files, how it ended.
   const showable =
-    answer !== undefined &&
-    (texts.length > 0 || files.size > 0 || failed || answer.status === 'stopped');
+    answer !== undefined && (texts.length > 0 || files.size > 0 || failed || status === 'stopped');
   const shown = showable && answer.id !== dismissed;
 
   // The answer follows its text as it comes, unless the person scrolled up in it.
   const answerBody = useRef<HTMLDivElement>(null);
-  const text = answerText(parts);
+  const text = textOf(parts);
   useEffect(() => {
     const body = answerBody.current?.closest<HTMLElement>('[data-slot="floating-card-body"]');
     if (!body || !running || text === '') return;
@@ -126,7 +124,7 @@ export function EmbedChat({
   const sendMessage = ({ text, fileIds, entities: attached }: ComposedMessage) => {
     const input: TurnInput = {
       kind: 'message',
-      parentId: last?.id ?? null,
+      parentId: answer?.id ?? last?.id ?? null,
       text,
       fileIds,
       entities: personal ? attached : [],
@@ -206,11 +204,11 @@ export function EmbedChat({
                 ))}
               </Inline>
             )}
-            {answer.status === 'stopped' && <Caption>{t.chat.stopped}</Caption>}
+            {status === 'stopped' && <Caption>{t.chat.stopped}</Caption>}
             {failed && (
               <ErrorAlert
                 title={t.chat.answerFailed}
-                error={new Error(answer.error ?? t.chat.unknownError)}
+                error={new Error(answer.metadata?.error ?? t.chat.unknownError)}
               />
             )}
           </Stack>

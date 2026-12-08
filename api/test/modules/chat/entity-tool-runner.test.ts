@@ -3,6 +3,9 @@ import { TOOL_NAMES, type WaitAnswer } from '@ismou-workspace/artemis-contracts'
 import { describe, expect, it } from 'vitest';
 import { createEntityTools } from '../../../src/modules/chat/entity-tool-runner';
 import { createTurnRegistry } from '../../../src/modules/chat/turn-registry';
+
+const METADATA = { parentId: 'p1', versionIds: ['m1'], createdAt: new Date(0).toISOString() };
+
 import { createEntityGateway } from '../../../src/modules/entities/entity.gateway';
 import { createFakeEntityCore, EVENT_TYPE } from '../../support/fake-entity-core';
 
@@ -143,20 +146,23 @@ describe('a turn’s waits', () => {
     let release: () => void = () => {};
     const results: (WaitAnswer | undefined)[] = [];
     let waitId = '';
-    turns.start({ conversationId: 'c1', messageId: 'm1', accountId: 'ada' }, async (handle) => {
-      results.push(
-        await handle.wait(
-          { kind: 'confirmation', toolUseId: 'toolu_1', change: changeOf() },
-          10,
-          (wait) => {
-            waitId = wait.id;
-          },
-        ),
-      );
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-    });
+    turns.start(
+      { conversationId: 'c1', messageId: 'm1', accountId: 'ada', metadata: METADATA },
+      async (handle) => {
+        results.push(
+          await handle.wait(
+            { kind: 'confirmation', toolUseId: 'toolu_1', change: changeOf() },
+            10,
+            (wait) => {
+              waitId = wait.id;
+            },
+          ),
+        );
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    );
     await new Promise((resolve) => setTimeout(resolve, 30));
 
     expect(results).toEqual([undefined]);
@@ -170,14 +176,17 @@ describe('a turn’s waits', () => {
   it('end once the turn stops', async () => {
     const turns = createTurnRegistry();
     let outcome: unknown;
-    turns.start({ conversationId: 'c1', messageId: 'm1', accountId: 'ada' }, async (handle) => {
-      outcome = await handle
-        .wait({ kind: 'confirmation', toolUseId: 'toolu_1', change: changeOf() }, 60_000)
-        .then(
-          () => 'answered',
-          () => 'stopped',
-        );
-    });
+    turns.start(
+      { conversationId: 'c1', messageId: 'm1', accountId: 'ada', metadata: METADATA },
+      async (handle) => {
+        outcome = await handle
+          .wait({ kind: 'confirmation', toolUseId: 'toolu_1', change: changeOf() }, 60_000)
+          .then(
+            () => 'answered',
+            () => 'stopped',
+          );
+      },
+    );
     await turns.stop('c1');
     expect(outcome).toBe('stopped');
   });

@@ -4,7 +4,7 @@ An app of Ismou. An assistant to talk with, its conversations grouped in project
 
 - `api/`: its server (Hono, `@ismou-workspace/app-server`), which serves the built web client
 - `web/`: its web client (Vite, React, `@ismou-workspace/app-react`, `@ismou-workspace/ui`)
-- `contracts/`: `@ismou-workspace/artemis-contracts`, its own API's DTOs and visual blocks, shared by `api/` and `web/` (private: never published)
+- `contracts/`: `@ismou-workspace/artemis-contracts`, its own API's DTOs and visual blocks, shared by `api/` and `web/`, published on npm with each release for the mobile app
 - `ismou-app.json`, `icon.svg`: how the marketplace shows it (`pnpm package` adds its bundle)
 - `Dockerfile`: to run it on a server of its own
 

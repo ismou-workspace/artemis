@@ -21,6 +21,7 @@ export interface ConversationRecord {
   temporary: TemporaryMode | null;
   keptAliveAt: Date | null;
   activeLeafId: string | null;
+  unread: boolean;
   containerId: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -28,8 +29,11 @@ export interface ConversationRecord {
 
 export type NewConversation = Pick<
   ConversationRecord,
-  'accountId' | 'projectId' | 'effort' | 'systemPrompt' | 'tools' | 'skills' | 'temporary'
+  'id' | 'accountId' | 'projectId' | 'effort' | 'systemPrompt' | 'tools' | 'skills' | 'temporary'
 >;
+
+/** A conversation as listed: what its summary needs, its answer's state aside. */
+export type ConversationListing = Omit<ConversationSummary, 'running'>;
 
 export type ConversationChanges = Partial<
   Pick<
@@ -38,6 +42,7 @@ export type ConversationChanges = Partial<
     | 'projectId'
     | 'effort'
     | 'activeLeafId'
+    | 'unread'
     | 'containerId'
     | 'skills'
     | 'keptAliveAt'
@@ -45,13 +50,14 @@ export type ConversationChanges = Partial<
   >
 >;
 
-export function toConversationSummary(record: ConversationRecord): ConversationSummary {
+export function toConversationListing(record: ConversationRecord): ConversationListing {
   return {
     id: record.id,
     title: record.title,
     projectId: record.projectId,
     temporary: record.temporary,
     updatedAt: record.updatedAt.toISOString(),
+    unread: record.unread,
   };
 }
 
@@ -90,7 +96,7 @@ export function createConversationRepository(database: ArtemisDatabase) {
     },
 
     /** The account's conversations kept (not the temporary ones), latest first. */
-    listKeptSummaries(accountId: string): ConversationSummary[] {
+    listKept(accountId: string): ConversationListing[] {
       return database
         .select({
           id: conversations.id,
@@ -98,6 +104,7 @@ export function createConversationRepository(database: ArtemisDatabase) {
           projectId: conversations.projectId,
           temporary: conversations.temporary,
           updatedAt: conversations.updatedAt,
+          unread: conversations.unread,
         })
         .from(conversations)
         .where(and(eq(conversations.accountId, accountId), isNull(conversations.temporary)))

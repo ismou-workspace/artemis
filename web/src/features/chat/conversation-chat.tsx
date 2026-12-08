@@ -1,4 +1,5 @@
 import {
+  type ArtemisUIMessage,
   type Conversation,
   DEFAULT_EFFORT,
   type Effort,
@@ -8,19 +9,39 @@ import {
 import { ChatThread, ErrorAlert, FileDropZone, Mascot, Stack } from '@ismou-workspace/ui';
 import type * as React from 'react';
 import { useState } from 'react';
+import { fileIdOf } from '../../api/files.api';
 import { useMessages } from '../../translations';
 import { useSelectBranch } from '../conversations/use-conversations';
 import { usePreferences } from '../settings/use-preferences';
 import { AssistantMessageView } from './assistant-message';
 import { LongConversationNote } from './long-conversation-note';
 import { type ComposedMessage, MessageComposer } from './message-composer';
+import { attachedEntitiesOf, attachedFilesOf, isRunning } from './message-parts';
 import { PersonMessageView } from './person-message';
 import { TemporaryChatNote, useKeepAlive } from './temporary-chat';
 import { useAttachments } from './use-attachments';
 import { useEntityAttachments } from './use-entity-attachments';
 import { useMessageFocus } from './use-message-focus';
 import { useSendTurn, useStopTurn } from './use-send-turn';
-import { useTurnEvents } from './use-turn-events';
+import { useTurn } from './use-turn';
+
+/** A message of the person sent again, its text edited: a new version, with what it carried. */
+function editOf(message: ArtemisUIMessage, text: string, effort: Effort | undefined): TurnInput {
+  return {
+    kind: 'message',
+    parentId: message.metadata?.parentId ?? null,
+    text,
+    fileIds: attachedFilesOf(message.parts).flatMap((file) => fileIdOf(file.url) ?? []),
+    entities: attachedEntitiesOf(message.parts).map(({ type, providerId, ownerId, id, via }) => ({
+      type,
+      providerId,
+      ownerId,
+      id,
+      via,
+    })),
+    effort,
+  };
+}
 
 export interface ConversationChatProps {
   /** The conversation; none for a new one, which its first message starts. */
@@ -54,14 +75,18 @@ export function ConversationChat({
 }: ConversationChatProps) {
   const t = useMessages().chat;
   const conversationId = conversation?.id;
-  const messages = conversation?.messages ?? [];
+  const kept = conversation?.messages ?? [];
+  // The answer being written shows as it is written, in its place.
+  const { running, answer } = useTurn(conversationId, isRunning(kept.at(-1)));
+  const messages = answer
+    ? kept.map((message) => (message.id === answer.id ? answer : message))
+    : kept;
   const last = messages.at(-1);
-  const running = last?.author === 'assistant' && last.status === 'running';
 
   const preferences = usePreferences();
   const [pickedEffort, setPickedEffort] = useState<Effort>();
   // The effort of the latest answer, then the account's; the one the person picks from then on.
-  const lastEffort = messages.findLast((message) => message.author === 'assistant')?.effort;
+  const lastEffort = messages.findLast((message) => message.role === 'assistant')?.metadata?.effort;
   const effort = pickedEffort ?? lastEffort ?? preferences.data?.effort ?? DEFAULT_EFFORT;
 
   const attachments = useAttachments();
@@ -71,7 +96,6 @@ export function ConversationChat({
   const send = useSendTurn(conversationId, onStarted);
   const stop = useStopTurn();
   const selectBranch = useSelectBranch();
-  const liveParts = useTurnEvents(conversationId, running);
   const busy = running || send.isPending;
   useKeepAlive(conversationId, conversation?.temporary != null);
   const focused = useMessageFocus(conversation, running);
@@ -136,7 +160,7 @@ export function ConversationChat({
       >
         {messages.map((message, index) => {
           const latest = index === messages.length - 1;
-          return message.author === 'person' ? (
+          return message.role === 'user' ? (
             <PersonMessageView
               key={message.id}
               message={message}
@@ -144,29 +168,13 @@ export function ConversationChat({
               focused={message.id === focused}
               busy={busy || !canSend}
               onSelectVersion={showVersion}
-              onEdit={(text) =>
-                start({
-                  kind: 'message',
-                  parentId: message.parentId,
-                  text,
-                  fileIds: message.files.map((file) => file.id),
-                  entities: message.entities.map(({ type, providerId, ownerId, id, via }) => ({
-                    type,
-                    providerId,
-                    ownerId,
-                    id,
-                    via,
-                  })),
-                  effort: pickedEffort,
-                })
-              }
+              onEdit={(text) => start(editOf(message, text, pickedEffort))}
             />
           ) : (
             <AssistantMessageView
               key={message.id}
               conversationId={conversationId ?? ''}
               message={message}
-              parts={latest && liveParts ? liveParts : message.parts}
               latest={latest}
               focused={message.id === focused}
               busy={busy || !canSend}

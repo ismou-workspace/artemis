@@ -25,6 +25,11 @@ export const messages = sqliteTable(
     /** `PersonContent` for a person's message, `AnswerContent` for an answer. */
     content: text({ mode: 'json' }).$type<PersonContent | AnswerContent>().notNull(),
     createdAt: integer({ mode: 'timestamp_ms' }).notNull(),
+    /**
+     * When the version shown last went through it: a version shown again goes on by the one of
+     * its following messages shown last. `null` until then.
+     */
+    visitedAt: integer({ mode: 'timestamp_ms' }),
   },
   (table) => [
     index('messages_conversation_index').on(table.conversationId),

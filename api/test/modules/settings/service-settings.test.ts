@@ -116,12 +116,12 @@ describe("Artemis's outside services", () => {
 
     expect((await test.call('DELETE', servicePath('anthropic'), administrator)).status).toBe(204);
     expect((await setting('anthropic'))?.configured).toBe(false);
-    const turn = await test.call('POST', ARTEMIS_API_PATHS.conversations, test.signedIn(), {
+    const turn = await test.post(test.signedIn(), {
       kind: 'message',
       parentId: null,
       text: 'Hello',
     });
-    expect(turn.status).toBe(503);
+    expect(turn.response.status).toBe(503);
   });
 
   it('is for administrators only', async () => {
