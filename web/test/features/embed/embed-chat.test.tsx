@@ -160,10 +160,12 @@ describe('Artemis in a dock', () => {
     expect(screen.queryByRole('region', { name: 'Artemis’s answer' })).toBeNull();
   });
 
-  it('shows an answer being written only once its text comes, the composer turning meanwhile', async () => {
+  it('shows an answer being written only once its text comes, the composer waiting meanwhile', async () => {
     renderChat(conversationOf([], 'running'));
-    const input = await screen.findByPlaceholderText('Ask Artemis');
+    // The bar waits for the answer: nothing to write meanwhile.
+    const input = await screen.findByPlaceholderText('Working…');
 
+    expect(input).toHaveProperty('disabled', true);
     expect(input.closest('form')?.getAttribute('aria-busy')).toBe('true');
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Artemis’s answer' })).toBeNull();

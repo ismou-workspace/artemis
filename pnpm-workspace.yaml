@@ -8,9 +8,9 @@ catalog:
   "@ismou-workspace/app-server": ^0.5.3
   "@ismou-workspace/contracts": ^0.6.0
   "@ismou-workspace/server-kit": ^0.6.0
-  "@ismou-workspace/translations": ^0.5.6
+  "@ismou-workspace/translations": ^0.5.7
   "@ismou-workspace/tsconfig": ^0.5.0
-  "@ismou-workspace/ui": ^0.6.0
+  "@ismou-workspace/ui": ^0.6.5
   "@ismou-workspace/web-kit": ^0.5.1
   "@anthropic-ai/sdk": 1.17.0
   "@biomejs/biome": 2.6.9
