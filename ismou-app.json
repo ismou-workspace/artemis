@@ -2,9 +2,8 @@
   "id": "artemis",
   "name": "Artemis",
   "description": "An assistant to talk with: it searches the web, runs code, makes files and pictures, and remembers you.",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "icon": "icon.svg",
-  "core": "0.12.0",
   "format": 2,
   "runtime": 1,
   "bundle": {

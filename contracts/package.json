@@ -1,6 +1,6 @@
 {
   "name": "@ismou-workspace/artemis-contracts",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "The DTOs of the API of Ismou's Artemis app: its conversations, its answer stream (the AI SDK's UI messages) and its visual blocks.",
   "license": "MIT",
   "type": "module",
