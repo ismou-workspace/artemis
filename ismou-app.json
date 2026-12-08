@@ -8,7 +8,7 @@
   "format": 2,
   "runtime": 1,
   "bundle": {
-    "url": "https://github.com/ismou-workspace/artemis/releases/download/v0.6.2/ismou-artemis-0.6.2.tar.gz",
-    "sha256": "61f91eacac4a5a7e7f4ed9980d6e3b0655e4e3e5deaa2fb14121e04a51307283"
+    "url": "https://github.com/ismou-workspace/artemis/releases/download/v0.7.0/ismou-artemis-0.7.0.tar.gz",
+    "sha256": "0f559fd156563516212018168e218c1bbca23e45ebf8bec9528457023f1ecd94"
   }
 }
