@@ -97,8 +97,8 @@ const TOOL_STATES = [
   'output-error',
 ] as const;
 
-/** The parts Artemis writes, as `GET` of a conversation gives them. */
-export const MessagePartSchema = z.discriminatedUnion('type', [
+/** The parts whose type is one name: told apart by it. */
+const NamedPartSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('text'),
     text: z.string(),
@@ -131,19 +131,27 @@ export const MessagePartSchema = z.discriminatedUnion('type', [
     data: MessageEntitySchema,
   }),
   z.object({ type: z.literal('data-wait'), id: z.string().optional(), data: WaitDataSchema }),
-  z.object({
-    type: z.templateLiteral(['tool-', z.enum(Object.values(TOOL_NAMES) as [ToolName])]),
-    toolCallId: z.string(),
-    state: z.enum(TOOL_STATES),
-    input: z.record(z.string(), z.unknown()).optional(),
-    output: ToolResultSchema.optional(),
-    errorText: z.string().optional(),
-    /** Run by Anthropic (Claude's own tools), not by Artemis. */
-    providerExecuted: z.boolean().optional(),
-    callProviderMetadata: TimingMetadataSchema,
-    resultProviderMetadata: TimingMetadataSchema,
-  }),
 ]);
+
+/*
+ * A tool's part: its type names the tool (`tool-web_search`). A discriminated union can't tell
+ * it by a template literal (zod throws on the first parse), so it stands beside the others.
+ */
+const ToolPartSchema = z.object({
+  type: z.templateLiteral(['tool-', z.enum(Object.values(TOOL_NAMES) as [ToolName])]),
+  toolCallId: z.string(),
+  state: z.enum(TOOL_STATES),
+  input: z.record(z.string(), z.unknown()).optional(),
+  output: ToolResultSchema.optional(),
+  errorText: z.string().optional(),
+  /** Run by Anthropic (Claude's own tools), not by Artemis. */
+  providerExecuted: z.boolean().optional(),
+  callProviderMetadata: TimingMetadataSchema,
+  resultProviderMetadata: TimingMetadataSchema,
+});
+
+/** The parts Artemis writes, as `GET` of a conversation gives them. */
+export const MessagePartSchema = z.union([NamedPartSchema, ToolPartSchema]);
 
 const ArtemisUIMessageSchema = z.object({
   id: z.string(),
