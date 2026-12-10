@@ -17,27 +17,27 @@ import type { AnswerContent, AnswerStep, BlockTime } from '../conversations/mess
 import { createMessageTree } from '../conversations/message-tree';
 import type { EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
-import type { MemoryService } from '../memory/memory.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
+import type { MemoryService } from '../memory/memory.service';
 import type { OpenAiGateway } from '../openai/openai.gateway';
 import type { ProjectService } from '../projects/project.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
 import {
   answerable,
-  meliousError,
   deltaText,
   interruptedStep,
   keptBlocks,
+  meliousError,
   promptTokensOf,
   type TimedBlocks,
   timedBlocks,
   untilAborted,
 } from './answer-blocks';
-import type { MeliousClient } from './melious.client';
 import { historyFor, type LocalMessageFile } from './conversation-history';
 import type { ConversationNaming } from './conversation-naming';
 import type { EntityToolsOptions } from './entity-tool-runner';
+import type { MeliousClient } from './melious.client';
 import { createToolRunner, type ToolRunner } from './tool-runner';
 import { hasEntityTools, type Job, type JobProject, letsMeliousConfirm } from './turn-job';
 import type { TurnPreparation } from './turn-preparation';
@@ -76,10 +76,7 @@ interface Streaming {
 export interface AnswerWriterOptions {
   conversations: Pick<ConversationRepository, 'find' | 'update'>;
   messages: Pick<MessageRepository, 'listByConversation' | 'updateAnswer'>;
-  files: Pick<
-    ConversationFileService,
-    'content' | 'findByName' | 'findMany' | 'freeName' | 'keep'
-  >;
+  files: Pick<ConversationFileService, 'content' | 'findByName' | 'findMany' | 'freeName' | 'keep'>;
   settings: Pick<ServiceSettingsService, 'get' | 'find' | 'capabilities'>;
   memory: Pick<MemoryService, 'enabledFor' | 'run'>;
   skills: Pick<SkillService, 'usable'>;
@@ -336,19 +333,7 @@ export function createAnswerWriter({
         end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
         for (let count = 0; count < MAX_REQUESTS_PER_ANSWER; count++) {
           streaming = { times: [], outputs: {}, partial: { blocks: [], times: [] } };
-          let message: MeliousMessage;
-          try {
-            message = await request(
-              job,
-              path,
-              content.steps,
-              parts,
-              handle,
-              streaming,
-            );
-          } catch (error) {
-            throw error;
-          }
+          const message = await request(job, path, content.steps, parts, handle, streaming);
           const { times, outputs } = streaming;
           content.promptTokens = promptTokensOf(message.usage);
           const calls = message.content.filter(
@@ -397,7 +382,10 @@ export function createAnswerWriter({
         if (handle.signal.aborted || error instanceof APIUserAbortError) {
           end = { status: 'stopped', error: null };
         } else if (error instanceof APIError) {
-          logger.warn({ err: error, conversationId: conversation.id }, 'Melious refused a request.');
+          logger.warn(
+            { err: error, conversationId: conversation.id },
+            'Melious refused a request.',
+          );
           end = { status: 'failed', error: meliousError(error) };
         } else {
           logger.error({ err: error, conversationId: conversation.id }, 'An answer failed.');

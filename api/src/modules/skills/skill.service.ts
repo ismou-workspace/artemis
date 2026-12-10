@@ -81,9 +81,7 @@ export function createSkillService({ skills }: SkillServiceOptions) {
         .findMany(skillIds)
         .filter((record) => selected.has(record.id))
         .map((record) => {
-          const instructionsFile = record.files.find((file) =>
-            file.path.endsWith('/SKILL.md'),
-          );
+          const instructionsFile = record.files.find((file) => file.path.endsWith('/SKILL.md'));
           const instructions = instructionsFile
             ? Buffer.from(instructionsFile.content, 'base64').toString('utf8')
             : '';

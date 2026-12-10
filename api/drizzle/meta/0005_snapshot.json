@@ -194,16 +194,12 @@
       "indexes": {
         "app_sessions_expires_at_index": {
           "name": "app_sessions_expires_at_index",
-          "columns": [
-            "expires_at"
-          ],
+          "columns": ["expires_at"],
           "isUnique": false
         },
         "app_sessions_sid_index": {
           "name": "app_sessions_sid_index",
-          "columns": [
-            "sid"
-          ],
+          "columns": ["sid"],
           "isUnique": false
         }
       },
@@ -320,16 +316,12 @@
       "indexes": {
         "conversation_files_account_index": {
           "name": "conversation_files_account_index",
-          "columns": [
-            "account_id"
-          ],
+          "columns": ["account_id"],
           "isUnique": false
         },
         "conversation_files_conversation_index": {
           "name": "conversation_files_conversation_index",
-          "columns": [
-            "conversation_id"
-          ],
+          "columns": ["conversation_id"],
           "isUnique": false
         }
       },
@@ -445,25 +437,17 @@
       "indexes": {
         "conversations_account_updated_index": {
           "name": "conversations_account_updated_index",
-          "columns": [
-            "account_id",
-            "updated_at"
-          ],
+          "columns": ["account_id", "updated_at"],
           "isUnique": false
         },
         "conversations_project_index": {
           "name": "conversations_project_index",
-          "columns": [
-            "project_id"
-          ],
+          "columns": ["project_id"],
           "isUnique": false
         },
         "conversations_temporary_index": {
           "name": "conversations_temporary_index",
-          "columns": [
-            "temporary",
-            "kept_alive_at"
-          ],
+          "columns": ["temporary", "kept_alive_at"],
           "isUnique": false
         }
       },
@@ -514,10 +498,7 @@
       "indexes": {
         "memory_files_path_index": {
           "name": "memory_files_path_index",
-          "columns": [
-            "account_id",
-            "path"
-          ],
+          "columns": ["account_id", "path"],
           "isUnique": true
         }
       },
@@ -554,16 +535,12 @@
       "indexes": {
         "message_search_entries_message_index": {
           "name": "message_search_entries_message_index",
-          "columns": [
-            "message_id"
-          ],
+          "columns": ["message_id"],
           "isUnique": true
         },
         "message_search_entries_conversation_index": {
           "name": "message_search_entries_conversation_index",
-          "columns": [
-            "conversation_id"
-          ],
+          "columns": ["conversation_id"],
           "isUnique": false
         }
       },
@@ -656,16 +633,12 @@
       "indexes": {
         "messages_conversation_index": {
           "name": "messages_conversation_index",
-          "columns": [
-            "conversation_id"
-          ],
+          "columns": ["conversation_id"],
           "isUnique": false
         },
         "messages_status_index": {
           "name": "messages_status_index",
-          "columns": [
-            "status"
-          ],
+          "columns": ["status"],
           "isUnique": false
         }
       },
@@ -744,17 +717,12 @@
       "indexes": {
         "project_files_name_index": {
           "name": "project_files_name_index",
-          "columns": [
-            "project_id",
-            "name"
-          ],
+          "columns": ["project_id", "name"],
           "isUnique": true
         },
         "project_files_account_index": {
           "name": "project_files_account_index",
-          "columns": [
-            "account_id"
-          ],
+          "columns": ["account_id"],
           "isUnique": false
         }
       },
@@ -819,9 +787,7 @@
       "indexes": {
         "projects_account_index": {
           "name": "projects_account_index",
-          "columns": [
-            "account_id"
-          ],
+          "columns": ["account_id"],
           "isUnique": false
         }
       },
@@ -931,10 +897,7 @@
       "indexes": {
         "skills_account_name_index": {
           "name": "skills_account_name_index",
-          "columns": [
-            "account_id",
-            "name"
-          ],
+          "columns": ["account_id", "name"],
           "isUnique": true
         }
       },
@@ -1002,9 +965,7 @@
       "indexes": {
         "web_pictures_url_unique": {
           "name": "web_pictures_url_unique",
-          "columns": [
-            "url"
-          ],
+          "columns": ["url"],
           "isUnique": true
         }
       },

@@ -5,8 +5,8 @@ import type {
 } from '@ismou-workspace/artemis-contracts';
 import { and, desc, eq, isNotNull, isNull, lt } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
-import { conversations } from './conversation.entity';
 import type { ChatTool } from '../chat/chat-tools';
+import { conversations } from './conversation.entity';
 
 /** A conversation, as stored. */
 export interface ConversationRecord {

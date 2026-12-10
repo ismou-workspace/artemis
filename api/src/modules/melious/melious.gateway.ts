@@ -76,7 +76,8 @@ export function createMeliousGateway({ fetch = globalThis.fetch }: MeliousGatewa
         throw refused(response, 'list its hosted tools', await errorMessage(response));
       }
       const parsed = ToolListSchema.safeParse(await response.json().catch(() => undefined));
-      if (!parsed.success) throw new HTTPException(502, { message: 'Melious answered unexpectedly.' });
+      if (!parsed.success)
+        throw new HTTPException(502, { message: 'Melious answered unexpectedly.' });
       return parsed.data.data.map(({ slug, function: definition }) => ({
         slug,
         name: definition.name,
@@ -108,7 +109,8 @@ export function createMeliousGateway({ fetch = globalThis.fetch }: MeliousGatewa
         throw refused(response, `run the ${slug} tool`, await errorMessage(response));
       }
       const parsed = ToolExecutionSchema.safeParse(await response.json().catch(() => undefined));
-      if (!parsed.success) throw new HTTPException(502, { message: 'Melious answered unexpectedly.' });
+      if (!parsed.success)
+        throw new HTTPException(502, { message: 'Melious answered unexpectedly.' });
       return {
         success: parsed.data.success,
         result: parsed.data.result ?? null,
@@ -132,7 +134,8 @@ export function createMeliousGateway({ fetch = globalThis.fetch }: MeliousGatewa
         throw refused(response, 'transcribe the recording', await errorMessage(response));
       }
       const parsed = TranscriptionSchema.safeParse(await response.json().catch(() => undefined));
-      if (!parsed.success) throw new HTTPException(502, { message: 'Melious answered unexpectedly.' });
+      if (!parsed.success)
+        throw new HTTPException(502, { message: 'Melious answered unexpectedly.' });
       return parsed.data.text.trim();
     },
   };

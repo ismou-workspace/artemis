@@ -50,11 +50,7 @@ function frontMatterOf(markdown: string): { name: string; description: string } 
     throw invalid(`The front matter of ${SKILL_FILE} isn't valid YAML.`);
   }
   const { name, description } = (fields ?? {}) as Record<string, unknown>;
-  if (
-    typeof name !== 'string' ||
-    name.length > MAX_SKILL_NAME_LENGTH ||
-    !NAME_PATTERN.test(name)
-  ) {
+  if (typeof name !== 'string' || name.length > MAX_SKILL_NAME_LENGTH || !NAME_PATTERN.test(name)) {
     throw invalid(
       `Its name is ${MAX_SKILL_NAME_LENGTH} characters at most: lowercase letters, digits and hyphens.`,
     );

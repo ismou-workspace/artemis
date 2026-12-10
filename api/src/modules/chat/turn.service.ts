@@ -8,16 +8,16 @@ import { createMessageTree } from '../conversations/message-tree';
 import { answerMetadata } from '../conversations/ui-messages';
 import type { EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
+import type { MeliousGateway } from '../melious/melious.gateway';
 import type { MemoryService } from '../memory/memory.service';
 import type { OpenAiGateway } from '../openai/openai.gateway';
 import type { PreferencesService } from '../preferences/preferences.service';
 import type { ProjectService } from '../projects/project.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
-import type { MeliousGateway } from '../melious/melious.gateway';
 import { createAnswerWriter } from './answer-writer';
-import type { MeliousClient } from './melious.client';
 import { createConversationNaming } from './conversation-naming';
+import type { MeliousClient } from './melious.client';
 import type { Asker, Job } from './turn-job';
 import { createTurnMessages, type TurnInput } from './turn-messages';
 import { createTurnPreparation } from './turn-preparation';
@@ -36,13 +36,7 @@ export interface TurnServiceOptions {
   messages: MessageRepository;
   files: Pick<
     ConversationFileService,
-    | 'attachable'
-    | 'link'
-    | 'findMany'
-    | 'content'
-    | 'keep'
-    | 'findByName'
-    | 'freeName'
+    'attachable' | 'link' | 'findMany' | 'content' | 'keep' | 'findByName' | 'freeName'
   >;
   preferences: Pick<PreferencesService, 'get'>;
   settings: Pick<ServiceSettingsService, 'get' | 'find' | 'capabilities'>;

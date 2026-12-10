@@ -110,7 +110,9 @@ export function turnContext({
       lines.push('<project_instructions>', instructions, '</project_instructions>');
     }
     if (project.files.length > 0) {
-      lines.push('Project files (supported text and image contents are included with the message):');
+      lines.push(
+        'Project files (supported text and image contents are included with the message):',
+      );
       for (const file of project.files) lines.push(`- ${describe(file)}`);
     }
   }

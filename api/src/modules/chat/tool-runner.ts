@@ -1,11 +1,11 @@
 import { FILE_LINK_SCHEME, TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
 import type { ConversationFileService } from '../files/conversation-file.service';
+import type { MeliousGateway } from '../melious/melious.gateway';
 import {
   type MemoryCommand,
   MemoryCommandSchema,
   type MemoryService,
 } from '../memory/memory.service';
-import type { MeliousGateway } from '../melious/melious.gateway';
 import { IMAGE_SOURCE_TYPES, type ImageSource, type OpenAiGateway } from '../openai/openai.gateway';
 import type { ProjectService } from '../projects/project.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
@@ -160,18 +160,14 @@ export function createToolRunner({
   ): Promise<ToolOutcome | undefined> {
     const tool = tools.find((candidate) => candidate.name === name && candidate.meliousSlug);
     if (!tool?.meliousSlug) return undefined;
-    const response = await melious.executeTool(
-      meliousApiKey,
-      tool.meliousSlug,
-      input,
-      signal,
-    );
-    if (!response.success) return failed(response.error ?? `Melious's ${tool.meliousSlug} tool failed.`);
+    const response = await melious.executeTool(meliousApiKey, tool.meliousSlug, input, signal);
+    if (!response.success)
+      return failed(response.error ?? `Melious's ${tool.meliousSlug} tool failed.`);
     const result = response.result;
     const content =
       typeof result === 'string'
         ? result
-        : JSON.stringify(result, null, 2) ?? 'The tool returned no result.';
+        : (JSON.stringify(result, null, 2) ?? 'The tool returned no result.');
     const sources = Array.isArray(result)
       ? result.flatMap((entry): { title: string; url: string }[] => {
           if (typeof entry !== 'object' || entry === null) return [];

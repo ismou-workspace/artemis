@@ -85,14 +85,14 @@ Each answer keeps how long the prompt of its latest request was (`promptTokens`,
 
 ## Tools
 
-| Tool              | What                                                                         | Runs at   |
-| ----------------- | ---------------------------------------------------------------------------- | --------- |
-| `web_search`      | searches the web through Melious's hosted tool API                            | Melious   |
-| `web_fetch`       | reads a web page through Melious's hosted tool API                            | Melious   |
-| `code_execution`  | runs code through Melious's hosted tool API (no persistent filesystem)        | Melious   |
-| `memory`          | reads and writes the person's memory, when it is on                           | Artemis   |
-| `save_to_project` | saves a file of the conversation to its project                              | Artemis   |
-| `generate_image`  | draws a picture, or changes pictures of the conversation, when OpenAI is set | Artemis   |
+| Tool              | What                                                                         | Runs at |
+| ----------------- | ---------------------------------------------------------------------------- | ------- |
+| `web_search`      | searches the web through Melious's hosted tool API                           | Melious |
+| `web_fetch`       | reads a web page through Melious's hosted tool API                           | Melious |
+| `code_execution`  | runs code through Melious's hosted tool API (no persistent filesystem)       | Melious |
+| `memory`          | reads and writes the person's memory, when it is on                          | Artemis |
+| `save_to_project` | saves a file of the conversation to its project                              | Artemis |
+| `generate_image`  | draws a picture, or changes pictures of the conversation, when OpenAI is set | Artemis |
 
 | `find_entities` | lists the person's entities of a type (`search`, the providers' `params`, 25 at most) | Artemis |
 | `read_entity` | reads one entity | Artemis |
@@ -152,13 +152,13 @@ A new conversation is given the enabled skills when it starts; a skill turned of
 
 Melious draws with fenced blocks in its Markdown (`VISUAL_LANGUAGES`), whose JSON the web client checks against their schema (`visual-blocks.ts` in the contracts) before drawing them:
 
-| Block      | Draws                                                                        |
-| ---------- | ---------------------------------------------------------------------------- |
+| Block      | Draws                                                                         |
+| ---------- | ----------------------------------------------------------------------------- |
 | `images`   | pictures found with Brave Search, for queries Melious writes (`PictureStrip`) |
-| `products` | products, each with its picture, price and page, looked up from its name     |
-| `specs`    | a spec sheet: a thing's properties, a label and its value on each line       |
-| `chart`    | a trend chart (`TrendChart`)                                                 |
-| `mermaid`  | a diagram (`Diagram`)                                                        |
+| `products` | products, each with its picture, price and page, looked up from its name      |
+| `specs`    | a spec sheet: a thing's properties, a label and its value on each line        |
+| `chart`    | a trend chart (`TrendChart`)                                                  |
+| `mermaid`  | a diagram (`Diagram`)                                                         |
 
 An image group shows its pictures in one row, its tiles of the shape Melious chose (`aspectRatio`): for each query, the pictures that fit that shape best of those its search found, then the first of each query in turn, the second of each, and so on. A block still arriving shows a placeholder; one of another shape shows its source. Pictures from outside are never loaded by browsers: Artemis's server fetches them (public addresses only, 10 MB at most, pictures only) and serves them from `/api/visuals/pictures/:pictureId`. Image searches are kept a day, product lookups a week. Pictures in Melious's Markdown that aren't the conversation's own files are dropped.
 
@@ -180,11 +180,11 @@ People attach up to 10 files of 25 MB at most to a message (`POST /api/files`, `
 
 Artemis › Settings has a tab for each person's preferences (General: instructions given to every conversation, memory, the default effort), one for their memory (Memory), one for their skills (Skills), and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the outside services (Administration: `ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Each takes a key, kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters.
 
-| Service      | Makes Artemis                                               |
-| ------------ | ----------------------------------------------------------- |
-| Melious      | chat, hosted tools and dictation                            |
-| Brave Search | show pictures and products                                  |
-| OpenAI       | draw pictures                                               |
+| Service      | Makes Artemis                    |
+| ------------ | -------------------------------- |
+| Melious      | chat, hosted tools and dictation |
+| Brave Search | show pictures and products       |
+| OpenAI       | draw pictures                    |
 
 `GET /api/capabilities` says what works (`assistant`, `visuals`, `dictation`, `imageGeneration`); the web client offers only that. When `MELIOUS_API_KEY`, `BRAVE_API_KEY` or `OPENAI_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 

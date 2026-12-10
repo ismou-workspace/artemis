@@ -203,7 +203,9 @@ describe('the assistant’s entities', () => {
     test.entities.state.refuse = { status: 401, message: 'Sign in again.' };
     scriptCall(test, TOOL_NAMES.findEntities, { type: 'calendar.event' });
     await test.send(ada, { kind: 'message', parentId: null, text: 'Find them.' });
-    expect(firstTextOf(test.melious.requests[2])).toContain('Unknown now: the core did not answer.');
+    expect(firstTextOf(test.melious.requests[2])).toContain(
+      'Unknown now: the core did not answer.',
+    );
     expect(toolResultsOf(test.melious.requests[3])[0]).toMatchObject({
       is_error: true,
       content: expect.stringContaining('signed out'),

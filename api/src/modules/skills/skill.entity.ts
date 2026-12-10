@@ -20,7 +20,5 @@ export const skills = sqliteTable(
     createdAt: integer({ mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer({ mode: 'timestamp_ms' }).notNull(),
   },
-  (table) => [
-    uniqueIndex('skills_account_name_index').on(table.accountId, table.name),
-  ],
+  (table) => [uniqueIndex('skills_account_name_index').on(table.accountId, table.name)],
 );

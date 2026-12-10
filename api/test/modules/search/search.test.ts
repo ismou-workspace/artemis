@@ -110,9 +110,7 @@ describe('search', () => {
   it("leaves out Melious's reasoning, hosted tool results, and the visuals' data", async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
-    test.melious.toolResult = [
-      { title: 'Giraffes of Kenya', url: 'https://example.org/giraffe' },
-    ];
+    test.melious.toolResult = [{ title: 'Giraffes of Kenya', url: 'https://example.org/giraffe' }];
     test.melious.script.push({
       blocks: [
         { type: 'thinking', thinking: 'The zebra is striped.' },

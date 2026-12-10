@@ -82,8 +82,18 @@ export function createUIChunkWriter(messageId: string, metadata: MessageMetadata
                   providerMetadata,
                 }
               : current.result
-              ? { type: 'tool-output-available', ...tool, output: current.result, providerMetadata }
-              : { type: 'tool-output-error', ...tool, errorText: NO_TOOL_RESULT, providerMetadata },
+                ? {
+                    type: 'tool-output-available',
+                    ...tool,
+                    output: current.result,
+                    providerMetadata,
+                  }
+                : {
+                    type: 'tool-output-error',
+                    ...tool,
+                    errorText: NO_TOOL_RESULT,
+                    providerMetadata,
+                  },
           );
         }
       }

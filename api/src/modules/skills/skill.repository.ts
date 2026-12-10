@@ -15,10 +15,7 @@ export interface SkillRecord {
   updatedAt: Date;
 }
 
-export type NewSkill = Pick<
-  SkillRecord,
-  'accountId' | 'files' | 'name' | 'description'
->;
+export type NewSkill = Pick<SkillRecord, 'accountId' | 'files' | 'name' | 'description'>;
 
 export function toSkill(record: SkillRecord): Skill {
   return {
@@ -55,7 +52,11 @@ export function createSkillRepository(database: ArtemisDatabase) {
 
     findMany(skillIds: readonly string[]): SkillRecord[] {
       if (skillIds.length === 0) return [];
-      return database.select().from(skills).where(inArray(skills.id, [...skillIds])).all();
+      return database
+        .select()
+        .from(skills)
+        .where(inArray(skills.id, [...skillIds]))
+        .all();
     },
 
     /** The account's skills, by name. */

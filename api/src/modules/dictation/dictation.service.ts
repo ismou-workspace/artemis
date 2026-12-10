@@ -15,10 +15,7 @@ export interface DictationServiceOptions {
 export function createDictationService({ melious, settings }: DictationServiceOptions) {
   return {
     /** The text of a recording; a 503 until an administrator set Melious. */
-    async transcribe(
-      audio: File,
-      speaker: { locale: Locale },
-    ): Promise<Transcription> {
+    async transcribe(audio: File, speaker: { locale: Locale }): Promise<Transcription> {
       const meliousKey = settings.find('melious');
       if (meliousKey)
         return { text: await melious.transcribe(meliousKey.key, audio, speaker.locale) };

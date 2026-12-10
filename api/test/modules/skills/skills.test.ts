@@ -97,9 +97,7 @@ describe('skills', () => {
       status: 400,
       message: expect.stringContaining('lowercase letters'),
     });
-    const formerProviderName = await upload(
-      new File([skillFile('claude-helper')], 'SKILL.md'),
-    );
+    const formerProviderName = await upload(new File([skillFile('claude-helper')], 'SKILL.md'));
     expect(formerProviderName.status).toBe(201);
     expect(await refused(new File([skillFile('notes', '<b>bold</b>')], 'SKILL.md'))).toMatchObject({
       status: 400,

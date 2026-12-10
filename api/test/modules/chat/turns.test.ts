@@ -11,11 +11,7 @@ import {
 import { fillPath } from '@ismou-workspace/contracts';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import {
-  createArtemisTest,
-  GRACE,
-  type ScriptedBlock,
-} from '../../support/artemis-test-app';
+import { createArtemisTest, GRACE, type ScriptedBlock } from '../../support/artemis-test-app';
 import { answerOf, metadataOf, personOf, textOf } from '../../support/ui-messages';
 
 type RequestMessage = { role: string; content: Record<string, unknown>[] };
@@ -234,9 +230,7 @@ describe('turns', () => {
     // The hosted tool call and its result are given back on the next request.
     const [, call, result] = messagesOf(test.melious.requests[2]);
     expect(result?.role).toBe('user');
-    expect(result?.content).toMatchObject([
-      { type: 'tool_result', tool_use_id: 'toolu_search' },
-    ]);
+    expect(result?.content).toMatchObject([{ type: 'tool_result', tool_use_id: 'toolu_search' }]);
     expect(call?.content.map((block) => block.type)).toEqual(['tool_use']);
     const answer = messagesOf(test.melious.requests[2])[3];
     expect(answer?.content[0]?.citations).toMatchObject([
@@ -310,11 +304,15 @@ describe('turns', () => {
       slug: 'code-execution',
       parameters: { code: 'print(1 + 1)' },
     });
-    expect((await test.call(
-      'DELETE',
-      fillPath(ARTEMIS_API_PATHS.conversation, { conversationId: started.conversationId }),
-      ada,
-    )).status).toBe(204);
+    expect(
+      (
+        await test.call(
+          'DELETE',
+          fillPath(ARTEMIS_API_PATHS.conversation, { conversationId: started.conversationId }),
+          ada,
+        )
+      ).status,
+    ).toBe(204);
   });
 
   it('continues a response after a hosted tool call', async () => {
@@ -322,9 +320,7 @@ describe('turns', () => {
     test.melious.script.push(
       { blocks: [searched[0] as ScriptedBlock], stopReason: 'tool_use' },
       {
-        blocks: [
-          { type: 'text', text: 'Found him.', citations: [BABBAGE] },
-        ],
+        blocks: [{ type: 'text', text: 'Found him.', citations: [BABBAGE] }],
       },
     );
 
@@ -342,9 +338,7 @@ describe('turns', () => {
     const after = messagesOf(test.melious.requests[1]);
     expect(after.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
     expect(after[1]?.content).toMatchObject([{ type: 'tool_use', id: 'toolu_search' }]);
-    expect(after[2]?.content).toMatchObject([
-      { type: 'tool_result', tool_use_id: 'toolu_search' },
-    ]);
+    expect(after[2]?.content).toMatchObject([{ type: 'tool_result', tool_use_id: 'toolu_search' }]);
     expect(answerOf(conversation)).toMatchObject({
       metadata: { status: 'complete' },
       parts: [

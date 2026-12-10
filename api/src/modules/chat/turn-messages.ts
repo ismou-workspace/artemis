@@ -20,14 +20,14 @@ import type { Attachment, EntitySnapshot } from '../conversations/message-conten
 import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
+import type { MeliousGateway } from '../melious/melious.gateway';
 import type { PreferencesService } from '../preferences/preferences.service';
 import type { ProjectService } from '../projects/project.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
-import type { MeliousGateway } from '../melious/melious.gateway';
-import { CHAT_MODEL } from './melious.client';
 import { chatTools } from './chat-tools';
 import { attachmentModeOf } from './conversation-history';
+import { CHAT_MODEL } from './melious.client';
 import { systemPromptFor } from './system-prompt';
 import { type Asker, hasPageActions } from './turn-job';
 
@@ -143,9 +143,9 @@ export function createTurnMessages({
       const images = hadTool(TOOL_NAMES.generateImage);
       const entities = hadTool(TOOL_NAMES.findEntities);
       const personal = conversation.temporary !== 'unpersonalized';
-      const instructions = /<instructions>\r?\n([\s\S]*?)\r?\n<\/instructions>/.exec(
-        conversation.systemPrompt,
-      )?.[1] ?? '';
+      const instructions =
+        /<instructions>\r?\n([\s\S]*?)\r?\n<\/instructions>/.exec(conversation.systemPrompt)?.[1] ??
+        '';
       const hostedTools = await melious.tools(apiKey);
       conversations.update(conversation.id, {
         systemPrompt: systemPromptFor({

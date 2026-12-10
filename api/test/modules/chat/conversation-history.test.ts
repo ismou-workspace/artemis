@@ -83,16 +83,39 @@ describe('the history sent to Melious', () => {
       projectFiles: [{ name: 'brief.txt', projectFileId: 'p' }],
     });
 
-    expect(historyFor(
-      [message],
-      [],
-      new Map([
-        ['a', { name: 'photo.png', contentType: 'image/png', content: new Uint8Array([1, 2]) }],
-        ['b', { name: 'notes.md', contentType: 'text/markdown', content: new TextEncoder().encode('Notes') }],
-        ['c', { name: 'sheet.xlsx', contentType: 'application/vnd.ms-excel', content: new Uint8Array([3]) }],
-        ['p', { name: 'brief.txt', contentType: 'text/plain', content: new TextEncoder().encode('Brief') }],
-      ]),
-    )).toEqual([
+    expect(
+      historyFor(
+        [message],
+        [],
+        new Map([
+          ['a', { name: 'photo.png', contentType: 'image/png', content: new Uint8Array([1, 2]) }],
+          [
+            'b',
+            {
+              name: 'notes.md',
+              contentType: 'text/markdown',
+              content: new TextEncoder().encode('Notes'),
+            },
+          ],
+          [
+            'c',
+            {
+              name: 'sheet.xlsx',
+              contentType: 'application/vnd.ms-excel',
+              content: new Uint8Array([3]),
+            },
+          ],
+          [
+            'p',
+            {
+              name: 'brief.txt',
+              contentType: 'text/plain',
+              content: new TextEncoder().encode('Brief'),
+            },
+          ],
+        ]),
+      ),
+    ).toEqual([
       {
         role: 'user',
         content: [

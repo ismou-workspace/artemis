@@ -1,7 +1,7 @@
-import { APIError } from '@anthropic-ai/sdk';
+import type { APIError } from '@anthropic-ai/sdk';
 import type {
-  Message as MeliousMessage,
   ContentBlock,
+  Message as MeliousMessage,
   Usage,
 } from '@anthropic-ai/sdk/resources/messages';
 import type { AnswerStep, BlockTime } from '../conversations/message-content';

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { ChatTool } from '../chat/chat-tools';
 import type { Effort, TemporaryMode } from '@ismou-workspace/artemis-contracts';
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import type { ChatTool } from '../chat/chat-tools';
 
 /**
  * The conversations of every account. Its messages form a tree (each one follows its parent):

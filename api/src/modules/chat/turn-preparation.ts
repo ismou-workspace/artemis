@@ -1,9 +1,5 @@
 import type { MessageRepository } from '../conversations/message.repository';
-import type {
-  Attachment,
-  GivenProjectFile,
-  PersonContent,
-} from '../conversations/message-content';
+import type { Attachment, GivenProjectFile, PersonContent } from '../conversations/message-content';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
@@ -28,10 +24,7 @@ interface GivenFile {
 
 export interface TurnPreparationOptions {
   messages: Pick<MessageRepository, 'updatePerson'>;
-  files: Pick<
-    ConversationFileService,
-    'findMany' | 'content' | 'keep' | 'freeName'
-  >;
+  files: Pick<ConversationFileService, 'findMany' | 'content' | 'keep' | 'freeName'>;
   settings: Pick<ServiceSettingsService, 'capabilities'>;
   memory: Pick<MemoryService, 'enabledFor' | 'atStart'>;
   entities: EntityGateway;
@@ -129,11 +122,7 @@ export function createTurnPreparation({
     /**
      * Keeps an entity file in the conversation's local storage for later model turns.
      */
-    async giveEntityFile(
-      job: Job,
-      file: Omit<GivenFile, 'size'>,
-      _signal: AbortSignal,
-    ) {
+    async giveEntityFile(job: Job, file: Omit<GivenFile, 'size'>, _signal: AbortSignal) {
       const kept = await files.keep({
         ...file,
         name: files.freeName(job.conversation.id, file.name),

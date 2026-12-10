@@ -1,8 +1,8 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
 import { TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
 import { z } from 'zod';
-import { MemoryCommandSchema } from '../memory/memory.service';
 import type { MeliousToolDefinition } from '../melious/melious.gateway';
+import { MemoryCommandSchema } from '../memory/memory.service';
 import { IMAGE_QUALITIES, IMAGE_SIZES, MAX_IMAGE_SOURCES } from '../openai/openai.gateway';
 import { entityTools } from './entity-tools';
 
@@ -94,27 +94,26 @@ export function chatTools(
   { memory, images, entities }: ChatToolsOptions,
   hosted: readonly MeliousToolDefinition[],
 ): ChatTool[] {
-  const meliousTools: ChatTool[] = hosted
-    .flatMap((tool): ChatTool[] => {
-      const name =
-        tool.slug === 'web-search'
-          ? TOOL_NAMES.webSearch
-          : tool.slug === 'scrape-url'
-            ? TOOL_NAMES.webFetch
-            : tool.slug === 'code-execution'
-              ? TOOL_NAMES.codeExecution
-              : undefined;
-      return name
-        ? [
-            {
-              name,
-              description: tool.description,
-              input_schema: { ...tool.parameters, type: 'object' },
-              meliousSlug: tool.slug,
-            },
-          ]
-        : [];
-    });
+  const meliousTools: ChatTool[] = hosted.flatMap((tool): ChatTool[] => {
+    const name =
+      tool.slug === 'web-search'
+        ? TOOL_NAMES.webSearch
+        : tool.slug === 'scrape-url'
+          ? TOOL_NAMES.webFetch
+          : tool.slug === 'code-execution'
+            ? TOOL_NAMES.codeExecution
+            : undefined;
+    return name
+      ? [
+          {
+            name,
+            description: tool.description,
+            input_schema: { ...tool.parameters, type: 'object' },
+            meliousSlug: tool.slug,
+          },
+        ]
+      : [];
+  });
   return [
     ...meliousTools,
     ...(memory
