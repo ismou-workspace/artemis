@@ -108,7 +108,7 @@ export const ARTEMIS_API_PATHS = {
   search: '/api/search',
 } as const;
 
-/** How much Claude thinks before it answers, from the quickest to the most thorough. */
+/** How much Melious thinks before it answers, from the quickest to the most thorough. */
 /**
  * The live-update topics of Artemis's own data (see the SDK's live updates): each is the root of
  * its query keys in the clients, reported by the server when that data changes for the account.
@@ -130,17 +130,11 @@ export const DEFAULT_EFFORT: Effort = 'medium';
 
 /** What Artemis can do, as administrators set it up: each outside service it reaches. */
 export const CapabilitiesSchema = z.object({
-  /**
-   * Claude (Anthropic) is set: Artemis answers, searches and reads the web, runs code, makes
-   * files and remembers. Nothing works without it.
-   */
+  /** Melious is set: Artemis answers, searches the web, runs code and remembers. */
   assistant: z.boolean(),
   /** Brave Search is set: Artemis shows pictures and products. */
   visuals: z.boolean(),
-  /**
-   * Groq or OpenAI is set: people dictate their messages (Groq's Whisper Large v3, or else
-   * OpenAI's GPT-Transcribe).
-   */
+  /** Melious is set: people dictate their messages. */
   dictation: z.boolean(),
   /** OpenAI is set: Artemis draws and edits pictures (GPT Image). */
   imageGeneration: z.boolean(),
@@ -151,7 +145,7 @@ export type Capabilities = z.infer<typeof CapabilitiesSchema>;
 /** The most entities one message carries. */
 export const MAX_MESSAGE_ENTITIES = 10;
 
-/** An entity attached to a message: read when it is sent, Claude given it as it was then. */
+/** An entity attached to a message: read when it is sent, Melious given it as it was then. */
 export const AttachedEntitySchema = EntityRefSchema.extend({
   /** The share it is reached through (`null`: the person's own). */
   via: EntityPointerSchema.nullable().default(null),
@@ -165,7 +159,7 @@ export const MessageEntitySchema = EntityRefSchema.extend({
   title: z.string(),
   /** The app keeping it. */
   providerName: z.string(),
-  /** Its content came as a file (a document of a drive), given to Claude like an attachment. */
+  /** Its content came as a file (a document of a drive), given to Melious like an attachment. */
   file: z.boolean(),
 });
 
@@ -227,17 +221,17 @@ export const ToolResultSchema = z.object({
 export type ToolResult = z.infer<typeof ToolResultSchema>;
 
 /**
- * The tools the assistant runs, by name: Claude's own, run by Anthropic (the web, code
- * execution), and Artemis's (memory, projects).
+ * Tool names used by current Melious-hosted and Artemis-local tools, plus legacy names retained
+ * to display answers written before the Melious migration.
  */
 export const TOOL_NAMES = {
   webSearch: 'web_search',
   webFetch: 'web_fetch',
-  /** Code Claude runs on what it found on the web, to keep what matters. */
+  /** Melious-hosted code execution. */
   codeExecution: 'code_execution',
-  /** A shell command in Claude's code execution container. */
+  /** Legacy provider tool retained for displaying historical answers. */
   bash: 'bash_code_execution',
-  /** A file of Claude's code execution container, viewed, created or edited. */
+  /** Legacy provider tool retained for displaying historical answers. */
   textEditor: 'text_editor_code_execution',
   memory: 'memory',
   saveToProject: 'save_to_project',
@@ -246,7 +240,7 @@ export const TOOL_NAMES = {
   /** The person's entities of a type, through the core (`search` narrows them). */
   findEntities: 'find_entities',
   readEntity: 'read_entity',
-  /** What an entity that is a file holds, given to Claude or copied into its container. */
+  /** What an entity that is a file holds, included when it is a supported text or image file. */
   readEntityFile: 'read_entity_file',
   /** A type's data schema, operations, and what the person allowed. */
   describeEntityType: 'describe_entity_type',
@@ -341,8 +335,7 @@ export const WaitAnswerSchema = z.discriminatedUnion('kind', [
 export type WaitAnswer = z.infer<typeof WaitAnswerSchema>;
 
 /**
- * The prompt beyond which an answer costs more: Haiku 5.5 bills a request over 100,000 tokens
- * five times as much. A conversation that long tells people, discreetly.
+ * The prompt length beyond which Artemis discreetly suggests starting a new conversation.
  */
 export const LONG_PROMPT_TOKENS = 100_000;
 
@@ -476,7 +469,7 @@ export type PreferencesInput = z.input<typeof PreferencesInputSchema>;
 export const MAX_MEMORY_FILE_LENGTH = 100_000;
 
 /**
- * The file of memory that says who the person is and how they like answers: Claude is given it
+ * The file of memory that says who the person is and how they like answers: Melious is given it
  * as each conversation starts (its first `MEMORY_PROFILE_LENGTH` characters), the others when
  * it reads them.
  */
@@ -486,13 +479,13 @@ export const MEMORY_PROFILE_PATH = '/memories/profile.md';
 export const MEMORY_PROFILE_LENGTH = 2_000;
 
 /**
- * A file of the assistant's memory of an account: Claude writes there what it learns of the
+ * A file of the assistant's memory of an account: Melious writes there what it learns of the
  * person (`/memories` and below); its profile is given as each conversation starts, the others
  * read when they help.
  */
 export const MemoryFileSchema = z.object({
   id: z.string(),
-  /** Where Claude keeps it: `/memories/preferences.md`. */
+  /** Where Melious keeps it: `/memories/preferences.md`. */
   path: z.string(),
   /** In characters. */
   size: z.number().int().nonnegative(),
@@ -513,7 +506,7 @@ export const MemoryFileInputSchema = z.object({
 export type MemoryFileInput = z.infer<typeof MemoryFileInputSchema>;
 
 /** The outside services Artemis reaches, each set by administrators with its key. */
-export const SERVICES = ['anthropic', 'brave', 'groq', 'openai'] as const;
+export const SERVICES = ['melious', 'brave', 'openai'] as const;
 
 export const ServiceSchema = z.enum(SERVICES);
 
@@ -574,7 +567,7 @@ export const ProductLookupSchema = z.object({
 
 export type ProductLookup = z.infer<typeof ProductLookupSchema>;
 
-/** The longest recording people dictate at once (what Groq and OpenAI take). */
+/** The longest recording people dictate at once (what Melious takes). */
 export const MAX_DICTATION_BYTES = 25 * 1024 * 1024;
 
 /** What the person dictated, as text. */

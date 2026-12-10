@@ -21,7 +21,7 @@ const ViaSchema = z
   );
 
 /**
- * Whether the person allows a change first: Claude asks when it judges it worth it. Left out,
+ * Whether the person allows a change first: Melious asks when it judges it worth it. Left out,
  * the conversation decides (`EntityToolsOptions.askByDefault`).
  */
 const ConfirmSchema = z
@@ -69,11 +69,9 @@ export const ReadEntityFileInputSchema = z.object({
   ref: RefSchema,
   via: ViaSchema,
   into: z
-    .enum(['context', 'container'])
+    .enum(['context'])
     .default('context')
-    .describe(
-      '`context` gives you its content to read at once: text files, PDFs and pictures, not too large; best to answer about it. `container` copies it into your container, to work on it with code: any file (spreadsheets, Word documents, archives, large files). A file `context` can’t take goes to your container.',
-    ),
+    .describe('Reads a supported text file or picture into the conversation.'),
 });
 
 export type ReadEntityFileInput = z.output<typeof ReadEntityFileInputSchema>;

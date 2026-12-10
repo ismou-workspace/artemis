@@ -8,7 +8,7 @@ export type ToolHandler = (
   toolUseId: string,
 ) => Promise<ToolOutcome>;
 
-/** A tool that runs once its input is checked: an invalid one is an error for Claude to fix. */
+/** A tool that runs once its input is checked: an invalid one is an error for Melious to fix. */
 export function withInput<Schema extends z.ZodType>(
   schema: Schema,
   handle: (

@@ -35,10 +35,15 @@ function toolPart(part: ToolAssistantPart): ArtemisUIMessagePart {
     return { ...base, state: 'input-available' };
   }
   const resultProviderMetadata = timingMetadata(null, part.endedAt);
-  if (part.result) {
+  if (part.result?.error === null) {
     return { ...base, state: 'output-available', output: part.result, resultProviderMetadata };
   }
-  return { ...base, state: 'output-error', errorText: NO_TOOL_RESULT, resultProviderMetadata };
+  return {
+    ...base,
+    state: 'output-error',
+    errorText: part.result?.error ?? NO_TOOL_RESULT,
+    resultProviderMetadata,
+  };
 }
 
 /**

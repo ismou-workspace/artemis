@@ -13,7 +13,7 @@ const PIXEL = Buffer.from(
 const contentPath = (fileId: string) => fillPath(ARTEMIS_API_PATHS.fileContent, { fileId });
 
 describe('attachments', () => {
-  it('are uploaded, then given to Claude once: read, or looked at, and in its container', async () => {
+  it('keeps attachments locally and sends supported text and image content to Melious', async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
     const notes = (await (
@@ -42,26 +42,23 @@ describe('attachments', () => {
       },
       { type: 'file', mediaType: 'image/png', filename: 'pixel.png', url: contentPath(pixel.id) },
     ]);
-    const given = new Map(
-      [...test.claude.files].map(([id, file]) => [file.name, { id, type: file.type }]),
-    );
-    expect(given.get('notes.md')?.type).toBe('text/plain');
-    expect(given.get('pixel.png')?.type).toBe('image/png');
-    const notesId = given.get('notes.md')?.id;
-    const pixelId = given.get('pixel.png')?.id;
-    const [message] = (test.claude.requests[0]?.messages ?? []) as { content: unknown[] }[];
-    expect(message?.content.slice(0, 5)).toEqual([
-      { type: 'document', title: 'notes.md', source: { type: 'file', file_id: notesId } },
-      { type: 'image', source: { type: 'file', file_id: pixelId } },
-      { type: 'container_upload', file_id: notesId },
-      { type: 'container_upload', file_id: pixelId },
+    const [message] = (test.melious.requests[0]?.messages ?? []) as { content: unknown[] }[];
+    expect(message?.content.slice(0, 3)).toEqual([
+      {
+        type: 'text',
+        text: JSON.stringify({ attached_file: 'notes.md', content: 'Babbage, 1837.' }),
+      },
+      {
+        type: 'image',
+        source: { type: 'base64', media_type: 'image/png', data: PIXEL.toString('base64') },
+      },
       { type: 'text', text: 'What is this?' },
     ]);
 
-    // Written again, the answer is given the same files: none is uploaded twice.
+    // A retry reads the same locally stored attachments.
     await test.send(ada, { kind: 'retry', messageId: started.messageId }, started.conversationId);
-    expect(test.claude.files.size).toBe(2);
-    expect(test.claude.requests[1]?.messages).toEqual(test.claude.requests[0]?.messages);
+    expect(test.storage.size).toBe(2);
+    expect(test.melious.requests[1]?.messages).toEqual(test.melious.requests[0]?.messages);
   });
 
   it('are relayed to their account only, what browsers could run downloaded', async () => {
@@ -136,8 +133,6 @@ describe('attachments', () => {
     expect((await test.call('DELETE', path, ada)).status).toBe(204);
 
     expect(test.storage.size).toBe(0);
-    expect(test.claude.deleted).toHaveLength(1);
-    expect(test.claude.files.size).toBe(0);
     expect((await test.call('GET', contentPath(pixel.id), ada)).status).toBe(404);
     expect((await test.call('GET', path, ada)).status).toBe(404);
   });

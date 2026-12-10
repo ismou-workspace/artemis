@@ -7,12 +7,12 @@ import {
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
-import { createArtemisTest, GRACE, skillsOf } from '../../support/artemis-test-app';
+import { createArtemisTest, GRACE } from '../../support/artemis-test-app';
 import { answerOf } from '../../support/ui-messages';
 
-/** The texts Claude is given with the latest message of the request at `index`. */
+/** The texts Melious is given with the latest message of the request at `index`. */
 function latestTexts(test: ReturnType<typeof createArtemisTest>, index: number): string {
-  const messages = (test.claude.requests[index]?.messages ?? []) as { content: unknown }[];
+  const messages = (test.melious.requests[index]?.messages ?? []) as { content: unknown }[];
   const texts: string[] = [];
   JSON.stringify(messages.at(-1)?.content, (key, value) => {
     if (key === 'text' && typeof value === 'string') texts.push(value);
@@ -68,7 +68,7 @@ describe('temporary conversations', () => {
   it('personalized, know the person, read their memory and never write it', async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
-    test.claude.script.push(
+    test.melious.script.push(
       {
         blocks: [
           {
@@ -89,7 +89,7 @@ describe('temporary conversations', () => {
       temporary: 'personalized',
     });
 
-    const [first, second] = test.claude.requests;
+    const [first, second] = test.melious.requests;
     const system = String(first?.system);
     expect(system).toContain('talking with Ada Lovelace');
     expect(system).toContain('## Temporary chat');
@@ -119,7 +119,7 @@ describe('temporary conversations', () => {
       temporary: 'unpersonalized',
     });
 
-    const [request] = test.claude.requests;
+    const [request] = test.melious.requests;
     const system = String(request?.system);
     expect(system).not.toContain('Ada Lovelace');
     expect(system).not.toContain('Countess');
@@ -127,8 +127,8 @@ describe('temporary conversations', () => {
     expect(system).toContain('Do not guess who they are.');
     expect(toolNames(request)).not.toContain(TOOL_NAMES.memory);
     expect(latestTexts(test, 0)).toContain('Memory: off');
-    // Anthropic's skills only.
-    expect(skillsOf(request)).toHaveLength(4);
+    // Unpersonalized chats get no account-provided skills.
+    expect(String(request?.system)).not.toContain('Account-provided skills');
   });
 
   it('go an hour after no page showed them, unless an answer is being written', async () => {
@@ -153,7 +153,7 @@ describe('temporary conversations', () => {
 
     // An answer being written keeps it.
     let release = () => {};
-    test.claude.script.push({
+    test.melious.script.push({
       blocks: [{ type: 'text', text: 'Thinking…' }],
       hold: new Promise<void>((resolve) => {
         release = resolve;

@@ -32,7 +32,7 @@ const answer = (steps: AnswerStep[]): AnswerRecord => ({
   createdAt: new Date(0),
   visitedAt: null,
   author: 'assistant',
-  model: 'claude-haiku-5-5',
+  model: 'glm-5.3-flash',
   effort: 'medium',
   status: 'complete',
   error: null,
@@ -49,10 +49,10 @@ const step = (blocks: unknown[]): AnswerStep => ({
 const search = { type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: {} };
 const found = { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: [] };
 
-describe('attachments, as Claude is given them', () => {
-  it('are looked at, read, or only in the container', () => {
+describe('attachments sent to Melious', () => {
+  it('classifies supported content and leaves unsupported files local', () => {
     expect(attachmentModeOf(file('photo.jpg', 'image/jpeg'))).toBe('image');
-    expect(attachmentModeOf(file('report.pdf', 'application/pdf'))).toBe('document');
+    expect(attachmentModeOf(file('report.pdf', 'application/pdf'))).toBe('file');
     expect(attachmentModeOf(file('notes.md', 'text/markdown; charset=utf-8'))).toBe('text');
     expect(attachmentModeOf(file('data.json', 'application/json'))).toBe('text');
     // Browsers type TypeScript as a video: its extension says it's text.
@@ -71,28 +71,37 @@ describe('attachments, as Claude is given them', () => {
   });
 });
 
-describe('the history Claude is given', () => {
-  it("gives a person's files, those of the project in the container, the text and the context", () => {
+describe('the history sent to Melious', () => {
+  it('sends supported attachment content and excludes unsupported files', () => {
     const message = person({
       text: 'Compare them.',
       attachments: [
-        { fileId: 'a', name: 'photo.png', mode: 'image', claudeFileId: 'file_photo' },
-        { fileId: 'b', name: 'notes.md', mode: 'text', claudeFileId: 'file_notes' },
-        { fileId: 'c', name: 'sheet.xlsx', mode: 'file', claudeFileId: 'file_sheet' },
+        { fileId: 'a', name: 'photo.png', mode: 'image' },
+        { fileId: 'b', name: 'notes.md', mode: 'text' },
+        { fileId: 'c', name: 'sheet.xlsx', mode: 'file' },
       ],
-      projectFiles: [{ name: 'brief.pdf', claudeFileId: 'file_brief' }],
+      projectFiles: [{ name: 'brief.txt', projectFileId: 'p' }],
     });
 
-    expect(historyFor([message])).toEqual([
+    expect(historyFor(
+      [message],
+      [],
+      new Map([
+        ['a', { name: 'photo.png', contentType: 'image/png', content: new Uint8Array([1, 2]) }],
+        ['b', { name: 'notes.md', contentType: 'text/markdown', content: new TextEncoder().encode('Notes') }],
+        ['c', { name: 'sheet.xlsx', contentType: 'application/vnd.ms-excel', content: new Uint8Array([3]) }],
+        ['p', { name: 'brief.txt', contentType: 'text/plain', content: new TextEncoder().encode('Brief') }],
+      ]),
+    )).toEqual([
       {
         role: 'user',
         content: [
-          { type: 'image', source: { type: 'file', file_id: 'file_photo' } },
-          { type: 'document', title: 'notes.md', source: { type: 'file', file_id: 'file_notes' } },
-          { type: 'container_upload', file_id: 'file_photo' },
-          { type: 'container_upload', file_id: 'file_notes' },
-          { type: 'container_upload', file_id: 'file_sheet' },
-          { type: 'container_upload', file_id: 'file_brief' },
+          {
+            type: 'image',
+            source: { type: 'base64', media_type: 'image/png', data: 'AQI=' },
+          },
+          { type: 'text', text: JSON.stringify({ attached_file: 'notes.md', content: 'Notes' }) },
+          { type: 'text', text: JSON.stringify({ attached_file: 'brief.txt', content: 'Brief' }) },
           { type: 'text', text: 'Compare them.' },
           { type: 'text', text: 'Now: today.' },
         ],
@@ -100,7 +109,7 @@ describe('the history Claude is given', () => {
     ]);
   });
 
-  it("leaves out of past answers the calls of Claude's tools that got no result", () => {
+  it("leaves out of past answers the calls of Melious's tools that got no result", () => {
     const stopped = answer([step([{ type: 'text', text: 'Searching.', citations: null }, search])]);
     const searched = answer([
       step([search, found, { type: 'text', text: 'Found.', citations: null }]),

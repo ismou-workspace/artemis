@@ -1,10 +1,15 @@
-import type { Tool, ToolUnion } from '@anthropic-ai/sdk/resources/messages';
+import type { Tool } from '@anthropic-ai/sdk/resources/messages';
 import { TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
 import { z } from 'zod';
+import { MemoryCommandSchema } from '../memory/memory.service';
+import type { MeliousToolDefinition } from '../melious/melious.gateway';
 import { IMAGE_QUALITIES, IMAGE_SIZES, MAX_IMAGE_SOURCES } from '../openai/openai.gateway';
 import { entityTools } from './entity-tools';
 
-/** What `save_to_project` takes: Claude's input is checked against it before it runs. */
+/** A tool Artemis sends to Melious, with the slug for its hosted-tool executor when applicable. */
+export type ChatTool = Tool & { meliousSlug?: string };
+
+/** What `save_to_project` takes: the model's input is checked against it before it runs. */
 export const SaveToProjectInputSchema = z.object({
   file: z
     .string()
@@ -23,7 +28,7 @@ export const SaveToProjectInputSchema = z.object({
 
 export type SaveToProjectInput = z.output<typeof SaveToProjectInputSchema>;
 
-/** What `generate_image` takes: Claude's input is checked against it before it runs. */
+/** What `generate_image` takes: the model's input is checked against it before it runs. */
 export const GenerateImageInputSchema = z.object({
   prompt: z
     .string()
@@ -66,8 +71,6 @@ function artemisTool(name: string, description: string, schema: z.ZodType): Tool
     name,
     description,
     input_schema: { ...inputSchema, type: 'object' },
-    // Inputs stream as Claude writes them; each is checked once whole.
-    eager_input_streaming: true,
   };
 }
 
@@ -84,18 +87,45 @@ export interface ChatToolsOptions {
 }
 
 /**
- * The tools Claude is given. Claude's own run at Anthropic: it searches and reads the web, and
- * runs code in a container of the conversation (its files stay there, those it writes in
- * `$OUTPUT_DIR` come back to Artemis). Artemis runs the others: memory, kept in its database,
- * saving to a project, and pictures drawn by OpenAI. A conversation keeps the tools it started
- * with: Claude's earlier reasoning holds only with the same tools.
+ * The tools Melious is given. Artemis executes Melious-hosted tools through its REST API and
+ * handles its own tools locally. A conversation keeps the tools it started with.
  */
-export function chatTools({ memory, images, entities }: ChatToolsOptions): ToolUnion[] {
+export function chatTools(
+  { memory, images, entities }: ChatToolsOptions,
+  hosted: readonly MeliousToolDefinition[],
+): ChatTool[] {
+  const meliousTools: ChatTool[] = hosted
+    .flatMap((tool): ChatTool[] => {
+      const name =
+        tool.slug === 'web-search'
+          ? TOOL_NAMES.webSearch
+          : tool.slug === 'scrape-url'
+            ? TOOL_NAMES.webFetch
+            : tool.slug === 'code-execution'
+              ? TOOL_NAMES.codeExecution
+              : undefined;
+      return name
+        ? [
+            {
+              name,
+              description: tool.description,
+              input_schema: { ...tool.parameters, type: 'object' },
+              meliousSlug: tool.slug,
+            },
+          ]
+        : [];
+    });
   return [
-    { type: 'web_search_20260209', name: TOOL_NAMES.webSearch },
-    { type: 'web_fetch_20260209', name: TOOL_NAMES.webFetch },
-    { type: 'code_execution_20260521', name: TOOL_NAMES.codeExecution },
-    ...(memory ? [{ type: 'memory_20250818', name: TOOL_NAMES.memory } as const] : []),
+    ...meliousTools,
+    ...(memory
+      ? [
+          artemisTool(
+            TOOL_NAMES.memory,
+            "Reads or updates the person's memory, when enabled.",
+            MemoryCommandSchema,
+          ),
+        ]
+      : []),
     artemisTool(
       TOOL_NAMES.saveToProject,
       "Saves a file of this conversation to its project, in place of the project's file of the same name: the project's other conversations are given it. Only in a conversation of a project.",

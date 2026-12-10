@@ -60,7 +60,7 @@ export interface ConversationChatProps {
   projectId?: string;
   /** A new conversation: how it is temporary, if it is. */
   temporary?: TemporaryMode;
-  /** Claude is set up: messages can be sent. */
+  /** Melious is set up: messages can be sent. */
   canSend: boolean;
   /** A new conversation started: by default, the page moves to it. */
   onStarted?: (conversationId: string) => void;

@@ -35,7 +35,7 @@ export function createServiceCredentialRepository(database: ArtemisDatabase, sec
         .run();
     },
 
-    delete(service: Service): void {
+    delete(service: Service | 'anthropic' | 'groq'): void {
       database.delete(serviceCredentials).where(eq(serviceCredentials.service, service)).run();
     },
   };

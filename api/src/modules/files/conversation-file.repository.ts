@@ -8,7 +8,6 @@ export interface ConversationFileRecord extends ConversationFile {
   accountId: string;
   conversationId: string | null;
   storedFileId: string;
-  claudeFileId: string | null;
   createdAt: Date;
 }
 
@@ -17,7 +16,6 @@ export type NewConversationFile = Omit<ConversationFileRecord, 'id' | 'createdAt
 /** Where the content of a deleted file lies, to delete it there too. */
 export interface DeletedFile {
   storedFileId: string;
-  claudeFileId: string | null;
 }
 
 type ConversationFileRow = typeof conversationFiles.$inferSelect;
@@ -34,7 +32,6 @@ export function createConversationFileRepository(database: ArtemisDatabase) {
       .where(where)
       .returning({
         storedFileId: conversationFiles.storedFileId,
-        claudeFileId: conversationFiles.claudeFileId,
       })
       .all();
   }
@@ -97,15 +94,6 @@ export function createConversationFileRepository(database: ArtemisDatabase) {
             isNull(conversationFiles.conversationId),
           ),
         )
-        .run();
-    },
-
-    /** Records the file's copy in Claude's Files API. */
-    setClaudeFileId(fileId: string, claudeFileId: string): void {
-      database
-        .update(conversationFiles)
-        .set({ claudeFileId })
-        .where(eq(conversationFiles.id, fileId))
         .run();
     },
 

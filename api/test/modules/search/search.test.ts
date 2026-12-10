@@ -33,7 +33,7 @@ const messagesOf = (results: SearchResults) =>
 const totals = (results: SearchResults) =>
   Object.fromEntries(results.groups.map((group) => [group.kind, group.total]));
 
-/** Starts a conversation named `title`, the person writing `text`, Claude answering `answer`. */
+/** Starts a conversation named `title`, the person writing `text`, Melious answering `answer`. */
 async function talk(
   test: ArtemisTest,
   cookie: string,
@@ -41,13 +41,13 @@ async function talk(
   text: string,
   answer = 'Done.',
 ) {
-  test.claude.title = title;
-  test.claude.script.push({ blocks: [{ type: 'text', text: answer }] });
+  test.melious.title = title;
+  test.melious.script.push({ blocks: [{ type: 'text', text: answer }] });
   return test.send(cookie, { kind: 'message', parentId: null, text });
 }
 
 describe('search', () => {
-  it('finds conversations by their title, and messages by what people and Claude wrote', async () => {
+  it('finds conversations by their title, and messages by what people and Melious wrote', async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
     const lisbon = await talk(
@@ -107,33 +107,20 @@ describe('search', () => {
     expect(found?.excerpt.split(' ').length).toBeLessThan(20);
   });
 
-  it("leaves out Claude's reasoning, what its tools gave, and the visuals' data", async () => {
+  it("leaves out Melious's reasoning, hosted tool results, and the visuals' data", async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
-    test.claude.script.push({
+    test.melious.toolResult = [
+      { title: 'Giraffes of Kenya', url: 'https://example.org/giraffe' },
+    ];
+    test.melious.script.push({
       blocks: [
         { type: 'thinking', thinking: 'The zebra is striped.' },
         {
-          type: 'server_tool_use',
-          id: 'srvtoolu_search',
+          type: 'tool_use',
+          id: 'toolu_search',
           name: TOOL_NAMES.webSearch,
           input: { query: 'giraffe' },
-        },
-        {
-          type: 'result',
-          block: {
-            type: 'web_search_tool_result',
-            tool_use_id: 'srvtoolu_search',
-            content: [
-              {
-                type: 'web_search_result',
-                title: 'Giraffes of Kenya',
-                url: 'https://example.org/giraffe',
-                encrypted_content: 'encrypted',
-                page_age: null,
-              },
-            ],
-          },
         },
         {
           type: 'text',
@@ -146,7 +133,7 @@ describe('search', () => {
     for (const word of ['zebra', 'giraffe', 'okapi']) {
       expect(totals(await search(test, ada, word))).toEqual({ conversations: 0, messages: 0 });
     }
-    // Code Claude wrote is its text.
+    // Code Melious wrote is its text.
     expect(totals(await search(test, ada, 'ocelot')).messages).toBe(1);
   });
 
@@ -154,7 +141,7 @@ describe('search', () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
     const grace = test.signedIn(GRACE);
-    test.claude.title = 'Secret plans';
+    test.melious.title = 'Secret plans';
     await test.send(ada, {
       kind: 'message',
       parentId: null,
@@ -219,7 +206,7 @@ describe('search', () => {
     const [question, answer] = first.conversation.messages;
 
     // An answer written again: both versions are found.
-    test.claude.script.push({ blocks: [{ type: 'text', text: 'The steel one.' }] });
+    test.melious.script.push({ blocks: [{ type: 'text', text: 'The steel one.' }] });
     await test.send(ada, { kind: 'retry', messageId: answer?.id ?? '' }, conversationId);
     expect(totals(await search(test, ada, 'copper')).messages).toBe(1);
     expect(totals(await search(test, ada, 'steel')).messages).toBe(1);

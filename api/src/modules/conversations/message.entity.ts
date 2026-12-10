@@ -16,7 +16,7 @@ export const messages = sqliteTable(
     author: text().$type<'person' | 'assistant'>().notNull(),
     /** Answers only: the model that wrote it. */
     model: text(),
-    /** Answers only: how much Claude thought. */
+    /** Answers only: how much Melious thought. */
     effort: text().$type<Effort>(),
     /** Answers only. */
     status: text().$type<AnswerStatus>(),

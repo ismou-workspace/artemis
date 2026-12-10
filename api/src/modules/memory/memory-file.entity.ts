@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 /**
- * The files of the assistant's memory of each account: Claude writes them with its memory tool,
+ * The files of the assistant's memory of each account: Melious writes them with its memory tool,
  * under `/memories`, and people read, change or erase them in Artemis's settings. A folder is
  * the paths of its files: none is stored.
  */

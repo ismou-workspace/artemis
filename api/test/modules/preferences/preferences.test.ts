@@ -56,7 +56,7 @@ describe('preferences', () => {
       text: 'Hello',
     });
 
-    const [request] = test.claude.requests;
+    const [request] = test.melious.requests;
     expect(request?.output_config).toEqual({ effort: 'high' });
     expect(String(request?.system)).toContain(CHANGED.instructions);
     expect(metadataOf(answerOf(conversation)).effort).toBe('high');

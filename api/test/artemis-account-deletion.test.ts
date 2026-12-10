@@ -22,7 +22,7 @@ describe('account deletion', () => {
     const file = (await (
       await test.upload(ada, new File(['notes'], 'notes.txt', { type: 'text/plain' }))
     ).json()) as ConversationFile;
-    test.claude.script.push(
+    test.melious.script.push(
       {
         blocks: [
           {
@@ -54,7 +54,7 @@ describe('account deletion', () => {
       headers: { cookie: ada, origin: PUBLIC_URL },
       body: skill,
     });
-    expect(test.claude.skills.size).toBe(1);
+    expect(await (await test.call('GET', ARTEMIS_API_PATHS.skills, ada)).json()).toHaveLength(1);
     await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
       instructions: 'Be brief.',
       memory: false,
@@ -66,8 +66,7 @@ describe('account deletion', () => {
       text: 'Hello',
     });
     expect(test.storage.size).toBe(2);
-    const given = [...test.claude.files.keys()];
-    expect(given).toHaveLength(1);
+    expect(JSON.stringify(test.melious.requests[0]?.messages)).toContain('notes');
 
     const notice = async () =>
       test.app.request(APP_PROTOCOL_PATHS.events, {
@@ -80,8 +79,6 @@ describe('account deletion', () => {
     expect((await notice()).status).toBe(202);
 
     expect(test.storage.size).toBe(0);
-    expect(test.claude.deleted).toEqual(given);
-    expect(test.claude.skills.size).toBe(0);
     expect((await test.call('GET', ARTEMIS_API_PATHS.conversations, ada)).status).toBe(401);
     const adaAgain = test.signedIn();
     expect(

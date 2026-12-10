@@ -24,11 +24,11 @@ type RequestMessage = { role: string; content: { type: string; text?: string }[]
 const messagesOf = (request: Record<string, unknown> | undefined) =>
   (request?.messages ?? []) as RequestMessage[];
 
-/** The text of the first message Claude was sent: its turn context included. */
+/** The text of the first message Melious was sent: its turn context included. */
 const firstTextOf = (request: Record<string, unknown> | undefined) =>
   (messagesOf(request)[0]?.content ?? []).map(({ text }) => text ?? '').join('\n');
 
-/** The results of Artemis's tools Claude was sent back, in `request`. */
+/** The results of Artemis's tools Melious was sent back, in `request`. */
 const toolResultsOf = (request: Record<string, unknown> | undefined) =>
   messagesOf(request)
     .flatMap(({ content }) => content)
@@ -73,14 +73,14 @@ const ref = (entity: { type: string; providerId: string; ownerId: string; id: st
   id: entity.id,
 });
 
-/** Claude calls one of Artemis's tools, then says it is done. */
+/** Melious calls one of Artemis's tools, then says it is done. */
 function scriptCall(
   test: ArtemisTest,
   name: string,
   input: Record<string, unknown>,
   id = 'toolu_1',
 ) {
-  test.claude.script.push(
+  test.melious.script.push(
     { blocks: [{ type: 'tool_use', id, name, input }], stopReason: 'tool_use' },
     { blocks: [{ type: 'text', text: 'Done.' }] },
   );
@@ -136,7 +136,7 @@ const answer = (
 ) => test.call('POST', answerPath(conversationId, waitId), cookie, body);
 
 describe('the assistant’s entities', () => {
-  it('tells Claude the types reached, and finds entities through the core', async () => {
+  it('tells Melious the types reached, and finds entities through the core', async () => {
     const test = createArtemisTest();
     const ada = await test.signedIn(ADA, false, [...READ_EVENTS]);
     dentist(test);
@@ -160,12 +160,12 @@ describe('the assistant’s entities', () => {
       text: 'When is my dentist?',
     });
 
-    const context = firstTextOf(test.claude.requests[0]);
+    const context = firstTextOf(test.melious.requests[0]);
     expect(context).toContain('<entity_types>');
     expect(context).toContain('- calendar.event: Event / Events; you may: list, read;');
-    // Drive's items are not granted: Claude isn't told of them.
+    // Drive's items are not granted: Melious isn't told of them.
     expect(context).not.toContain('drive.item');
-    const [result] = toolResultsOf(test.claude.requests[1]);
+    const [result] = toolResultsOf(test.melious.requests[1]);
     expect(result?.is_error).toBeFalsy();
     expect(result?.content).toContain('1 found.');
     expect(result?.content).toContain('Unavailable now, their entities missing: Elsewhere.');
@@ -194,7 +194,7 @@ describe('the assistant’s entities', () => {
       ref: { type: 'calendar.event', providerId: 'calendar', ownerId: ADA.id, id: 'gone' },
     });
     await test.send(ada, { kind: 'message', parentId: null, text: 'Read it.' });
-    expect(toolResultsOf(test.claude.requests[1])[0]).toMatchObject({
+    expect(toolResultsOf(test.melious.requests[1])[0]).toMatchObject({
       is_error: true,
       content: expect.stringContaining('Not found: No such entity.'),
     });
@@ -203,8 +203,8 @@ describe('the assistant’s entities', () => {
     test.entities.state.refuse = { status: 401, message: 'Sign in again.' };
     scriptCall(test, TOOL_NAMES.findEntities, { type: 'calendar.event' });
     await test.send(ada, { kind: 'message', parentId: null, text: 'Find them.' });
-    expect(firstTextOf(test.claude.requests[2])).toContain('Unknown now: the core did not answer.');
-    expect(toolResultsOf(test.claude.requests[3])[0]).toMatchObject({
+    expect(firstTextOf(test.melious.requests[2])).toContain('Unknown now: the core did not answer.');
+    expect(toolResultsOf(test.melious.requests[3])[0]).toMatchObject({
       is_error: true,
       content: expect.stringContaining('signed out'),
     });
@@ -218,7 +218,7 @@ describe('the assistant’s entities', () => {
     test.entities.state.refuse = undefined;
     scriptCall(test, TOOL_NAMES.describeEntityType, { type: 'contacts.contact' });
     await test.send(again, { kind: 'message', parentId: null, text: 'Describe it.' });
-    expect(toolResultsOf(test.claude.requests[5])[0]).toMatchObject({
+    expect(toolResultsOf(test.melious.requests[5])[0]).toMatchObject({
       is_error: true,
       content: expect.stringContaining('No type `contacts.contact` now'),
     });
@@ -264,7 +264,7 @@ describe('the assistant’s entities', () => {
       start: '2026-12-08T09:00:00Z',
       end: '2026-12-08T10:00:00Z',
     });
-    expect(toolResultsOf(test.claude.requests[1])[0]?.content).toMatch(
+    expect(toolResultsOf(test.melious.requests[1])[0]?.content).toMatch(
       /^The person allowed it\. Changed\./,
     );
     const again = await answer(test, ada, started.conversationId, wait.id, {
@@ -278,7 +278,7 @@ describe('the assistant’s entities', () => {
     const test = createArtemisTest();
     const ada = await test.signedIn(ADA, false, [...EVENTS]);
     const event = dentist(test);
-    test.claude.script.push(
+    test.melious.script.push(
       {
         blocks: [
           {
@@ -354,7 +354,7 @@ describe('the assistant’s entities', () => {
       ada,
     );
     expect(test.entities.state.entities).toContain(event);
-    expect(toolResultsOf(test.claude.requests[1])[0]).toMatchObject({
+    expect(toolResultsOf(test.melious.requests[1])[0]).toMatchObject({
       is_error: true,
       content: expect.stringContaining('declined'),
     });
@@ -364,7 +364,7 @@ describe('the assistant’s entities', () => {
   it('allows every change of the rest of the answer at once', async () => {
     const test = createArtemisTest();
     const ada = await test.signedIn(ADA, false, [...EVENTS]);
-    test.claude.script.push(
+    test.melious.script.push(
       {
         blocks: [
           {
@@ -419,15 +419,15 @@ describe('the assistant’s entities', () => {
     expect(
       test.entities.state.entities.map(({ data }) => (data as { title: string }).title),
     ).toEqual(['Gym', 'Swim']);
-    expect(toolResultsOf(test.claude.requests[1])[0]?.content).toMatch(
+    expect(toolResultsOf(test.melious.requests[1])[0]?.content).toMatch(
       /^The person allowed it, and every other change of this answer/,
     );
-    expect(toolResultsOf(test.claude.requests[2]).at(-1)?.content).toMatch(
+    expect(toolResultsOf(test.melious.requests[2]).at(-1)?.content).toMatch(
       /^The person had allowed every change of this answer\. Created\./,
     );
   });
 
-  it('makes a change at once when Claude asks no one', async () => {
+  it('makes a change at once when Melious asks no one', async () => {
     const test = createArtemisTest();
     const ada = await test.signedIn(ADA, false, [...EVENTS]);
     const event = dentist(test);
@@ -438,7 +438,7 @@ describe('the assistant’s entities', () => {
 
     expect(chunks.some(isWait)).toBe(false);
     expect(event.data).toMatchObject({ title: 'Moved' });
-    expect(toolResultsOf(test.claude.requests[1])[0]?.content).toMatch(/^Changed\./);
+    expect(toolResultsOf(test.melious.requests[1])[0]?.content).toMatch(/^Changed\./);
   });
 
   it('runs a page action on the page the message came from', async () => {
@@ -474,11 +474,11 @@ describe('the assistant’s entities', () => {
     expect(done.status).toBe(204);
     await test.follow(ada, started.conversationId);
 
-    const context = firstTextOf(test.claude.requests[0]);
+    const context = firstTextOf(test.melious.requests[0]);
     expect(context).toContain('<page>');
     expect(context).toContain('"app": "Calendar"');
     expect(context).toContain('"name": "show_date"');
-    expect(toolResultsOf(test.claude.requests[1])[0]?.content).toContain('"shown": "2026-12-24"');
+    expect(toolResultsOf(test.melious.requests[1])[0]?.content).toContain('"shown": "2026-12-24"');
 
     // A message from no page: no action to run.
     scriptCall(test, TOOL_NAMES.pageAction, { action: 'show_date', input: {} });
@@ -487,7 +487,7 @@ describe('the assistant’s entities', () => {
       { kind: 'message', parentId: started.messageId, text: 'Again.' },
       started.conversationId,
     );
-    expect(toolResultsOf(test.claude.requests[3]).at(-1)).toMatchObject({
+    expect(toolResultsOf(test.melious.requests[3]).at(-1)).toMatchObject({
       is_error: true,
       content: expect.stringContaining('came from no page'),
     });
@@ -495,7 +495,7 @@ describe('the assistant’s entities', () => {
     // An action the page doesn't offer.
     scriptCall(test, TOOL_NAMES.pageAction, { action: 'print', input: {} });
     await test.send(ada, { kind: 'message', parentId: null, text: 'Print it.', page: PAGE });
-    expect(toolResultsOf(test.claude.requests[5]).at(-1)).toMatchObject({
+    expect(toolResultsOf(test.melious.requests[5]).at(-1)).toMatchObject({
       is_error: true,
       content: expect.stringContaining('no action `print`'),
     });
@@ -516,8 +516,8 @@ describe('the assistant’s entities', () => {
     expect(entitiesOf(personOf(conversation))).toEqual([
       { ...ref(event), via: null, title: 'Dentist', providerName: 'Calendar', file: false },
     ]);
-    expect(firstTextOf(test.claude.requests[0])).toContain('<entities>');
-    expect(firstTextOf(test.claude.requests[0])).toContain('"title": "Dentist"');
+    expect(firstTextOf(test.melious.requests[0])).toContain('<entities>');
+    expect(firstTextOf(test.melious.requests[0])).toContain('"title": "Dentist"');
 
     // Changed since, the entity is still given as it was when the message was sent.
     event.data = { ...(event.data as object), title: 'Orthodontist' };
@@ -526,7 +526,7 @@ describe('the assistant’s entities', () => {
       { kind: 'message', parentId: started.messageId, text: 'And now?' },
       started.conversationId,
     );
-    const history = JSON.stringify(messagesOf(test.claude.requests[1]));
+    const history = JSON.stringify(messagesOf(test.melious.requests[1]));
     expect(history).toContain('Dentist');
     expect(history).not.toContain('Orthodontist');
 
@@ -569,9 +569,17 @@ describe('the assistant’s entities', () => {
     expect(entitiesOf(person)[0]).toMatchObject({ title: 'notes.md', file: true });
     // Shown as an entity, not as a file of its own.
     expect(person.parts.filter(({ type }) => type === 'file')).toEqual([]);
-    const [given] = [...test.claude.files.values()];
-    expect(given?.name).toBe('notes.md');
-    expect(firstTextOf(test.claude.requests[0])).toContain('Its content is attached as a file.');
+    expect(test.melious.requests[0]?.messages).toContainEqual(
+      expect.objectContaining({
+        role: 'user',
+        content: expect.arrayContaining([
+          {
+            type: 'text',
+            text: JSON.stringify({ attached_file: 'notes.md', content: '# Shopping\n' }),
+          },
+        ]),
+      }),
+    );
     expect(test.entities.state.calls).toContainEqual(
       expect.objectContaining({
         path: `/api/entities/drive.item/drive/${ADA.id}/item-1/operations/content`,
@@ -579,7 +587,7 @@ describe('the assistant’s entities', () => {
     );
   });
 
-  it('reads a file’s content when Claude asks, given at once or in its container', async () => {
+  it('reads supported entity files and reports unsupported file types', async () => {
     const test = createArtemisTest();
     const ada = await test.signedIn(ADA, false, ['drive.item:read']);
     const notes = test.entities.add(ITEM_TYPE, 'drive', ADA.id, 'item-1', {
@@ -600,7 +608,7 @@ describe('the assistant’s entities', () => {
       contentType: 'application/octet-stream',
       bytes: new Uint8Array([80, 75, 3, 4]),
     });
-    test.claude.script.push(
+    test.melious.script.push(
       {
         blocks: [
           {
@@ -623,20 +631,16 @@ describe('the assistant’s entities', () => {
 
     await test.send(ada, { kind: 'message', parentId: null, text: 'What do these say?' });
 
-    const turn = messagesOf(test.claude.requests[1]).at(-1)?.content ?? [];
-    const [read, copied] = turn.filter((block) => block.type === 'tool_result') as unknown as {
+    const turn = messagesOf(test.melious.requests[1]).at(-1)?.content ?? [];
+    const [read, unsupported] = turn.filter((block) => block.type === 'tool_result') as unknown as {
       content: { type: string; text?: string; title?: string }[] | string;
+      is_error?: boolean;
     }[];
-    // A text is given at once, as a document.
     expect(read?.content).toEqual([
       expect.objectContaining({ type: 'text', text: expect.stringContaining('“notes.md”') }),
-      expect.objectContaining({ type: 'document', title: 'notes.md' }),
     ]);
-    // A spreadsheet can't be: it goes into the container, after the results.
-    expect(copied?.content).toContain('copied into your container');
-    expect(turn.at(-1)).toMatchObject({ type: 'container_upload' });
-    const names = [...test.claude.files.values()].map((file) => file.name);
-    expect(names).toEqual(['notes.md', 'budget.xlsx']);
+    expect(unsupported?.is_error).toBe(true);
+    expect(unsupported?.content).toContain("Melious can't read this file type directly");
   });
 
   it('refuses to read a type that has no files', async () => {
@@ -647,7 +651,7 @@ describe('the assistant’s entities', () => {
 
     await test.send(ada, { kind: 'message', parentId: null, text: 'Read it.' });
 
-    const [result] = toolResultsOf(test.claude.requests[1]);
+    const [result] = toolResultsOf(test.melious.requests[1]);
     expect(result?.is_error).toBe(true);
     expect(result?.content).toContain('has no files');
   });
@@ -664,9 +668,9 @@ describe('the assistant’s entities', () => {
       temporary: 'unpersonalized',
       page: PAGE,
     });
-    const tools = (test.claude.requests[0]?.tools ?? []) as { name: string }[];
+    const tools = (test.melious.requests[0]?.tools ?? []) as { name: string }[];
     expect(tools.map(({ name }) => name)).not.toContain(TOOL_NAMES.findEntities);
-    const context = firstTextOf(test.claude.requests[0]);
+    const context = firstTextOf(test.melious.requests[0]);
     expect(context).not.toContain('<entity_types>');
     expect(context).not.toContain('<page>');
 

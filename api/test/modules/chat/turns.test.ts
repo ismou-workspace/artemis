@@ -4,20 +4,17 @@ import {
   type Conversation,
   type ConversationSummary,
   DEFAULT_EFFORT,
-  isToolPart,
   partTiming,
   TOOL_NAMES,
   VISUAL_LANGUAGES,
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
+import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import {
-  containerIdOf,
   createArtemisTest,
   GRACE,
-  NEW_CONTAINER,
   type ScriptedBlock,
-  skillsOf,
 } from '../../support/artemis-test-app';
 import { answerOf, metadataOf, personOf, textOf } from '../../support/ui-messages';
 
@@ -39,40 +36,26 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 const BABBAGE = { title: 'Charles Babbage', url: 'https://example.org/babbage' };
 
-/** Claude searching the web for Babbage, and what it found. */
+/** A Melious-hosted web search for Babbage. */
 const searched: ScriptedBlock[] = [
   {
-    type: 'server_tool_use',
-    id: 'srvtoolu_search',
+    type: 'tool_use',
+    id: 'toolu_search',
     name: TOOL_NAMES.webSearch,
     input: { query: 'Babbage' },
-  },
-  {
-    type: 'result',
-    block: {
-      type: 'web_search_tool_result',
-      tool_use_id: 'srvtoolu_search',
-      content: [
-        {
-          type: 'web_search_result',
-          ...BABBAGE,
-          encrypted_content: 'encrypted',
-          page_age: null,
-        },
-      ],
-    },
   },
 ];
 
 describe('turns', () => {
-  it('answers a first message with Haiku, streams it, and names the conversation', async () => {
+  it('answers a first message with GLM 5.3 Flash, streams it, and names the conversation', async () => {
     const test = createArtemisTest();
-    test.claude.script.push({
+    test.melious.script.push({
       blocks: [
         { type: 'thinking', thinking: 'They ask about Babbage.' },
         { type: 'text', text: 'Babbage designed it.' },
       ],
     });
+
     const ada = test.signedIn();
 
     const { started, chunks, conversation } = await test.send(ada, {
@@ -107,29 +90,20 @@ describe('turns', () => {
     expect(answerOf(conversation)).toMatchObject({
       id: started.messageId,
       role: 'assistant',
-      metadata: { model: 'claude-haiku-5-5', effort: DEFAULT_EFFORT, status: 'complete' },
+      metadata: { model: 'glm-5.3-flash', effort: DEFAULT_EFFORT, status: 'complete' },
       parts: [
         { type: 'reasoning', text: 'They ask about Babbage.', state: 'done' },
         { type: 'text', text: 'Babbage designed it.', state: 'done' },
       ],
     });
 
-    const [request] = test.claude.requests;
+    const [request] = test.melious.requests;
     expect(request).toMatchObject({
-      model: 'claude-haiku-5-5',
-      thinking: { type: 'adaptive', display: 'summarized' },
+      model: 'glm-5.3-flash',
+      thinking: { type: 'adaptive' },
       output_config: { effort: DEFAULT_EFFORT },
-      cache_control: { type: 'ephemeral' },
     });
-    // A new container, with Anthropic's skills.
-    expect(containerIdOf(request)).toBeUndefined();
-    expect(skillsOf(request)).toEqual(
-      ['xlsx', 'pptx', 'docx', 'pdf'].map((skill_id) => ({
-        type: 'anthropic',
-        skill_id,
-        version: 'latest',
-      })),
-    );
+    expect(request).not.toHaveProperty('container');
     const system = String(request?.system);
     expect(system).toContain('talking with Ada Lovelace');
     // It teaches every visual the web client draws, by its fence.
@@ -138,10 +112,10 @@ describe('turns', () => {
     }
     const tools = (request?.tools ?? []) as { name: string; type?: string }[];
     expect(tools.map(({ type, name }) => type ?? name)).toEqual([
-      'web_search_20260209',
-      'web_fetch_20260209',
-      'code_execution_20260521',
-      'memory_20250818',
+      TOOL_NAMES.webSearch,
+      TOOL_NAMES.webFetch,
+      TOOL_NAMES.codeExecution,
+      TOOL_NAMES.memory,
       TOOL_NAMES.saveToProject,
       TOOL_NAMES.findEntities,
       TOOL_NAMES.readEntity,
@@ -160,9 +134,49 @@ describe('turns', () => {
     expect(String(first?.content[1]?.text)).toMatch(/^<turn_context>/);
   });
 
+  it('migrates existing conversations off Anthropic server tools before continuing them', async () => {
+    const test = createArtemisTest();
+    const ada = test.signedIn();
+    const { conversation } = await test.send(ada, {
+      kind: 'message',
+      parentId: null,
+      text: 'Start a conversation.',
+    });
+    const legacyTools = [
+      { type: 'web_search_20250305', name: TOOL_NAMES.webSearch },
+      { type: 'web_fetch_20250910', name: TOOL_NAMES.webFetch },
+      { type: 'code_execution_20250825', name: TOOL_NAMES.codeExecution },
+      { type: 'memory_20250818', name: TOOL_NAMES.memory },
+    ];
+    const legacyPrompt =
+      "Old Melious prompt.\n\n## Ada's instructions\n\n<instructions>\nUse short answers.\n</instructions>";
+    test.database.run(sql`
+      UPDATE conversations
+      SET tools = ${JSON.stringify(legacyTools)}, system_prompt = ${legacyPrompt}
+      WHERE id = ${conversation.id}
+    `);
+
+    await test.send(
+      ada,
+      { kind: 'message', parentId: answerOf(conversation).id, text: 'Continue.' },
+      conversation.id,
+    );
+
+    const request = test.melious.requests[1];
+    expect(request?.tools).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: TOOL_NAMES.webSearch }),
+        expect.objectContaining({ name: TOOL_NAMES.memory }),
+      ]),
+    );
+    expect(JSON.stringify(request?.tools)).not.toContain('web_search_20250305');
+    expect(request?.system).not.toContain('Old Melious prompt');
+    expect(request?.system).toContain('Use short answers.');
+  });
+
   it('tells how long the prompt of its latest request was, cached or not', async () => {
     const test = createArtemisTest();
-    test.claude.script.push({
+    test.melious.script.push({
       blocks: [{ type: 'text', text: 'Still here.' }],
       usage: {
         input_tokens: 2000,
@@ -180,45 +194,12 @@ describe('turns', () => {
     expect(metadataOf(answerOf(conversation)).promptTokens).toBe(112_500);
   });
 
-  it('keeps the conversation in its container, and in a new one once it expired', async () => {
+  it('searches the web with Melious, showing its result and citations', async () => {
     const test = createArtemisTest();
-    const ada = test.signedIn();
-    const { started, conversation } = await test.send(ada, {
-      kind: 'message',
-      parentId: null,
-      text: 'Hello',
-    });
-
-    const next = await test.send(
-      ada,
-      { kind: 'message', parentId: answerOf(conversation).id, text: 'Again' },
-      started.conversationId,
+    test.melious.script.push(
+      { blocks: searched, stopReason: 'tool_use' },
+      { blocks: [{ type: 'text', text: 'Babbage designed it.', citations: [BABBAGE] }] },
     );
-    expect(containerIdOf(test.claude.requests[1])).toBe(NEW_CONTAINER);
-
-    test.claude.expired.add(NEW_CONTAINER);
-    test.claude.container = 'container_fresh';
-    const last = await test.send(
-      ada,
-      { kind: 'message', parentId: answerOf(next.conversation).id, text: 'Still there?' },
-      started.conversationId,
-    );
-    expect(metadataOf(answerOf(last.conversation)).status).toBe('complete');
-    expect(test.claude.requests.slice(2).map(containerIdOf)).toEqual([NEW_CONTAINER, undefined]);
-
-    await test.send(
-      ada,
-      { kind: 'message', parentId: answerOf(last.conversation).id, text: 'And now?' },
-      started.conversationId,
-    );
-    expect(containerIdOf(test.claude.requests.at(-1))).toBe('container_fresh');
-  });
-
-  it('searches the web with Claude, the pages found and cited shown', async () => {
-    const test = createArtemisTest();
-    test.claude.script.push({
-      blocks: [...searched, { type: 'text', text: 'Babbage designed it.', citations: [BABBAGE] }],
-    });
     const ada = test.signedIn();
 
     const { started, conversation } = await test.send(ada, {
@@ -230,8 +211,8 @@ describe('turns', () => {
     expect(answerOf(conversation).parts).toMatchObject([
       {
         type: `tool-${TOOL_NAMES.webSearch}`,
-        toolCallId: 'srvtoolu_search',
-        providerExecuted: true,
+        toolCallId: 'toolu_search',
+        providerExecuted: false,
         input: { query: 'Babbage' },
         state: 'output-available',
         output: { sources: [BABBAGE], error: null },
@@ -239,7 +220,7 @@ describe('turns', () => {
       { type: 'text', text: 'Babbage designed it.' },
       { type: 'source-url', sourceId: BABBAGE.url, url: BABBAGE.url, title: BABBAGE.title },
     ]);
-    // A call of Claude's tools lasts from its call to its result.
+    // A hosted tool call lasts from its call to its result.
     for (const part of answerOf(conversation).parts.slice(0, 2)) {
       const { startedAt, endedAt } = partTiming(part);
       expect(Date.parse(endedAt ?? '')).toBeGreaterThanOrEqual(Date.parse(startedAt ?? ''));
@@ -250,33 +231,33 @@ describe('turns', () => {
       { kind: 'message', parentId: answerOf(conversation).id, text: 'Thanks!' },
       started.conversationId,
     );
-    // Claude is given its search back as it wrote it, citations included.
-    const [, answer] = messagesOf(test.claude.requests[1]);
-    expect(answer?.content.map((block) => block.type)).toEqual([
-      'server_tool_use',
-      'web_search_tool_result',
-      'text',
+    // The hosted tool call and its result are given back on the next request.
+    const [, call, result] = messagesOf(test.melious.requests[2]);
+    expect(result?.role).toBe('user');
+    expect(result?.content).toMatchObject([
+      { type: 'tool_result', tool_use_id: 'toolu_search' },
     ]);
-    expect(answer?.content[2]?.citations).toMatchObject([
+    expect(call?.content.map((block) => block.type)).toEqual(['tool_use']);
+    const answer = messagesOf(test.melious.requests[2])[3];
+    expect(answer?.content[0]?.citations).toMatchObject([
       { type: 'web_search_result_location', url: BABBAGE.url },
     ]);
   });
 
-  it('says what a tool of Claude failed with', async () => {
+  it('says what Melious’s hosted tool failed with', async () => {
     const test = createArtemisTest();
-    test.claude.script.push({
+    test.melious.toolError = 'too many requests';
+    test.melious.script.push({
       blocks: [
-        { ...searched[0], id: 'srvtoolu_failed' } as ScriptedBlock,
         {
-          type: 'result',
-          block: {
-            type: 'web_search_tool_result',
-            tool_use_id: 'srvtoolu_failed',
-            content: { type: 'web_search_tool_result_error', error_code: 'too_many_requests' },
-          },
+          type: 'tool_use',
+          id: 'toolu_failed',
+          name: TOOL_NAMES.webSearch,
+          input: { query: 'Babbage' },
         },
         { type: 'text', text: 'The search failed.' },
       ],
+      stopReason: 'tool_use',
     });
 
     const { conversation } = await test.send(test.signedIn(), {
@@ -285,85 +266,63 @@ describe('turns', () => {
       text: 'Search.',
     });
 
+    expect(test.melious.toolExecutions).toContainEqual({
+      slug: 'web-search',
+      parameters: { query: 'Babbage' },
+    });
     expect(answerOf(conversation).parts[0]).toMatchObject({
       type: `tool-${TOOL_NAMES.webSearch}`,
-      state: 'output-available',
-      output: { error: 'too many requests' },
+      state: 'output-error',
     });
   });
 
-  it('keeps the files Claude makes with the conversation, served to its owner', async () => {
+  it('runs code through Melious’s hosted execution tool', async () => {
     const test = createArtemisTest();
-    const made = test.claudeMade('report.csv', 'text/csv', 'year,engine\n1837,analytical\n');
-    test.claude.script.push({
+    test.melious.script.push({
       blocks: [
         {
-          type: 'server_tool_use',
-          id: 'srvtoolu_bash',
-          name: TOOL_NAMES.bash,
-          input: { command: 'python make.py' },
+          type: 'tool_use',
+          id: 'toolu_code',
+          name: TOOL_NAMES.codeExecution,
+          input: { code: 'print(1 + 1)' },
         },
-        {
-          type: 'result',
-          block: {
-            type: 'bash_code_execution_tool_result',
-            tool_use_id: 'srvtoolu_bash',
-            content: {
-              type: 'bash_code_execution_result',
-              stdout: 'Written.',
-              stderr: '',
-              return_code: 0,
-              content: [{ type: 'bash_code_execution_output', file_id: made }],
-            },
-          },
-        },
-        { type: 'text', text: 'Here is [report.csv](artemis-file:report.csv).' },
       ],
+      stopReason: 'tool_use',
     });
     const ada = test.signedIn();
 
     const { started, conversation } = await test.send(ada, {
       kind: 'message',
       parentId: null,
-      text: 'Make a report.',
+      text: 'Calculate 1 + 1.',
     });
 
     const [tool] = answerOf(conversation).parts;
     expect(tool).toMatchObject({
-      type: `tool-${TOOL_NAMES.bash}`,
-      input: { command: 'python make.py' },
+      type: `tool-${TOOL_NAMES.codeExecution}`,
+      input: { code: 'print(1 + 1)' },
       state: 'output-available',
       output: {
-        output: 'Written.',
-        exitCode: 0,
-        files: [{ name: 'report.csv', contentType: 'text/csv', origin: 'assistant' }],
+        output: JSON.stringify({ stdout: 'Written.', stderr: '', return_code: 0 }, null, 2),
       },
     });
-    const file =
-      tool && isToolPart(tool) && tool.state === 'output-available'
-        ? tool.output.files[0]
-        : undefined;
-    const path = fillPath(ARTEMIS_API_PATHS.fileContent, { fileId: file?.id ?? '' });
-    const served = await test.call('GET', path, ada);
-    expect(await served.text()).toBe('year,engine\n1837,analytical\n');
-    expect((await test.call('GET', path, test.signedIn(GRACE))).status).toBe(404);
-
-    // Deleted with its conversation, at Anthropic too.
-    await test.call(
+    expect(test.melious.toolExecutions).toContainEqual({
+      slug: 'code-execution',
+      parameters: { code: 'print(1 + 1)' },
+    });
+    expect((await test.call(
       'DELETE',
       fillPath(ARTEMIS_API_PATHS.conversation, { conversationId: started.conversationId }),
       ada,
-    );
-    expect(test.claude.deleted).toEqual([made]);
+    )).status).toBe(204);
   });
 
-  it('takes up an answer Claude paused, its tools still running', async () => {
+  it('continues a response after a hosted tool call', async () => {
     const test = createArtemisTest();
-    test.claude.script.push(
-      { blocks: [searched[0] as ScriptedBlock], stopReason: 'pause_turn' },
+    test.melious.script.push(
+      { blocks: [searched[0] as ScriptedBlock], stopReason: 'tool_use' },
       {
         blocks: [
-          searched[1] as ScriptedBlock,
           { type: 'text', text: 'Found him.', citations: [BABBAGE] },
         ],
       },
@@ -375,14 +334,17 @@ describe('turns', () => {
       text: 'Look Babbage up.',
     });
 
-    // Its call, shown while it paused, ends with the result of the next request.
+    // Its call gets its result before the next request.
     expect(chunks).toContainEqual(
-      expect.objectContaining({ type: 'tool-output-available', toolCallId: 'srvtoolu_search' }),
+      expect.objectContaining({ type: 'tool-output-available', toolCallId: 'toolu_search' }),
     );
-    expect(test.claude.requests).toHaveLength(2);
-    const after = messagesOf(test.claude.requests[1]);
-    expect(after.map((message) => message.role)).toEqual(['user', 'assistant']);
-    expect(after[1]?.content).toMatchObject([{ type: 'server_tool_use', id: 'srvtoolu_search' }]);
+    expect(test.melious.requests).toHaveLength(2);
+    const after = messagesOf(test.melious.requests[1]);
+    expect(after.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
+    expect(after[1]?.content).toMatchObject([{ type: 'tool_use', id: 'toolu_search' }]);
+    expect(after[2]?.content).toMatchObject([
+      { type: 'tool_result', tool_use_id: 'toolu_search' },
+    ]);
     expect(answerOf(conversation)).toMatchObject({
       metadata: { status: 'complete' },
       parts: [
@@ -393,9 +355,9 @@ describe('turns', () => {
     });
   });
 
-  it("runs Artemis's tools, checking their input, and gives Claude every step back", async () => {
+  it("runs Artemis's tools, checking their input, and gives Melious every step back", async () => {
     const test = createArtemisTest();
-    test.claude.script.push(
+    test.melious.script.push(
       {
         blocks: [
           { type: 'thinking', thinking: 'Save it.' },
@@ -422,7 +384,7 @@ describe('turns', () => {
     for (const part of answerOf(conversation).parts.slice(1, 3)) {
       expect(part).toMatchObject({ state: expect.stringMatching(/^output-/) });
     }
-    const after = messagesOf(test.claude.requests[1]);
+    const after = messagesOf(test.melious.requests[1]);
     expect(after.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
     expect(after[1]?.content[0]).toMatchObject({ type: 'thinking', signature: 'signature-0' });
     expect(after[2]?.content).toMatchObject([
@@ -433,7 +395,7 @@ describe('turns', () => {
 
   it('writes an answer again beside the first, and shows either', async () => {
     const test = createArtemisTest();
-    test.claude.script.push(
+    test.melious.script.push(
       { blocks: [{ type: 'text', text: 'First.' }] },
       { blocks: [{ type: 'text', text: 'Second.' }] },
     );
@@ -455,9 +417,9 @@ describe('turns', () => {
       metadata: { effort: 'max', versionIds: [first.id, second.id] },
       parts: [{ type: 'text', text: 'Second.' }],
     });
-    expect(test.claude.requests[1]?.output_config).toEqual({ effort: 'max' });
+    expect(test.melious.requests[1]?.output_config).toEqual({ effort: 'max' });
     // Written again, the answer is given the same conversation, without the first answer.
-    expect(messagesOf(test.claude.requests[1])).toEqual(messagesOf(test.claude.requests[0]));
+    expect(messagesOf(test.melious.requests[1])).toEqual(messagesOf(test.melious.requests[0]));
 
     const shown = await test.call(
       'PUT',
@@ -494,7 +456,7 @@ describe('turns', () => {
   it('stops an answer, keeping what was written', async () => {
     const test = createArtemisTest();
     let release = () => {};
-    test.claude.script.push({
+    test.melious.script.push({
       blocks: [
         { type: 'text', text: 'Partial' },
         { type: 'text', text: ' never written' },
@@ -510,7 +472,7 @@ describe('turns', () => {
       text: 'Write a lot.',
     });
     const following = test.follow(ada, conversationId);
-    await until(() => test.claude.requests.length === 1);
+    await until(() => test.melious.requests.length === 1);
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     const turn = fillPath(ARTEMIS_API_PATHS.turn, { conversationId });
@@ -536,7 +498,7 @@ describe('turns', () => {
 
   it('keeps what was written of an answer cut short', async () => {
     const test = createArtemisTest();
-    test.claude.script.push({
+    test.melious.script.push({
       blocks: [{ type: 'text', text: 'A long story' }],
       stopReason: 'max_tokens',
     });
@@ -553,16 +515,16 @@ describe('turns', () => {
     });
   });
 
-  it('says why Claude did not answer', async () => {
+  it('says why Melious did not answer', async () => {
     const test = createArtemisTest();
-    test.claude.script.push({ blocks: [], stopReason: 'refusal' });
+    test.melious.script.push({ blocks: [], stopReason: 'refusal' });
     const ada = test.signedIn();
     const declined = await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });
     expect(metadataOf(answerOf(declined.conversation)).error).toBe(
-      'Claude declined to answer this.',
+      'Melious declined to answer this.',
     );
 
-    test.claude.refuses = true;
+    test.melious.refuses = true;
     const { chunks, conversation } = await test.send(ada, {
       kind: 'message',
       parentId: null,
@@ -575,7 +537,7 @@ describe('turns', () => {
     expect(metadataOf(answerOf(conversation)).error).toContain("refused Artemis's key");
   });
 
-  it('needs Claude set up', async () => {
+  it('needs Melious set up', async () => {
     const test = createArtemisTest({ services: {} });
     const { response } = await test.post(test.signedIn(), {
       kind: 'message',
@@ -639,7 +601,7 @@ describe('turns', () => {
   it('marks a conversation unread when its answer ended unseen, until it is shown', async () => {
     const test = createArtemisTest();
     let release = () => {};
-    test.claude.script.push({
+    test.melious.script.push({
       blocks: [{ type: 'text', text: 'Done at last.' }],
       hold: new Promise<void>((resolve) => {
         release = resolve;

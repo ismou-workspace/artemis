@@ -144,7 +144,7 @@ const ToolPartSchema = z.object({
   input: z.record(z.string(), z.unknown()).optional(),
   output: ToolResultSchema.optional(),
   errorText: z.string().optional(),
-  /** Run by Anthropic (Claude's own tools), not by Artemis. */
+  /** Provider-executed legacy tool call retained for historical messages. */
   providerExecuted: z.boolean().optional(),
   callProviderMetadata: TimingMetadataSchema,
   resultProviderMetadata: TimingMetadataSchema,

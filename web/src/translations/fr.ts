@@ -124,13 +124,13 @@ export const fr: Translation<ArtemisMessages> = {
     attachmentFailed: (name: string, reason: string) => `${name} n’a pas pu être joint : ${reason}`,
     dictationFailed: 'Votre dictée n’a pas pu être transcrite',
     longConversation:
-      'Cette conversation est longue : chaque réponse coûte désormais cinq fois plus cher. Commencez-en une nouvelle pour réduire les coûts.',
+      'Cette conversation est longue. En commencer une nouvelle réduit le contexte envoyé à Melious.',
     intro: {
       mascot: 'Artemis',
       unavailable:
-        'Un administrateur doit configurer la clé Claude d’Artemis avant qu’il puisse répondre.',
+        'Un administrateur doit configurer la clé Melious d’Artemis avant qu’il puisse répondre.',
       unavailableForAdministrators:
-        'Configurez la clé Claude d’Artemis dans les réglages pour commencer.',
+        'Configurez la clé Melious d’Artemis dans les réglages pour commencer.',
       setUp: 'Ouvrir les réglages',
     },
     temporary: {
@@ -242,7 +242,7 @@ export const fr: Translation<ArtemisMessages> = {
     skills: {
       title: 'Compétences',
       description:
-        'Des instructions, scripts et ressources qu’Artemis utilise pour certaines tâches, chacune dans un dossier contenant un fichier SKILL.md. Les compétences d’Anthropic lui permettent aussi de créer des fichiers Excel, PowerPoint, Word et PDF.',
+        'Des instructions, scripts et ressources qu’Artemis utilise pour certaines tâches, chacune dans un dossier contenant un fichier SKILL.md.',
       add: 'Ajouter une compétence',
       addHint:
         'Un fichier .zip contenant le dossier de la compétence, ou simplement son SKILL.md. Une compétence portant le même nom qu’une existante la remplace.',
@@ -279,26 +279,22 @@ export const fr: Translation<ArtemisMessages> = {
         'Les services externes utilisés par Artemis, pour tous les utilisateurs. Seuls les administrateurs peuvent les voir et les configurer.',
       loadFailed: 'Les services n’ont pas pu être chargés',
       names: {
-        anthropic: 'Claude',
+        melious: 'Melious',
         brave: 'Brave Search',
-        groq: 'Groq',
         openai: 'OpenAI',
       },
       descriptions: {
-        anthropic:
-          'Le modèle d’IA d’Anthropic qui fait fonctionner Artemis : il répond, fait des recherches sur le web, exécute du code, crée des fichiers et mémorise ce que vous lui confiez. Indispensable.',
+        melious:
+          'GLM 5.3 Flash répond, recherche sur le web, exécute du code et transcrit la voix. Artemis en a besoin pour fonctionner.',
         brave:
           'La recherche d’images, pour qu’Artemis affiche des photos et des produits dans ses réponses.',
-        groq: 'La transcription vocale (Whisper Large v3), pour dicter ses messages.',
-        openai:
-          'La génération et la retouche d’images (GPT Image). Sert aussi à la transcription vocale (GPT-Transcribe) si Groq n’est pas configuré.',
+        openai: 'La génération et la retouche d’images (GPT Image).',
       },
       removeDescriptions: {
-        anthropic: 'Artemis ne pourra plus répondre tant que Claude n’aura pas été reconfiguré.',
+        melious:
+          'Artemis ne pourra plus répondre ni transcrire la voix tant que Melious n’aura pas été reconfiguré.',
         brave: 'Les réponses n’afficheront plus d’images ni de produits.',
-        groq: 'La dictée ne fonctionnera plus, sauf si OpenAI est configuré.',
-        openai:
-          'Artemis ne pourra plus générer d’images, et la dictée ne fonctionnera plus si Groq n’est pas configuré.',
+        openai: 'Artemis ne pourra plus générer d’images.',
       },
       configured: 'Configuré',
       notConfigured: 'Non configuré',

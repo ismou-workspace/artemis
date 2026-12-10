@@ -9,9 +9,9 @@ import { describe, expect, it } from 'vitest';
 import { createArtemisTest } from '../../support/artemis-test-app';
 import { answerOf } from '../../support/ui-messages';
 
-/** Claude calls `generate_image` with `input`, then says it is done. */
+/** Melious calls `generate_image` with `input`, then says it is done. */
 function drawing(test: ReturnType<typeof createArtemisTest>, input: Record<string, unknown>) {
-  test.claude.script.push(
+  test.melious.script.push(
     {
       blocks: [{ type: 'tool_use', id: 'toolu_draw', name: TOOL_NAMES.generateImage, input }],
       stopReason: 'tool_use',
@@ -20,9 +20,9 @@ function drawing(test: ReturnType<typeof createArtemisTest>, input: Record<strin
   );
 }
 
-/** What Artemis gave Claude back for the call `toolu_draw`. */
+/** What Artemis gave Melious back for the call `toolu_draw`. */
 function resultOf(test: ReturnType<typeof createArtemisTest>) {
-  const messages = (test.claude.requests[1]?.messages ?? []) as { content: unknown }[];
+  const messages = (test.melious.requests[1]?.messages ?? []) as { content: unknown }[];
   const last = messages.at(-1)?.content as { tool_use_id: string; content: string }[];
   return last.find((block) => block.tool_use_id === 'toolu_draw');
 }
@@ -33,21 +33,21 @@ describe('pictures drawn by OpenAI', () => {
     await without.send(without.signedIn(), { kind: 'message', parentId: null, text: 'Hi' });
     const tools = (request: Record<string, unknown> | undefined) =>
       ((request?.tools ?? []) as { name: string }[]).map((tool) => tool.name);
-    expect(tools(without.claude.requests[0])).not.toContain(TOOL_NAMES.generateImage);
-    expect(String(without.claude.requests[0]?.system)).not.toContain('## Generated images');
+    expect(tools(without.melious.requests[0])).not.toContain(TOOL_NAMES.generateImage);
+    expect(String(without.melious.requests[0]?.system)).not.toContain('## Generated images');
 
-    const test = createArtemisTest({ services: { anthropic: true, openai: true } });
+    const test = createArtemisTest({ services: { melious: true, openai: true } });
     const capabilities = (await (
       await test.call('GET', ARTEMIS_API_PATHS.capabilities, test.signedIn())
     ).json()) as Capabilities;
     expect(capabilities).toMatchObject({ imageGeneration: true, dictation: true });
     await test.send(test.signedIn(), { kind: 'message', parentId: null, text: 'Hi' });
-    expect(tools(test.claude.requests[0])).toContain(TOOL_NAMES.generateImage);
-    expect(String(test.claude.requests[0]?.system)).toContain('## Generated images');
+    expect(tools(test.melious.requests[0])).toContain(TOOL_NAMES.generateImage);
+    expect(String(test.melious.requests[0]?.system)).toContain('## Generated images');
   });
 
   it('are drawn, kept as a PNG of the conversation, and shown in the answer', async () => {
-    const test = createArtemisTest({ services: { anthropic: true, openai: true } });
+    const test = createArtemisTest({ services: { melious: true, openai: true } });
     const ada = test.signedIn();
     drawing(test, { prompt: 'A red fox in the snow', name: 'red-fox.png', size: '1536x1024' });
     const { conversation } = await test.send(ada, {
@@ -84,7 +84,7 @@ describe('pictures drawn by OpenAI', () => {
   });
 
   it('edits pictures of the conversation, a new name for each', async () => {
-    const test = createArtemisTest({ services: { anthropic: true, openai: true } });
+    const test = createArtemisTest({ services: { melious: true, openai: true } });
     const ada = test.signedIn();
     const photo = (await (
       await test.upload(ada, new File(['jpeg'], 'cat.jpg', { type: 'image/jpeg' }))
@@ -106,7 +106,7 @@ describe('pictures drawn by OpenAI', () => {
     ]);
     expect(resultOf(test)?.content).toContain('Saved as “cat.png”');
 
-    test.claude.requests.length = 0;
+    test.melious.requests.length = 0;
     drawing(test, { prompt: 'A bigger hat', name: 'cat.png', sources: ['cat.png'] });
     await test.send(
       ada,
@@ -120,8 +120,8 @@ describe('pictures drawn by OpenAI', () => {
     expect(resultOf(test)?.content).toContain('Saved as “cat-2.png”');
   });
 
-  it('tells Claude what went wrong: a file not a picture, OpenAI removed', async () => {
-    const test = createArtemisTest({ services: { anthropic: true, openai: true } });
+  it('tells Melious what went wrong: a file not a picture, OpenAI removed', async () => {
+    const test = createArtemisTest({ services: { melious: true, openai: true } });
     const ada = test.signedIn();
     const notes = (await (
       await test.upload(ada, new File(['notes'], 'notes.txt', { type: 'text/plain' }))
@@ -140,7 +140,7 @@ describe('pictures drawn by OpenAI', () => {
     expect(test.openai.requests).toHaveLength(0);
 
     await test.call('DELETE', '/api/settings/services/openai', test.signedIn(undefined, true));
-    test.claude.requests.length = 0;
+    test.melious.requests.length = 0;
     drawing(test, { prompt: 'A fox', name: 'fox.png' });
     await test.send(
       ada,

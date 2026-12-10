@@ -16,7 +16,7 @@ const BRAVE_KEY = 'brave-another-key-4321';
 
 const servicePath = (service: string) => fillPath(ARTEMIS_API_PATHS.service, { service });
 
-/** Artemis as it starts (Claude set from the environment), and an administrator's calls. */
+/** Artemis as it starts (Melious set from the environment), and an administrator's calls. */
 function setup() {
   const test = createArtemisTest();
   const administrator = test.signedIn(undefined, true);
@@ -37,9 +37,9 @@ describe("Artemis's outside services", () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     const listed = await services();
     expect(listed.map((entry) => entry.service)).toEqual([...SERVICES]);
-    expect(listed[0]).toMatchObject({ service: 'anthropic', configured: true, keyHint: '1234' });
+    expect(listed[0]).toMatchObject({ service: 'melious', configured: true, keyHint: '1234' });
     expect(listed.slice(1).every((entry) => !entry.configured)).toBe(true);
-    expect(JSON.stringify(listed)).not.toContain('sk-ant-test-key-1234');
+    expect(JSON.stringify(listed)).not.toContain('melious-test-key-1234');
   });
 
   it('tells every account what Artemis can do', async () => {
@@ -51,7 +51,7 @@ describe("Artemis's outside services", () => {
     expect(await capabilities()).toEqual({
       assistant: true,
       visuals: false,
-      dictation: false,
+      dictation: true,
       imageGeneration: false,
     });
 
@@ -59,7 +59,7 @@ describe("Artemis's outside services", () => {
     expect(await capabilities()).toEqual({
       assistant: true,
       visuals: true,
-      dictation: false,
+      dictation: true,
       imageGeneration: false,
     });
   });
@@ -75,10 +75,10 @@ describe("Artemis's outside services", () => {
       keyHint: '4321',
     });
 
-    await test.call('PUT', servicePath('anthropic'), administrator, {
-      key: '  sk-ant-another-key-5678  ',
+    await test.call('PUT', servicePath('melious'), administrator, {
+      key: '  melious-another-key-5678  ',
     });
-    expect(await setting('anthropic')).toMatchObject({ configured: true, keyHint: '5678' });
+    expect(await setting('melious')).toMatchObject({ configured: true, keyHint: '5678' });
   });
 
   it('keeps the keys sealed in its database; one it can no longer open counts as unset', async () => {
@@ -86,10 +86,10 @@ describe("Artemis's outside services", () => {
     await test.call('PUT', servicePath('brave'), administrator, { key: BRAVE_KEY });
 
     const rows = test.database.select().from(serviceCredentials).all();
-    expect(rows.map(({ service }) => service).sort()).toEqual(['anthropic', 'brave']);
+    expect(rows.map(({ service }) => service).sort()).toEqual(['brave', 'melious']);
     for (const { key } of rows) {
       expect(key).toMatch(/^v1\./);
-      expect(key).not.toMatch(/sk-ant|brave-/);
+      expect(key).not.toMatch(/melious-|brave-/);
     }
 
     const otherKey = createSecretBox(randomBytes(SECRET_KEY_BYTES)).seal(BRAVE_KEY);
@@ -111,11 +111,11 @@ describe("Artemis's outside services", () => {
     expect(await status('unknown', { key: BRAVE_KEY })).toBe(400);
   });
 
-  it('is removed by an administrator: Artemis no longer answers without Claude', async () => {
+  it('is removed by an administrator: Artemis no longer answers without Melious', async () => {
     const { test, administrator, setting } = setup();
 
-    expect((await test.call('DELETE', servicePath('anthropic'), administrator)).status).toBe(204);
-    expect((await setting('anthropic'))?.configured).toBe(false);
+    expect((await test.call('DELETE', servicePath('melious'), administrator)).status).toBe(204);
+    expect((await setting('melious'))?.configured).toBe(false);
     const turn = await test.post(test.signedIn(), {
       kind: 'message',
       parentId: null,
@@ -132,6 +132,6 @@ describe("Artemis's outside services", () => {
     expect((await test.call('PUT', servicePath('brave'), member, { key: BRAVE_KEY })).status).toBe(
       403,
     );
-    expect((await test.call('DELETE', servicePath('anthropic'), member)).status).toBe(403);
+    expect((await test.call('DELETE', servicePath('melious'), member)).status).toBe(403);
   });
 });

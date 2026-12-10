@@ -21,7 +21,7 @@ const VIEW_DEPTH = 2;
 
 const MemoryPathSchema = z.string().min(1).max(500);
 
-/** The commands of Claude's memory tool (`memory_20250818`), as Claude calls them. */
+/** The commands of Melious's memory tool (`memory_20250818`), as Melious calls them. */
 export const MemoryCommandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('view'),
@@ -55,7 +55,7 @@ export const MemoryCommandSchema = z.discriminatedUnion('command', [
 
 export type MemoryCommand = z.output<typeof MemoryCommandSchema>;
 
-/** What a command of the memory tool did, as Claude is told it. */
+/** What a command of the memory tool did, as Melious is told it. */
 export interface MemoryOutcome {
   text: string;
   isError: boolean;
@@ -83,7 +83,7 @@ function humanSize(characters: number): string {
   return `${(characters / (1024 * 1024)).toFixed(1)}M`;
 }
 
-/** Lines of a file numbered as Claude's tools number them: six columns, then a tab. */
+/** Lines of a file numbered as Melious's tools number them: six columns, then a tab. */
 function numbered(lines: readonly string[], first: number): string {
   return lines.map((line, index) => `${String(first + index).padStart(6)}\t${line}`).join('\n');
 }
@@ -104,7 +104,7 @@ const tooLong = (path: string) =>
 
 /** What a conversation starts with of the person's memory. */
 export interface MemoryAtStart {
-  /** The profile (`MEMORY_PROFILE_PATH`), whole; none until Claude writes it. */
+  /** The profile (`MEMORY_PROFILE_PATH`), whole; none until Melious writes it. */
   profile: string | undefined;
   /** The paths of the other files, by path. */
   paths: string[];
@@ -116,7 +116,7 @@ export interface MemoryServiceOptions {
 }
 
 /**
- * The assistant's memory of each account: files Claude reads and writes with its memory tool, as
+ * The assistant's memory of each account: files Melious reads and writes with its memory tool, as
  * the person allows it (their preferences), and which they read, change and erase themselves.
  */
 export function createMemoryService({ files, preferences }: MemoryServiceOptions) {
@@ -269,7 +269,7 @@ export function createMemoryService({ files, preferences }: MemoryServiceOptions
       return preferences.get(accountId).memory;
     },
 
-    /** Runs one command of Claude's memory tool on the account's memory. */
+    /** Runs one command of Melious's memory tool on the account's memory. */
     run(accountId: string, command: MemoryCommand): MemoryOutcome {
       const paths =
         command.command === 'rename' ? [command.old_path, command.new_path] : [command.path];

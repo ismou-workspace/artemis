@@ -1,4 +1,3 @@
-import type { SkillParams, ToolUnion } from '@anthropic-ai/sdk/resources/messages';
 import type {
   ConversationSummary,
   Effort,
@@ -7,6 +6,7 @@ import type {
 import { and, desc, eq, isNotNull, isNull, lt } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { conversations } from './conversation.entity';
+import type { ChatTool } from '../chat/chat-tools';
 
 /** A conversation, as stored. */
 export interface ConversationRecord {
@@ -16,13 +16,12 @@ export interface ConversationRecord {
   projectId: string | null;
   effort: Effort;
   systemPrompt: string;
-  tools: ToolUnion[];
-  skills: SkillParams[];
+  tools: ChatTool[];
+  skills: string[];
   temporary: TemporaryMode | null;
   keptAliveAt: Date | null;
   activeLeafId: string | null;
   unread: boolean;
-  containerId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -39,11 +38,12 @@ export type ConversationChanges = Partial<
   Pick<
     ConversationRecord,
     | 'title'
+    | 'systemPrompt'
+    | 'tools'
     | 'projectId'
     | 'effort'
     | 'activeLeafId'
     | 'unread'
-    | 'containerId'
     | 'skills'
     | 'keptAliveAt'
     | 'updatedAt'
@@ -63,7 +63,8 @@ export function toConversationListing(record: ConversationRecord): ConversationL
 
 /** What only Artemis reads of a conversation: its clients show none of it. */
 const UNSHOWN_CHANGES: ReadonlySet<keyof ConversationChanges> = new Set([
-  'containerId',
+  'systemPrompt',
+  'tools',
   'skills',
   'keptAliveAt',
 ]);

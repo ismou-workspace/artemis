@@ -1,10 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
-/**
- * The skills of every account (Claude's Agent Skills), each uploaded to Claude's Skills API: one
- * per name for an account, a new upload of a name adding a version of it.
- */
+/** The skills uploaded by each account, kept entirely in Artemis storage. */
 export const skills = sqliteTable(
   'skills',
   {
@@ -13,10 +10,8 @@ export const skills = sqliteTable(
       .$defaultFn(() => randomUUID()),
     /** Account id (OIDC `sub`) of its owner. */
     accountId: text().notNull(),
-    /** The skill in Claude's Skills API. */
-    anthropicSkillId: text().notNull(),
-    /** Its latest version there: the one new conversations are given, pinned. */
-    versionId: text().notNull(),
+    /** Its files, keyed by their paths and stored as base64. */
+    files: text({ mode: 'json' }).$type<{ path: string; content: string }[]>().notNull(),
     /** Its name, from its `SKILL.md`. */
     name: text().notNull(),
     description: text().notNull(),
@@ -27,6 +22,5 @@ export const skills = sqliteTable(
   },
   (table) => [
     uniqueIndex('skills_account_name_index').on(table.accountId, table.name),
-    index('skills_anthropic_index').on(table.anthropicSkillId),
   ],
 );

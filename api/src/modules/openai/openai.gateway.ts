@@ -3,9 +3,6 @@ import { z } from 'zod';
 
 const API_URL = 'https://api.openai.com/v1';
 
-/** GPT-Transcribe: OpenAI's recommended model for recorded speech, in its own language. */
-export const TRANSCRIPTION_MODEL = 'gpt-transcribe';
-
 /** GPT-Image 2.6 Flare: OpenAI's pictures drawn and edited for quick iterations. */
 export const IMAGE_MODEL = 'gpt-image-2.6-flare';
 
@@ -24,12 +21,8 @@ export const IMAGE_SOURCE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as c
 /** The most pictures one edit starts from. */
 export const MAX_IMAGE_SOURCES = 16;
 
-const TRANSCRIPTION_TIMEOUT_MS = 60_000;
-
 /** Drawing takes up to a minute or two. */
 const IMAGE_TIMEOUT_MS = 180_000;
-
-const TranscriptionResponseSchema = z.object({ text: z.string() });
 
 const ImageResponseSchema = z.object({
   data: z.array(z.object({ b64_json: z.string().min(1) })).min(1),
@@ -63,7 +56,7 @@ async function reasonOf(response: Response): Promise<string | undefined> {
   return parsed.success ? parsed.data.error.message : undefined;
 }
 
-/** OpenAI refused a request: why, for people (dictation) or Claude (a picture). */
+/** OpenAI refused a picture request: why, for people. */
 async function refused(response: Response, what: string): Promise<HTTPException> {
   if (response.status === 401 || response.status === 403) {
     return new HTTPException(502, {
@@ -76,37 +69,9 @@ async function refused(response: Response, what: string): Promise<HTTPException>
   });
 }
 
-/**
- * OpenAI: what people dictate, turned into text by GPT-Transcribe (when Groq isn't set), and the
- * pictures Claude asks GPT Image to draw or edit.
- */
+/** OpenAI: the pictures Artemis draws or edits with GPT Image. */
 export function createOpenAiGateway({ fetch = globalThis.fetch }: OpenAiGatewayOptions = {}) {
   return {
-    /**
-     * The text of a recording. `prompt` tells GPT-Transcribe who speaks and of what: names it
-     * would not know come out right.
-     */
-    async transcribe(apiKey: string, audio: File, prompt: string): Promise<string> {
-      const body = new FormData();
-      // Its name's extension tells OpenAI the recording's format.
-      body.set('file', audio, audio.name);
-      body.set('model', TRANSCRIPTION_MODEL);
-      body.set('prompt', prompt);
-      const response = await fetch(`${API_URL}/audio/transcriptions`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${apiKey}` },
-        body,
-        signal: AbortSignal.timeout(TRANSCRIPTION_TIMEOUT_MS),
-      });
-      if (!response.ok) throw await refused(response, 'transcribe the recording');
-      const parsed = TranscriptionResponseSchema.safeParse(
-        await response.json().catch(() => undefined),
-      );
-      if (!parsed.success)
-        throw new HTTPException(502, { message: 'OpenAI answered unexpectedly.' });
-      return parsed.data.text.trim();
-    },
-
     /**
      * A picture GPT Image draws, as PNG: from the prompt alone, or editing `sources` as the
      * prompt says. Its own judgment of what it draws is the most permissive it offers.

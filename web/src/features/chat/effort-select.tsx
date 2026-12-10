@@ -18,7 +18,7 @@ export interface EffortSelectProps {
   className?: string;
 }
 
-/** Picks how much Claude thinks before it answers: low, medium, high or max. */
+/** Picks how much Melious thinks before it answers: low, medium, high or max. */
 export function EffortSelect({ effort, onEffortChange, id, size, className }: EffortSelectProps) {
   const t = useMessages().chat.efforts;
   const options = EFFORTS.map((value) => ({

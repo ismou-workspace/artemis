@@ -10,8 +10,6 @@ export interface ProjectFileRecord {
   projectId: string;
   accountId: string;
   storedFileId: string;
-  /** Its copy in Claude's Files API, once a conversation of the project was given it. */
-  claudeFileId: string | null;
   name: string;
   contentType: string;
   size: number;
@@ -19,11 +17,10 @@ export interface ProjectFileRecord {
   updatedAt: Date;
 }
 
-export type NewProjectFile = Omit<ProjectFileRecord, 'id' | 'claudeFileId' | 'updatedAt'>;
+export type NewProjectFile = Omit<ProjectFileRecord, 'id' | 'updatedAt'>;
 
 const DELETED_COLUMNS = {
   storedFileId: projectFiles.storedFileId,
-  claudeFileId: projectFiles.claudeFileId,
 };
 
 export function toProjectFile(record: ProjectFileRecord): ProjectFile {
@@ -50,8 +47,7 @@ export function createProjectFileRepository(database: ArtemisDatabase) {
           .from(projectFiles)
           .where(and(eq(projectFiles.projectId, file.projectId), eq(projectFiles.name, file.name)))
           .get();
-        // New content: Claude is given it again.
-        const values = { ...file, claudeFileId: null, updatedAt: new Date() };
+        const values = { ...file, updatedAt: new Date() };
         const record = before
           ? transaction
               .update(projectFiles)
@@ -64,7 +60,6 @@ export function createProjectFileRepository(database: ArtemisDatabase) {
           record,
           replaced: before && {
             storedFileId: before.storedFileId,
-            claudeFileId: before.claudeFileId,
           },
         };
       });
@@ -92,11 +87,6 @@ export function createProjectFileRepository(database: ArtemisDatabase) {
           .where(eq(projectFiles.projectId, projectId))
           .get()?.total ?? 0
       );
-    },
-
-    /** Records the file's copy in Claude's Files API. */
-    setClaudeFileId(fileId: string, claudeFileId: string): void {
-      database.update(projectFiles).set({ claudeFileId }).where(eq(projectFiles.id, fileId)).run();
     },
 
     /** Deletes a file, returning where its content lies, to delete it there. */

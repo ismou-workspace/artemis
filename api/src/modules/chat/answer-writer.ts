@@ -1,12 +1,10 @@
 import { APIError, APIUserAbortError } from '@anthropic-ai/sdk';
 import type {
-  Message as ClaudeMessage,
-  ContentBlock,
-  SkillParams,
+  Message as MeliousMessage,
   ToolResultBlockParam,
   ToolUseBlock,
 } from '@anthropic-ai/sdk/resources/messages';
-import type { ConversationFile, ToolResult } from '@ismou-workspace/artemis-contracts';
+import type { ToolResult } from '@ismou-workspace/artemis-contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
 import { type AssistantPart, partOfBlock } from '../conversations/answer-parts';
 import type { ConversationRepository } from '../conversations/conversation.repository';
@@ -20,35 +18,43 @@ import { createMessageTree } from '../conversations/message-tree';
 import type { EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
+import type { MeliousGateway } from '../melious/melious.gateway';
 import type { OpenAiGateway } from '../openai/openai.gateway';
 import type { ProjectService } from '../projects/project.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
 import {
   answerable,
-  claudeError,
-  containerRefused,
+  meliousError,
   deltaText,
   interruptedStep,
   keptBlocks,
   promptTokensOf,
-  skillsRefused,
   type TimedBlocks,
   timedBlocks,
   untilAborted,
 } from './answer-blocks';
-import type { AnthropicClient } from './anthropic.client';
-import { historyFor } from './conversation-history';
+import type { MeliousClient } from './melious.client';
+import { historyFor, type LocalMessageFile } from './conversation-history';
 import type { ConversationNaming } from './conversation-naming';
 import type { EntityToolsOptions } from './entity-tool-runner';
-import { NO_RESULT, serverToolOutcome } from './server-tool-results';
 import { createToolRunner, type ToolRunner } from './tool-runner';
-import { hasEntityTools, type Job, type JobProject, letsClaudeConfirm } from './turn-job';
+import { hasEntityTools, type Job, type JobProject, letsMeliousConfirm } from './turn-job';
 import type { TurnPreparation } from './turn-preparation';
 import type { TurnHandle } from './turn-registry';
 
+function systemPromptWithSkills(
+  system: string,
+  skills: ReturnType<SkillService['usable']>,
+): string {
+  if (skills.length === 0) return system;
+  return `${system}\n\nAccount-provided skills (their instructions are below):\n${JSON.stringify(
+    skills,
+  )}`;
+}
+
 /**
- * The most requests one answer takes: Claude calling Artemis's tools again and again, or
+ * The most requests one answer takes: Melious calling Artemis's tools again and again, or
  * pausing its own, stops there.
  */
 export const MAX_REQUESTS_PER_ANSWER = 40;
@@ -61,10 +67,8 @@ type ToolPart = Extract<AssistantPart, { kind: 'tool' }>;
 interface Streaming {
   /** When each block was written, by its index in the message. */
   times: (BlockTime | null)[];
-  /** What each of Claude's own tools gave, by the id of its call. */
+  /** What each hosted or Artemis tool gave, by the id of its call. */
   outputs: Record<string, ToolResult>;
-  /** The files Claude's tools made, being kept. */
-  keeping: Promise<void>[];
   /** What was written of the request, when it is cut short. */
   partial: TimedBlocks;
 }
@@ -72,13 +76,17 @@ interface Streaming {
 export interface AnswerWriterOptions {
   conversations: Pick<ConversationRepository, 'find' | 'update'>;
   messages: Pick<MessageRepository, 'listByConversation' | 'updateAnswer'>;
-  files: Pick<ConversationFileService, 'keep' | 'content' | 'findByName' | 'freeName'>;
+  files: Pick<
+    ConversationFileService,
+    'content' | 'findByName' | 'findMany' | 'freeName' | 'keep'
+  >;
   settings: Pick<ServiceSettingsService, 'get' | 'find' | 'capabilities'>;
   memory: Pick<MemoryService, 'enabledFor' | 'run'>;
   skills: Pick<SkillService, 'usable'>;
   openai: Pick<OpenAiGateway, 'drawImage'>;
+  melious: Pick<MeliousGateway, 'executeTool'>;
   projects: Pick<ProjectService, 'find' | 'filesOf' | 'content' | 'save'>;
-  anthropic: AnthropicClient;
+  meliousClient: MeliousClient;
   entities: EntityGateway;
   preparation: TurnPreparation;
   naming: ConversationNaming;
@@ -86,9 +94,7 @@ export interface AnswerWriterOptions {
 }
 
 /**
- * Writes an answer in the background, request after request while Claude calls Artemis's tools
- * (or pauses its own), every step saved as it ends, every part told to the turn's followers as
- * it is written.
+ * Writes an answer in the background, running requested tools between streamed steps.
  */
 export function createAnswerWriter({
   conversations,
@@ -98,62 +104,75 @@ export function createAnswerWriter({
   memory,
   skills,
   openai,
+  melious,
   projects,
-  anthropic,
+  meliousClient,
   entities,
   preparation,
   naming,
   logger,
 }: AnswerWriterOptions) {
-  /** Keeps the files one of Claude's tools made with the conversation; one that fails is left out. */
-  async function keepMade(job: Job, fileIds: readonly string[]): Promise<ConversationFile[]> {
-    const kept = await Promise.all(
-      fileIds.map(async (claudeFileId) => {
-        try {
-          const made = await anthropic.download(job.apiKey, claudeFileId);
-          return await files.keep({
-            ...made,
-            claudeFileId,
-            accountId: job.conversation.accountId,
-            conversationId: job.conversation.id,
-          });
-        } catch (error) {
-          logger.warn(
-            { err: error, conversationId: job.conversation.id, claudeFileId },
-            'A file Claude made could not be kept.',
-          );
-          return undefined;
-        }
-      }),
-    );
-    return kept.filter((file): file is ConversationFile => file !== undefined);
-  }
-
   /**
-   * One request to Claude, streamed to the pages following the turn. Returns Claude's whole
+   * One request to Melious, streamed to the pages following the turn. Returns the whole
    * message; cut short, it throws, with what was written kept in `streaming.partial`.
    */
   async function request(
     job: Job,
-    container: string | null,
-    loaded: SkillParams[],
     path: readonly MessageRecord[],
     steps: readonly AnswerStep[],
     parts: AssistantPart[],
     handle: TurnHandle,
     streaming: Streaming,
-  ): Promise<ClaudeMessage> {
+  ): Promise<MeliousMessage> {
     const { conversation, answer } = job;
-    const stream = anthropic.stream(
+    const conversationFileIds = new Set(
+      path.flatMap((message) =>
+        message.author === 'person'
+          ? [...message.content.attachments.map(({ fileId }) => fileId)]
+          : [],
+      ),
+    );
+    const projectFileIds = new Set(
+      path.flatMap((message) =>
+        message.author === 'person'
+          ? message.content.projectFiles.map(({ projectFileId }) => projectFileId)
+          : [],
+      ),
+    );
+    for (const fileId of steps.flatMap((step) => step.fileIds ?? [])) {
+      conversationFileIds.add(fileId);
+    }
+    const localFiles = new Map<string, LocalMessageFile>();
+    const conversationFiles = files.findMany([...conversationFileIds]);
+    for (const file of conversationFiles) {
+      localFiles.set(file.id, {
+        name: file.name,
+        contentType: file.contentType,
+        content: await files.content(file),
+      });
+    }
+    if (conversation.projectId && projectFileIds.size > 0) {
+      const selected = new Set(projectFileIds);
+      for (const file of projects.filesOf(conversation.projectId)) {
+        if (!selected.has(file.id)) continue;
+        localFiles.set(file.id, {
+          name: file.name,
+          contentType: file.contentType,
+          content: await projects.content(file),
+        });
+      }
+    }
+    const stream = meliousClient.stream(
       job.apiKey,
       {
         model: answer.model,
         effort: answer.effort,
-        system: conversation.systemPrompt,
+        system: systemPromptWithSkills(
+          conversation.systemPrompt,
+          skills.usable(conversation.skills),
+        ),
         tools: conversation.tools,
-        messages: historyFor(path, steps),
-        container,
-        skills: loaded,
+        messages: historyFor(path, steps, localFiles),
       },
       handle.signal,
     );
@@ -164,49 +183,11 @@ export function createAnswerWriter({
       parts[index] = part;
       handle.emit({ type: 'part', index, part });
     };
-    /** A call of one of Claude's tools, and when it was written: in this request, or one paused. */
-    const callOf = (toolUseId: string) => {
-      const isCall = (block: ContentBlock) =>
-        block.type === 'server_tool_use' && block.id === toolUseId;
-      const content = stream.currentMessage?.content ?? [];
-      const index = content.findIndex(isCall);
-      if (index >= 0) return { block: content[index] as ContentBlock, time: times[index] };
-      for (const step of steps) {
-        const at = step.blocks.findIndex(isCall);
-        if (at >= 0) return { block: step.blocks[at] as ContentBlock, time: step.times[at] };
-      }
-      return undefined;
-    };
-    /** Shows a call of one of Claude's tools again, now that it has `output`. */
-    const answered = (toolUseId: string) => {
-      const call = callOf(toolUseId);
-      const index = parts.findIndex((part) => part.kind === 'tool' && part.id === toolUseId);
-      const part = call && partOfBlock(call.block, outputs[toolUseId], true, call.time);
-      if (part && index >= 0) replace(index, part);
-    };
     try {
       for await (const event of stream) {
         if (event.type === 'content_block_start') {
           const now = Date.now();
           times[event.index] = { startedAt: now, endedAt: null };
-          const outcome = serverToolOutcome(event.content_block);
-          if (outcome) {
-            // One of Claude's tools answered (its result comes whole): its call ends now.
-            const callTime = callOf(outcome.toolUseId)?.time;
-            if (callTime) callTime.endedAt = now;
-            outputs[outcome.toolUseId] = outcome.output;
-            answered(outcome.toolUseId);
-            if (outcome.madeFileIds.length > 0) {
-              streaming.keeping.push(
-                keepMade(job, outcome.madeFileIds).then((made) => {
-                  const output = outputs[outcome.toolUseId] ?? NO_RESULT;
-                  outputs[outcome.toolUseId] = { ...output, files: made };
-                  answered(outcome.toolUseId);
-                }),
-              );
-            }
-            continue;
-          }
           const part = partOfBlock(event.content_block, undefined, true, times[event.index]);
           if (!part) continue;
           partOf.set(event.index, parts.length);
@@ -223,8 +204,8 @@ export function createAnswerWriter({
           const block = stream.currentMessage?.content[event.index];
           const index = partOf.get(event.index);
           const time = times[event.index];
-          // A tool call shows its whole input once Claude wrote it, and ends with its result.
-          const call = block?.type === 'tool_use' || block?.type === 'server_tool_use';
+          // A tool call shows its whole input once the model has written it.
+          const call = block?.type === 'tool_use';
           if (!call && time) time.endedAt = Date.now();
           const part =
             block && partOfBlock(block, call ? outputs[block.id] : undefined, true, time);
@@ -235,9 +216,6 @@ export function createAnswerWriter({
     } catch (error) {
       streaming.partial = keptBlocks(stream.currentMessage, completed, times);
       throw error;
-    } finally {
-      // The files made so far are kept, whatever happened.
-      await Promise.all(streaming.keeping);
     }
   }
 
@@ -264,7 +242,7 @@ export function createAnswerWriter({
       session,
       granted,
       page: job.person.content.page,
-      askByDefault: !letsClaudeConfirm(job.conversation),
+      askByDefault: !letsMeliousConfirm(job.conversation),
       files: { give: (file, signal) => preparation.giveEntityFile(job, file, signal) },
       async wait(toolUseId, request, timeoutMs) {
         try {
@@ -298,7 +276,7 @@ export function createAnswerWriter({
         ...(outcome.isError ? { is_error: true } : {}),
       };
       step.results.push(result);
-      if (outcome.uploads?.length) step.uploads = [...(step.uploads ?? []), ...outcome.uploads];
+      if (outcome.fileIds?.length) step.fileIds = [...(step.fileIds ?? []), ...outcome.fileIds];
       step.outputs[call.id] = outcome.output;
       const time = step.times[step.blocks.indexOf(call)];
       if (time) time.endedAt = Date.now();
@@ -323,9 +301,6 @@ export function createAnswerWriter({
       let end: AnswerEnd = { status: 'complete', error: null };
       let streaming: Streaming | undefined;
       let running: AnswerStep | undefined;
-      let container = conversations.find(conversation.id)?.containerId ?? null;
-      let loaded = skills.usable(conversation.skills);
-
       const projectRecord = conversation.projectId
         ? projects.find(conversation.projectId)
         : undefined;
@@ -348,6 +323,9 @@ export function createAnswerWriter({
           projects,
           settings,
           openai,
+          melious,
+          meliousApiKey: job.apiKey,
+          tools: conversation.tools,
           project: project && { id: project.record.id, name: project.record.name },
           temporary: conversation.temporary !== null,
           accountId: conversation.accountId,
@@ -357,13 +335,11 @@ export function createAnswerWriter({
 
         end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
         for (let count = 0; count < MAX_REQUESTS_PER_ANSWER; count++) {
-          streaming = { times: [], outputs: {}, keeping: [], partial: { blocks: [], times: [] } };
-          let message: ClaudeMessage;
+          streaming = { times: [], outputs: {}, partial: { blocks: [], times: [] } };
+          let message: MeliousMessage;
           try {
             message = await request(
               job,
-              container,
-              loaded,
               path,
               content.steps,
               parts,
@@ -371,30 +347,10 @@ export function createAnswerWriter({
               streaming,
             );
           } catch (error) {
-            if (loaded.length > 0 && skillsRefused(error)) {
-              // Claude can't load its skills (another workspace's key): it goes on without them.
-              logger.warn(
-                { err: error, conversationId: conversation.id },
-                'Claude refused the skills of a conversation: it goes on without them.',
-              );
-              loaded = [];
-              conversations.update(conversation.id, { skills: [] });
-            } else if (container && containerRefused(error)) {
-              // Its container expired: a new one comes with the request again.
-              container = null;
-              conversations.update(conversation.id, { containerId: null });
-            } else {
-              throw error;
-            }
-            count--;
-            continue;
+            throw error;
           }
           const { times, outputs } = streaming;
           content.promptTokens = promptTokensOf(message.usage);
-          if (message.container && message.container.id !== container) {
-            container = message.container.id;
-            conversations.update(conversation.id, { containerId: container });
-          }
           const calls = message.content.filter(
             (block): block is ToolUseBlock => block.type === 'tool_use',
           );
@@ -419,14 +375,8 @@ export function createAnswerWriter({
           const step: AnswerStep = { blocks: message.content, results: [], outputs, times };
           if (message.stop_reason === 'refusal') {
             content.steps.push(step);
-            end = { status: 'failed', error: 'Claude declined to answer this.' };
+            end = { status: 'failed', error: 'Melious declined to answer this.' };
             break;
-          }
-          if (message.stop_reason === 'pause_turn') {
-            // Claude's own tools ran long: the next request takes up where this one paused.
-            content.steps.push(step);
-            save('running', null);
-            continue;
           }
           if (message.stop_reason !== 'tool_use' || calls.length === 0) {
             content.steps.push(step);
@@ -447,8 +397,8 @@ export function createAnswerWriter({
         if (handle.signal.aborted || error instanceof APIUserAbortError) {
           end = { status: 'stopped', error: null };
         } else if (error instanceof APIError) {
-          logger.warn({ err: error, conversationId: conversation.id }, 'Claude refused a request.');
-          end = { status: 'failed', error: claudeError(error) };
+          logger.warn({ err: error, conversationId: conversation.id }, 'Melious refused a request.');
+          end = { status: 'failed', error: meliousError(error) };
         } else {
           logger.error({ err: error, conversationId: conversation.id }, 'An answer failed.');
           end = { status: 'failed', error: 'Artemis failed to write the answer.' };

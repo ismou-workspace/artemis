@@ -8,7 +8,6 @@ import { MAX_STORED_FILE_BYTES } from '@ismou-workspace/contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
 import { uploadTooLarge } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
-import type { ClaudeFiles } from '../chat/claude-files';
 import type {
   ConversationFileRecord,
   ConversationFileRepository,
@@ -47,8 +46,6 @@ export function toConversationFile(record: ConversationFileRecord): Conversation
 export interface MadeFile {
   accountId: string;
   conversationId: string;
-  /** The file in Claude's Files API, when it made it there. */
-  claudeFileId: string | null;
   name: string;
   contentType: string;
   content: Uint8Array;
@@ -58,28 +55,22 @@ export interface ConversationFileServiceOptions {
   files: ConversationFileRepository;
   /** Every file's content is a private file of this app on the core storage. */
   storage: Pick<CoreStorageClient, 'upload' | 'read' | 'delete'>;
-  claudeFiles: Pick<ClaudeFiles, 'forget'>;
   logger: Logger;
 }
 
 /**
  * The files of conversations: people attach them before sending their message, the assistant
- * makes others. Each lies on the core storage, read back for its owner only, and in Claude's
- * Files API once Claude was given it (or made it).
+ * makes others. Each lies on the core storage and is supplied as message content when supported.
  */
 export function createConversationFileService({
   files,
   storage,
-  claudeFiles,
   logger,
 }: ConversationFileServiceOptions) {
   /** Deletes deleted files' contents; one that can't be deleted now stays there, logged. */
   async function discard(deleted: readonly DeletedFile[]): Promise<void> {
     const stored = deleted.map((file) => file.storedFileId);
-    const [results] = await Promise.all([
-      Promise.allSettled(stored.map((id) => storage.delete(id))),
-      claudeFiles.forget(deleted.map((file) => file.claudeFileId)),
-    ]);
+    const results = await Promise.allSettled(stored.map((id) => storage.delete(id)));
     for (const [index, result] of results.entries()) {
       if (result.status === 'rejected') {
         logger.warn(
@@ -113,7 +104,6 @@ export function createConversationFileService({
         conversationId: null,
         name: fileNameOf(file.name),
         contentType: file.type || NO_TYPE,
-        claudeFileId: null,
         origin: 'person',
       });
       return toConversationFile(record);
@@ -129,18 +119,12 @@ export function createConversationFileService({
         {
           accountId: file.accountId,
           conversationId: file.conversationId,
-          claudeFileId: file.claudeFileId,
           name: fileNameOf(file.name),
           contentType: file.contentType || NO_TYPE,
           origin: 'assistant',
         },
       );
       return toConversationFile(record);
-    },
-
-    /** Records the attachment's copy in Claude's Files API, once Claude was given it. */
-    setClaudeFileId(fileId: string, claudeFileId: string): void {
-      files.setClaudeFileId(fileId, claudeFileId);
     },
 
     /** The conversation's latest file named `name`: one the assistant made, or an attachment. */

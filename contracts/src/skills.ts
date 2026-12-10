@@ -1,20 +1,20 @@
 import { z } from 'zod';
 
 /*
- * Skills: folders of instructions, scripts and resources (Claude's Agent Skills, a `SKILL.md`
- * at their root) that Claude loads in its container when a task calls for one.
+ * Skills: locally stored folders with a `SKILL.md` at their root. Artemis includes enabled
+ * instructions in new conversations; supplementary files are retained but are not exposed yet.
  */
 
 /** The most skills an account keeps: each conversation is given its skills turned on. */
 export const MAX_SKILLS = 16;
 
-/** The largest skill, its files unpacked (what Claude's Skills API takes). */
+/** The largest skill package, its files unpacked. */
 export const MAX_SKILL_BYTES = 30 * 1024 * 1024;
 
 /** The longest name of a skill: lowercase letters, digits and hyphens. */
 export const MAX_SKILL_NAME_LENGTH = 64;
 
-/** The longest description of a skill: what it does, and when Claude uses it. */
+/** The longest description of a skill: what it does, and when Melious uses it. */
 export const MAX_SKILL_DESCRIPTION_LENGTH = 1024;
 
 /** One skill of an account, named and described by its `SKILL.md`. */

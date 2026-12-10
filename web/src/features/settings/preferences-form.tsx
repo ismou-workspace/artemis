@@ -22,7 +22,7 @@ export interface PreferencesFormProps {
   preferences: Preferences;
 }
 
-/** How the account likes Artemis: what it should know, whether it remembers, how much Claude thinks. */
+/** How the account likes Artemis: what it should know, whether it remembers, how much Melious thinks. */
 export function PreferencesForm({ preferences }: PreferencesFormProps) {
   const t = useMessages();
   const messages = t.settings.preferences;

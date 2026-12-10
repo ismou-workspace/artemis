@@ -39,7 +39,7 @@ export interface EntityContent {
 
 /**
  * What the core said in a refusal (the platform's `ApiErrorBody`, a provider's message passed
- * on), or a plain one: Claude reads it to fix its input or tell the person.
+ * on), or a plain one: Melious reads it to fix its input or tell the person.
  */
 async function refusalOf(response: Response): Promise<EntityCallError> {
   const body = ApiErrorBodySchema.safeParse(await response.json().catch(() => undefined));

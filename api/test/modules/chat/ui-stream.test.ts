@@ -16,7 +16,7 @@ const METADATA: MessageMetadata = {
   parentId: 'person-1',
   versionIds: ['answer-1'],
   createdAt: '2026-12-08T10:00:00.000Z',
-  model: 'claude-haiku-5-5',
+  model: 'glm-5.3-flash',
   effort: 'medium',
   status: 'running',
   error: null,

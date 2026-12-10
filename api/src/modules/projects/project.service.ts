@@ -11,7 +11,6 @@ import { MAX_STORED_FILE_BYTES } from '@ismou-workspace/contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
 import { uploadTooLarge } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
-import type { ClaudeFiles } from '../chat/claude-files';
 import type { ConversationRepository } from '../conversations/conversation.repository';
 import type { DeletedFile } from '../files/conversation-file.repository';
 import { fileNameOf } from '../files/conversation-file.service';
@@ -34,7 +33,6 @@ export interface ProjectServiceOptions {
   conversations: Pick<ConversationRepository, 'clearProject'>;
   /** Every file's content is a private file of this app on the core storage. */
   storage: Pick<CoreStorageClient, 'upload' | 'read' | 'delete'>;
-  claudeFiles: Pick<ClaudeFiles, 'forget'>;
   /** Tells the account's clients its projects changed (fire and forget). */
   changes: Pick<CoreChangesClient, 'topic'>;
   logger: Logger;
@@ -42,15 +40,13 @@ export interface ProjectServiceOptions {
 
 /**
  * The projects of each account, arranged by their owner only, and their files: added by people,
- * saved by the assistant, each on the core storage (and in Claude's Files API once a
- * conversation of the project was given it).
+ * saved by the assistant, each on the core storage.
  */
 export function createProjectService({
   projects,
   files,
   conversations,
   storage,
-  claudeFiles,
   changes,
   logger,
 }: ProjectServiceOptions) {
@@ -59,10 +55,7 @@ export function createProjectService({
   /** Deletes deleted files' contents; one that can't be deleted now stays there, logged. */
   async function discard(deleted: readonly DeletedFile[]): Promise<void> {
     const stored = deleted.map((file) => file.storedFileId);
-    const [results] = await Promise.all([
-      Promise.allSettled(stored.map((id) => storage.delete(id))),
-      claudeFiles.forget(deleted.map((file) => file.claudeFileId)),
-    ]);
+    const results = await Promise.allSettled(stored.map((id) => storage.delete(id)));
     for (const [index, result] of results.entries()) {
       if (result.status === 'rejected') {
         logger.warn(
@@ -164,11 +157,6 @@ export function createProjectService({
     /** The files of a project, whoever's: for its conversations. */
     filesOf(projectId: string): ProjectFileRecord[] {
       return files.listByProject(projectId);
-    },
-
-    /** Records the file's copy in Claude's Files API, once a conversation was given it. */
-    setClaudeFileId(fileId: string, claudeFileId: string): void {
-      files.setClaudeFileId(fileId, claudeFileId);
     },
 
     /** A file people add to their project. */

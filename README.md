@@ -1,10 +1,10 @@
 # Artemis
 
-An assistant to talk with: it answers with Anthropic's Claude, searches the web, runs code, makes files, remembers each person, and takes dictation. An app of [Ismou](https://github.com/ismou-workspace/core): see [`docs/artemis.md`](docs/artemis.md), and the platform's documentation in [the SDK](https://github.com/ismou-workspace/sdk/tree/main/docs).
+An assistant to talk with: it answers with Melious's GLM 5.3 Flash, uses hosted web search and code execution, remembers each person, and transcribes dictation. An app of [Ismou](https://github.com/ismou-workspace/core): see [`docs/artemis.md`](docs/artemis.md), and the platform's documentation in [the SDK](https://github.com/ismou-workspace/sdk/tree/main/docs).
 
 ## Install
 
-In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators set its outside services: Anthropic (needed), Brave Search for pictures and products, Groq for dictation, and OpenAI to draw pictures (and for dictation, without Groq).
+In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators set its outside services: Melious (needed for chat and dictation), Brave Search for pictures and products, and OpenAI to draw pictures.
 
 ## Develop
 

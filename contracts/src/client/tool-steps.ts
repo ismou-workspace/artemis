@@ -84,7 +84,7 @@ function hostOf(address: string): string {
 /** A file of the code execution container, by its name. */
 const baseName = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
 
-/** What a command of Claude's file editor did (`view`, `create`, `str_replace`). */
+/** What a command of Melious's file editor did (`view`, `create`, `str_replace`). */
 function editorTitle(part: ToolPart, t: ToolStepMessages): string {
   const name = baseName(inputText(part, 'path'));
   switch (inputText(part, 'command')) {
@@ -97,7 +97,7 @@ function editorTitle(part: ToolPart, t: ToolStepMessages): string {
   }
 }
 
-/** What a command of Claude's memory tool did. */
+/** What a command of Melious's memory tool did. */
 function memoryTitle(part: ToolPart, t: ToolStepMessages): string {
   const path = inputText(part, 'path');
   const name = memoryFileName(path);

@@ -10,7 +10,7 @@ import type { EntitySnapshot } from '../conversations/message-content';
 const inert = (json: string) => json.replaceAll('</', '<\\/');
 
 /**
- * The types the person reaches, as Claude is told them with a message: those having a provider
+ * The types the person reaches, as Melious is told them with a message: those having a provider
  * they consented to and whose `read` they granted, each with its names, parent, the operations
  * their permissions allow, and its providers (those they didn't consent to hold only what is
  * shared with them).
@@ -48,7 +48,7 @@ export function entityTypesBlock(
   ].join('\n');
 }
 
-/** The types could not be read: Claude is told so, and finds what it can with its tools. */
+/** The types could not be read: Melious is told so, and finds what it can with its tools. */
 export const ENTITY_TYPES_UNAVAILABLE =
   '<entity_types>\nUnknown now: the core did not answer. Use describe_entity_type to check a type.\n</entity_types>';
 

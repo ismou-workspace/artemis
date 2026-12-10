@@ -85,7 +85,7 @@ export interface MessageComposerProps {
   entitiesAllowed: boolean;
   /** Each new value puts the focus in the text (the dock opening). */
   focusRequest?: number;
-  /** How much Claude thinks before it answers: picked beside the send button, when given. */
+  /** How much Melious thinks before it answers: picked beside the send button, when given. */
   effort?: Effort;
   onEffortChange?: (effort: Effort) => void;
   /** One line, as the assistant's dock shows it. */
@@ -94,13 +94,13 @@ export interface MessageComposerProps {
   running: boolean;
   onSend: (message: ComposedMessage) => void;
   onStop: () => void;
-  /** Sending is impossible (Claude is not set up), or under way. */
+  /** Sending is impossible (Melious is not set up), or under way. */
   disabled?: boolean;
   autoFocus?: boolean;
 }
 
 /**
- * Where the person writes, or dictates (when Groq is set up): the text, the files attached, the
+ * Where the person writes, or dictates (when Melious is set up): the text, the files attached, the
  * effort of the answer.
  */
 export function MessageComposer({

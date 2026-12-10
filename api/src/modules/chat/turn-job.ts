@@ -48,10 +48,10 @@ export function hasEntityTools(conversation: ConversationRecord): boolean {
 }
 
 /**
- * Whether the conversation started with change tools taking `confirm`: Claude asks the person
+ * Whether the conversation started with change tools taking `confirm`: Melious asks the person
  * when it judges it worth it. Older ones were told every change is confirmed: they still are.
  */
-export function letsClaudeConfirm(conversation: ConversationRecord): boolean {
+export function letsMeliousConfirm(conversation: ConversationRecord): boolean {
   return conversation.tools.some(
     (tool) =>
       'name' in tool &&

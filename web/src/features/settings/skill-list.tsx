@@ -66,7 +66,7 @@ function SkillRow({ skill, toggling, removing, onToggle, onRemove }: SkillRowPro
   );
 }
 
-/** The account's own skills: Claude reads them in its new conversations while they're on. */
+/** The account's own skills: Melious reads them in its new conversations while they're on. */
 export function SkillList() {
   const t = useMessages().settings.skills;
   const skills = useSkills();

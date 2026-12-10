@@ -1,28 +1,28 @@
 import type { Logger } from '@ismou-workspace/server-kit';
 import type { ConversationRepository } from '../conversations/conversation.repository';
-import type { AnthropicClient } from './anthropic.client';
+import type { MeliousClient } from './melious.client';
 import type { Job } from './turn-job';
 import type { TurnHandle } from './turn-registry';
 
 /** How long naming a conversation may take. */
 const TITLE_TIMEOUT_MS = 20_000;
 
-/** The longest title made from the first message itself, when Claude gave none. */
+/** The longest title made from the first message itself, when Melious gave none. */
 const FALLBACK_TITLE_LENGTH = 60;
 
 export interface ConversationNamingOptions {
   conversations: Pick<ConversationRepository, 'find' | 'update'>;
-  anthropic: Pick<AnthropicClient, 'title'>;
+  melious: Pick<MeliousClient, 'title'>;
   logger: Logger;
 }
 
 /**
- * Names a conversation after its first message, as its answer is written: Claude writes a title,
- * or the message's start names it when Claude gives none.
+ * Names a conversation after its first message, as its answer is written: Melious writes a title,
+ * or the message's start names it when Melious gives none.
  */
 export function createConversationNaming({
   conversations,
-  anthropic,
+  melious,
   logger,
 }: ConversationNamingOptions) {
   return {
@@ -31,12 +31,12 @@ export function createConversationNaming({
       const { text, attachments } = job.person.content;
       let title: string | undefined;
       if (text) {
-        title = await anthropic
+        title = await melious
           .title(job.apiKey, text, AbortSignal.timeout(TITLE_TIMEOUT_MS))
           .catch((error: unknown) => {
             logger.warn(
               { err: error, conversationId: job.conversation.id },
-              'Claude gave no title.',
+              'Melious gave no title.',
             );
             return undefined;
           });

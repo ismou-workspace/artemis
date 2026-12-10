@@ -20,7 +20,7 @@ import { answerOf } from '../../support/ui-messages';
 
 const ACCOUNT = 'account';
 
-/** The memory of one account, as Claude's memory tool reaches it. */
+/** The memory of one account, as Melious's memory tool reaches it. */
 function setup() {
   const { database } = createArtemisTest();
   const memory = createMemoryService({
@@ -174,11 +174,11 @@ describe("the memory tool's commands", () => {
 });
 
 describe('memory', () => {
-  /** Ada's first message, Claude writing down what it learned. */
+  /** Ada's first message, Melious writing down what it learned. */
   async function remembered() {
     const test = createArtemisTest();
     const ada = test.signedIn();
-    test.claude.script.push(
+    test.melious.script.push(
       {
         blocks: [
           {
@@ -199,12 +199,12 @@ describe('memory', () => {
   const listOf = async (test: ReturnType<typeof createArtemisTest>, cookie: string) =>
     (await (await test.call('GET', ARTEMIS_API_PATHS.memoryFiles, cookie)).json()) as MemoryFile[];
 
-  it('is written by Claude with its memory tool, and shown in the answer', async () => {
+  it('is written by Melious with its memory tool, and shown in the answer', async () => {
     const { test, ada, conversation } = await remembered();
 
-    const tools = test.claude.requests[0]?.tools as { name: string; type?: string }[];
-    expect(tools).toContainEqual({ type: 'memory_20250818', name: TOOL_NAMES.memory });
-    expect(test.claude.requests[1]?.messages).toContainEqual({
+    const tools = test.melious.requests[0]?.tools as { name: string; type?: string }[];
+    expect(tools).toContainEqual(expect.objectContaining({ name: TOOL_NAMES.memory }));
+    expect(test.melious.requests[1]?.messages).toContainEqual({
       role: 'user',
       content: [
         {
@@ -225,9 +225,9 @@ describe('memory', () => {
 
   it('starts each conversation with its profile, naming the other files', async () => {
     const { test, ada, started } = await remembered();
-    /** Every text the person's latest message gives Claude, in the request at `index`. */
+    /** Every text the person's latest message gives Melious, in the request at `index`. */
     const latestTexts = (index: number) => {
-      const messages = (test.claude.requests[index]?.messages ?? []) as { content: unknown }[];
+      const messages = (test.melious.requests[index]?.messages ?? []) as { content: unknown }[];
       const texts: string[] = [];
       JSON.stringify(messages.at(-1)?.content, (key, value) => {
         if (key === 'text' && typeof value === 'string') texts.push(value);
@@ -240,7 +240,7 @@ describe('memory', () => {
     );
 
     const profile = 'Ada Lovelace, a mathematician.\nLikes short answers.';
-    test.claude.script.push(
+    test.melious.script.push(
       {
         blocks: [
           {
@@ -254,7 +254,7 @@ describe('memory', () => {
       },
       { blocks: [{ type: 'text', text: 'Noted.' }] },
     );
-    const later = test.claude.requests.length;
+    const later = test.melious.requests.length;
     await test.send(
       ada,
       { kind: 'message', parentId: started.messageId, text: "I'm a mathematician." },
@@ -263,7 +263,7 @@ describe('memory', () => {
     // Later messages bring no memory: the conversation has its start's.
     expect(latestTexts(later)).not.toContain('memory_profile');
 
-    const next = test.claude.requests.length;
+    const next = test.melious.requests.length;
     await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });
     expect(latestTexts(next)).toContain(
       `<memory_profile path="${MEMORY_PROFILE_PATH}">\n${profile}\n</memory_profile>\nOther memory files: /memories/ada.md`,
@@ -312,10 +312,10 @@ describe('memory', () => {
     expect(await listOf(test, ada)).toEqual([]);
   });
 
-  it("is each person's own: Claude, talking with another, neither sees nor changes it", async () => {
+  it("is each person's own: Melious, talking with another, neither sees nor changes it", async () => {
     const { test, ada } = await remembered();
     const grace = test.signedIn(GRACE);
-    test.claude.script.push(
+    test.melious.script.push(
       {
         blocks: [
           {
@@ -338,7 +338,7 @@ describe('memory', () => {
 
     await test.send(grace, { kind: 'message', parentId: null, text: 'Hello' });
 
-    const messages = (test.claude.requests.at(-1)?.messages ?? []) as { content: unknown[] }[];
+    const messages = (test.melious.requests.at(-1)?.messages ?? []) as { content: unknown[] }[];
     const [looked] = messages.at(-1)?.content ?? [];
     expect(String((looked as { content: unknown }).content)).not.toContain('ada.md');
     const [adas] = await listOf(test, ada);
@@ -363,8 +363,8 @@ describe('memory', () => {
     });
     await test.call('DELETE', ARTEMIS_API_PATHS.memoryFiles, ada);
 
-    // A conversation that had the tool keeps it, but Claude is told memory is off.
-    test.claude.script.push(
+    // A conversation that had the tool keeps it, but Melious is told memory is off.
+    test.melious.script.push(
       {
         blocks: [
           {
@@ -383,14 +383,14 @@ describe('memory', () => {
       { kind: 'message', parentId: started.messageId, text: 'Remember this too.' },
       started.conversationId,
     );
-    const messages = (test.claude.requests.at(-1)?.messages ?? []) as { content: unknown[] }[];
+    const messages = (test.melious.requests.at(-1)?.messages ?? []) as { content: unknown[] }[];
     const result = messages.at(-1);
     expect(result?.content[0]).toMatchObject({ tool_use_id: 'toolu_again', is_error: true });
     expect(await listOf(test, ada)).toEqual([]);
 
     await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });
-    const tools = test.claude.requests.at(-1)?.tools as { name: string }[];
+    const tools = test.melious.requests.at(-1)?.tools as { name: string }[];
     expect(tools.map(({ name }) => name)).not.toContain(TOOL_NAMES.memory);
-    expect(String(test.claude.requests.at(-1)?.system)).not.toContain('# Memory');
+    expect(String(test.melious.requests.at(-1)?.system)).not.toContain('# Memory');
   });
 });

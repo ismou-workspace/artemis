@@ -26,9 +26,6 @@ export interface SkillPackage {
 /** A skill's name: lowercase letters, digits and hyphens. */
 const NAME_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-/** Words a skill's name can't hold: Anthropic keeps them. */
-const RESERVED_WORDS = ['anthropic', 'claude'];
-
 /** Files archivers add that are no part of a skill. */
 const IGNORED = /(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$)/;
 
@@ -56,11 +53,10 @@ function frontMatterOf(markdown: string): { name: string; description: string } 
   if (
     typeof name !== 'string' ||
     name.length > MAX_SKILL_NAME_LENGTH ||
-    !NAME_PATTERN.test(name) ||
-    RESERVED_WORDS.some((word) => name.includes(word))
+    !NAME_PATTERN.test(name)
   ) {
     throw invalid(
-      `Its name is ${MAX_SKILL_NAME_LENGTH} characters at most: lowercase letters, digits and hyphens, without “anthropic” or “claude”.`,
+      `Its name is ${MAX_SKILL_NAME_LENGTH} characters at most: lowercase letters, digits and hyphens.`,
     );
   }
   const text = typeof description === 'string' ? description.trim() : '';

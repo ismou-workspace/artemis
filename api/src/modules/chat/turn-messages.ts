@@ -1,6 +1,7 @@
 import {
   type Effort,
   MAX_ATTACHMENT_BYTES,
+  TOOL_NAMES,
   type TurnInputSchema,
 } from '@ismou-workspace/artemis-contracts';
 import { type EntityTypeDefinition, entityFileOf, entityTitleOf } from '@ismou-workspace/contracts';
@@ -23,7 +24,8 @@ import type { PreferencesService } from '../preferences/preferences.service';
 import type { ProjectService } from '../projects/project.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
-import { CHAT_MODEL } from './anthropic.client';
+import type { MeliousGateway } from '../melious/melious.gateway';
+import { CHAT_MODEL } from './melious.client';
 import { chatTools } from './chat-tools';
 import { attachmentModeOf } from './conversation-history';
 import { systemPromptFor } from './system-prompt';
@@ -62,6 +64,7 @@ export interface TurnMessagesOptions {
   files: Pick<ConversationFileService, 'attachable' | 'link' | 'keep' | 'freeName'>;
   preferences: Pick<PreferencesService, 'get'>;
   settings: Pick<ServiceSettingsService, 'capabilities'>;
+  melious: Pick<MeliousGateway, 'tools'>;
   skills: Pick<SkillService, 'forConversation'>;
   projects: Pick<ProjectService, 'getOwned'>;
   /** The core's entities, for the person asking. */
@@ -69,7 +72,7 @@ export interface TurnMessagesOptions {
 }
 
 /**
- * The messages of a turn: a new conversation (with what Claude is given in all of it), the
+ * The messages of a turn: a new conversation (with what Melious is given in all of it), the
  * entities attached read as the message is sent, the person's message and the answer to write
  * saved.
  */
@@ -79,26 +82,29 @@ export function createTurnMessages({
   files,
   preferences,
   settings,
+  melious,
   skills,
   projects,
   entities,
 }: TurnMessagesOptions) {
   /**
-   * A new conversation, under the id its client chose, with what Claude is given in all of it:
+   * A new conversation, under the id its client chose, with what Melious is given in all of it:
    * its system prompt, its tools and its skills. A temporary one not personalized knows nothing
    * of the person; a temporary one is in no project.
    */
-  function startConversation(
+  async function startConversation(
     id: string,
     asker: Asker,
     input: MessageInput,
     effort: Effort,
-  ): ConversationRecord {
+    apiKey: string,
+  ): Promise<ConversationRecord> {
     const preferred = preferences.get(asker.accountId);
     const temporary = input.temporary ?? null;
     const personal = temporary !== 'unpersonalized';
     const remembers = personal && preferred.memory;
     const images = settings.capabilities().imageGeneration;
+    const hostedTools = await melious.tools(apiKey);
     return conversations.create({
       id,
       accountId: asker.accountId,
@@ -115,13 +121,46 @@ export function createTurnMessages({
         temporary,
         entities: personal,
       }),
-      tools: chatTools({ memory: remembers, images, entities: personal }),
+      tools: chatTools({ memory: remembers, images, entities: personal }, hostedTools),
       skills: skills.forConversation(asker.accountId, personal),
       temporary,
     });
   }
 
   return {
+    /**
+     * Replaces the Anthropic server-tool configuration of a conversation created by an older
+     * Artemis version, preserving its local tool capabilities and account instructions.
+     */
+    async migrateLegacyConversation(
+      conversation: ConversationRecord,
+      asker: Asker,
+      apiKey: string,
+    ): Promise<ConversationRecord> {
+      if (!conversation.tools.some((tool) => 'type' in tool)) return conversation;
+      const hadTool = (name: string) => conversation.tools.some((tool) => tool.name === name);
+      const memory = hadTool(TOOL_NAMES.memory);
+      const images = hadTool(TOOL_NAMES.generateImage);
+      const entities = hadTool(TOOL_NAMES.findEntities);
+      const personal = conversation.temporary !== 'unpersonalized';
+      const instructions = /<instructions>\r?\n([\s\S]*?)\r?\n<\/instructions>/.exec(
+        conversation.systemPrompt,
+      )?.[1] ?? '';
+      const hostedTools = await melious.tools(apiKey);
+      conversations.update(conversation.id, {
+        systemPrompt: systemPromptFor({
+          name: personal ? asker.name : null,
+          instructions,
+          memory,
+          images,
+          temporary: conversation.temporary,
+          entities,
+        }),
+        tools: chatTools({ memory, images, entities }, hostedTools),
+      });
+      return conversations.find(conversation.id) ?? conversation;
+    },
+
     /**
      * Reads the entities attached to a message, as it is sent: each one's data, and a file's
      * content (`MAX_ATTACHMENT_BYTES` at most: past it, its data alone). One out of reach
@@ -198,6 +237,7 @@ export function createTurnMessages({
       record: ConversationRecord | undefined,
       input: TurnInput,
       attachedEntities: readonly ReadEntity[],
+      apiKey: string,
     ): Promise<SavedTurn> {
       const tree = createMessageTree(record ? messages.listByConversation(record.id) : []);
       const preferred = preferences.get(asker.accountId);
@@ -230,7 +270,8 @@ export function createTurnMessages({
         });
       }
       const attached = files.attachable(asker.accountId, record?.id ?? null, input.fileIds);
-      const conversation = record ?? startConversation(conversationId, asker, input, effort);
+      const conversation =
+        record ?? (await startConversation(conversationId, asker, input, effort, apiKey));
       files.link(
         attached.map((file) => file.id),
         conversation.id,
@@ -239,7 +280,6 @@ export function createTurnMessages({
         fileId: file.id,
         name: file.name,
         mode: attachmentModeOf(file),
-        claudeFileId: null,
       }));
       // An attached entity's content (a drive's document) follows the attachments' way.
       for (const { content } of attachedEntities) {
@@ -249,13 +289,11 @@ export function createTurnMessages({
           name: files.freeName(conversation.id, content.name),
           accountId: asker.accountId,
           conversationId: conversation.id,
-          claudeFileId: null,
         });
         attachments.push({
           fileId: kept.id,
           name: kept.name,
           mode: attachmentModeOf(kept),
-          claudeFileId: null,
           fromEntity: true,
         });
       }
@@ -264,7 +302,7 @@ export function createTurnMessages({
       const person = messages.createPerson({
         conversationId: conversation.id,
         parentId: input.parentId,
-        // Its files are given to Claude, and its context written, as the answer starts.
+        // Its files are given to Melious, and its context written, as the answer starts.
         content: {
           text: input.text,
           attachments,

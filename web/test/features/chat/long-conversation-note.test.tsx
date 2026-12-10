@@ -21,7 +21,7 @@ function conversationOf(promptTokens: number | null, id = 'conversation'): Conve
       parentId: 'person',
       versionIds: ['answer'],
       createdAt: new Date(0).toISOString(),
-      model: 'claude-haiku-5-5',
+      model: 'glm-5.3-flash',
       effort: 'medium',
       status: 'complete',
       error: null,
@@ -41,7 +41,7 @@ function conversationOf(promptTokens: number | null, id = 'conversation'): Conve
   };
 }
 
-const NOTE = /costs five times as much/;
+const NOTE = /Starting a new one gives Melious less context/;
 
 describe('the note of a long conversation', () => {
   it('shows once the latest prompt passed the long prompt tokens', () => {

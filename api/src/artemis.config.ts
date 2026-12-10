@@ -30,9 +30,8 @@ const ArtemisEnvironmentSchema = z.object({
    * The keys of the outside services, set by administrators in Artemis's settings. When these
    * name one that is not set yet, Artemis starts with it (a deployment configured once).
    */
-  ANTHROPIC_API_KEY: optionalText(),
+  MELIOUS_API_KEY: optionalText(),
   BRAVE_API_KEY: optionalText(),
-  GROQ_API_KEY: optionalText(),
   OPENAI_API_KEY: optionalText(),
   DATABASE_PATH: z.string().min(1).default('./data/artemis.db'),
   /** The key sealing the services' keys in the database; by default, a file beside it. */
@@ -53,9 +52,8 @@ export function loadArtemisConfig(environment = process.env) {
     coreInternalUrl: variables.CORE_INTERNAL_URL,
     /** The services Artemis starts with, when none is set yet. */
     serviceSeeds: {
-      anthropic: variables.ANTHROPIC_API_KEY,
+      melious: variables.MELIOUS_API_KEY,
       brave: variables.BRAVE_API_KEY,
-      groq: variables.GROQ_API_KEY,
       openai: variables.OPENAI_API_KEY,
     } satisfies ServiceSeeds,
     databasePath: variables.DATABASE_PATH,

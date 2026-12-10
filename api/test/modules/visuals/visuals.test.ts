@@ -17,7 +17,7 @@ const productPath = (params: Record<string, string>) =>
 const picturePath = (pictureId: string) => fillPath(ARTEMIS_API_PATHS.picture, { pictureId });
 
 function setup() {
-  const test = createArtemisTest({ services: { anthropic: true, brave: true } });
+  const test = createArtemisTest({ services: { melious: true, brave: true } });
   return { test, ada: test.signedIn() };
 }
 

@@ -15,7 +15,7 @@ interface PartTimes {
 }
 
 /**
- * One part of an answer, in the order it was written: a summary of Claude's reasoning, text for
+ * One part of an answer, in the order it was written: a summary of Melious's reasoning, text for
  * the person (in Markdown, with the pages it cites: one answer's text may run over several
  * parts), or a tool it ran, with what came of it. Clients get it as UI message parts
  * (`ui-messages.ts`).
@@ -27,7 +27,7 @@ export type AssistantPart =
       kind: 'tool';
       id: string;
       tool: string;
-      /** One of Claude's own tools, run by Anthropic (not by Artemis). */
+      /** Whether a historical server-side tool call came from the provider. */
       providerExecuted: boolean;
       input: Record<string, unknown>;
       status: ToolStatus;
@@ -61,9 +61,9 @@ function sourcesOf(citations: readonly TextCitation[] | null): Source[] {
 }
 
 /**
- * The part people see for one block Claude wrote: its reasoning, its text with the pages it
- * cites, a tool it called (Claude's own or Artemis's) with what came of it, and when it was
- * written. Hidden reasoning, and the results of Claude's tools (`output` carries them), show
+ * The part people see for one block Melious wrote: its reasoning, its text with the pages it
+ * cites, a tool it called (Melious's own or Artemis's) with what came of it, and when it was
+ * written. Hidden reasoning, and the results of Melious's tools (`output` carries them), show
  * nothing of their own.
  */
 export function partOfBlock(
@@ -96,8 +96,8 @@ export function partOfBlock(
 }
 
 /**
- * An answer as people see it: every block Claude wrote, in order. A call of Claude's own tools
- * may get its output in a later step (Claude paused while it ran).
+ * An answer as people see it: every block Melious wrote, in order. A call of Melious's own tools
+ * may get its output in a later step (Melious paused while it ran).
  */
 export function answerParts(content: AnswerContent, running: boolean): AssistantPart[] {
   const outputs = Object.assign({}, ...content.steps.map((step) => step.outputs)) as Record<

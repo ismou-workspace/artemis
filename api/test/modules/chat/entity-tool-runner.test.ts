@@ -85,7 +85,7 @@ describe('the entity tools', () => {
     expect(core.state.calls.some(({ method }) => method === 'PATCH')).toBe(false);
   });
 
-  it('tell Claude why the app refused, as it said it', async () => {
+  it('tell Melious why the app refused, as it said it', async () => {
     const core = createFakeEntityCore();
     const gateway = createEntityGateway({
       core: {

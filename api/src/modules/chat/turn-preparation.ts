@@ -1,18 +1,13 @@
 import type { MessageRepository } from '../conversations/message.repository';
 import type {
   Attachment,
-  AttachmentMode,
   GivenProjectFile,
   PersonContent,
 } from '../conversations/message-content';
-import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
-import type { ConversationFileRecord } from '../files/conversation-file.repository';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
-import type { ProjectService } from '../projects/project.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
-import type { AnthropicClient } from './anthropic.client';
 import { asText, attachmentModeOf } from './conversation-history';
 import {
   ENTITY_TYPES_UNAVAILABLE,
@@ -23,115 +18,66 @@ import {
 import { turnContext } from './turn-context';
 import { hasEntityTools, hasPageActions, type Job, type JobProject } from './turn-job';
 
-/** A file to give Claude's Files API. */
+/** A file read from Artemis storage. */
 interface GivenFile {
   name: string;
   contentType: string;
+  size: number;
   content: Uint8Array;
 }
 
-/** How Claude is given a file: as listed, but as text only when it is UTF-8. */
-function givenMode(listed: AttachmentMode, content: Uint8Array): AttachmentMode {
-  return listed === 'text' && asText(content) === undefined ? 'file' : listed;
-}
-
 export interface TurnPreparationOptions {
-  messages: Pick<MessageRepository, 'listByConversation' | 'updatePerson'>;
+  messages: Pick<MessageRepository, 'updatePerson'>;
   files: Pick<
     ConversationFileService,
-    'findMany' | 'content' | 'keep' | 'setClaudeFileId' | 'freeName'
+    'findMany' | 'content' | 'keep' | 'freeName'
   >;
-  projects: Pick<ProjectService, 'content' | 'setClaudeFileId'>;
   settings: Pick<ServiceSettingsService, 'capabilities'>;
   memory: Pick<MemoryService, 'enabledFor' | 'atStart'>;
-  anthropic: Pick<AnthropicClient, 'upload'>;
   entities: EntityGateway;
 }
 
 /**
- * What Claude is given with a person's message, once, as its answer starts: its files (and the
- * project's new ones) in Claude's Files API, and its context, written then and given word for
- * word from then on. Files Claude reads from entities later go the same way.
+ * Prepares Artemis-owned attachment references and conversation context once. File bytes stay in
+ * Artemis storage and are read into supported Melious message content when a request is made.
  */
 export function createTurnPreparation({
   messages,
   files,
-  projects,
   settings,
   memory,
-  anthropic,
   entities,
 }: TurnPreparationOptions) {
-  /** Gives a file to Claude's Files API: a text one as plain text. Returns its id there. */
-  function giveToClaude(
-    apiKey: string,
-    file: GivenFile,
-    mode: AttachmentMode,
-    signal?: AbortSignal,
-  ): Promise<string> {
-    return anthropic.upload(
-      apiKey,
-      {
-        name: file.name,
-        contentType: mode === 'text' ? 'text/plain' : file.contentType,
-        content: file.content,
-      },
-      signal,
-    );
-  }
-
   return {
     /**
-     * Gives Claude the person's message's files, and writes its context, once. Each attachment
-     * goes to Claude's Files API (a text file that isn't UTF-8 only to its container), and the
-     * project's files new or changed since the conversation's earlier messages.
+     * Writes the file descriptors and context once. Attachments remain in Artemis's own storage.
      */
     async prepare(
       job: Job,
       project: JobProject | undefined,
-      signal: AbortSignal,
+      _signal: AbortSignal,
     ): Promise<PersonContent> {
-      const { person, conversation, apiKey } = job;
+      const { person, conversation } = job;
       const found = new Map(
         files
           .findMany(person.content.attachments.map((attachment) => attachment.fileId))
           .map((file) => [file.id, file]),
       );
-      const entries: { attachment: Attachment; file: ConversationFileRecord }[] = [];
+      const entries: { attachment: Attachment; file: GivenFile }[] = [];
       for (const attachment of person.content.attachments) {
         const file = found.get(attachment.fileId);
         if (!file) continue;
         const content = await files.content(file);
-        const mode = givenMode(attachment.mode, content);
-        let claudeFileId = file.claudeFileId;
-        if (!claudeFileId) {
-          claudeFileId = await giveToClaude(apiKey, { ...file, content }, mode, signal);
-          files.setClaudeFileId(file.id, claudeFileId);
-        }
-        entries.push({ attachment: { ...attachment, mode, claudeFileId }, file });
+        const mode =
+          attachment.mode === 'text' && asText(content) === undefined ? 'file' : attachment.mode;
+        entries.push({
+          attachment: { ...attachment, mode },
+          file: { ...file, content },
+        });
       }
 
-      const projectFiles: GivenProjectFile[] = [];
-      if (project) {
-        const earlier = new Set(
-          createMessageTree(messages.listByConversation(conversation.id))
-            .pathTo(person.id)
-            .flatMap((message) =>
-              message.author === 'person' && message.id !== person.id
-                ? message.content.projectFiles.map((given) => given.claudeFileId)
-                : [],
-            ),
-        );
-        for (const file of project.files) {
-          let claudeFileId = file.claudeFileId;
-          if (!claudeFileId) {
-            const content = await projects.content(file);
-            claudeFileId = await giveToClaude(apiKey, { ...file, content }, 'file', signal);
-            projects.setClaudeFileId(file.id, claudeFileId);
-          }
-          if (!earlier.has(claudeFileId)) projectFiles.push({ name: file.name, claudeFileId });
-        }
-      }
+      const projectFiles: GivenProjectFile[] =
+        project?.files.map((file) => ({ name: file.name, projectFileId: file.id })) ?? [];
 
       // A temporary conversation not personalized knows nothing of the person's memory.
       const personal = conversation.temporary !== 'unpersonalized';
@@ -181,31 +127,26 @@ export function createTurnPreparation({
     },
 
     /**
-     * Keeps a file Claude read from an entity with the conversation (it goes with it), and gives
-     * it to Claude's Files API: as text when it is one, UTF-8.
+     * Keeps an entity file in the conversation's local storage for later model turns.
      */
-    async giveEntityFile(job: Job, file: GivenFile, signal: AbortSignal) {
+    async giveEntityFile(
+      job: Job,
+      file: Omit<GivenFile, 'size'>,
+      _signal: AbortSignal,
+    ) {
       const kept = await files.keep({
         ...file,
         name: files.freeName(job.conversation.id, file.name),
         accountId: job.asker.accountId,
         conversationId: job.conversation.id,
-        claudeFileId: null,
       });
-      const mode = givenMode(attachmentModeOf(kept), file.content);
-      const claudeFileId = await giveToClaude(
-        job.apiKey,
-        { name: kept.name, contentType: kept.contentType, content: file.content },
-        mode,
-        signal,
-      );
-      files.setClaudeFileId(kept.id, claudeFileId);
       return {
         name: kept.name,
         contentType: kept.contentType,
         size: kept.size,
-        mode,
-        claudeFileId,
+        mode: attachmentModeOf(kept),
+        fileId: kept.id,
+        content: file.content,
       };
     },
   };

@@ -7,8 +7,7 @@ import { skills } from './skill.entity';
 export interface SkillRecord {
   id: string;
   accountId: string;
-  anthropicSkillId: string;
-  versionId: string;
+  files: { path: string; content: string }[];
   name: string;
   description: string;
   enabled: boolean;
@@ -18,7 +17,7 @@ export interface SkillRecord {
 
 export type NewSkill = Pick<
   SkillRecord,
-  'accountId' | 'anthropicSkillId' | 'versionId' | 'name' | 'description'
+  'accountId' | 'files' | 'name' | 'description'
 >;
 
 export function toSkill(record: SkillRecord): Skill {
@@ -54,6 +53,11 @@ export function createSkillRepository(database: ArtemisDatabase) {
         .get();
     },
 
+    findMany(skillIds: readonly string[]): SkillRecord[] {
+      if (skillIds.length === 0) return [];
+      return database.select().from(skills).where(inArray(skills.id, [...skillIds])).all();
+    },
+
     /** The account's skills, by name. */
     listByAccount(accountId: string): SkillRecord[] {
       return database
@@ -64,20 +68,9 @@ export function createSkillRepository(database: ArtemisDatabase) {
         .all();
     },
 
-    /** Those of `anthropicSkillIds` Artemis still keeps. */
-    existing(anthropicSkillIds: readonly string[]): Set<string> {
-      if (anthropicSkillIds.length === 0) return new Set();
-      const rows = database
-        .select({ id: skills.anthropicSkillId })
-        .from(skills)
-        .where(inArray(skills.anthropicSkillId, [...anthropicSkillIds]))
-        .all();
-      return new Set(rows.map((row) => row.id));
-    },
-
     update(
       skillId: string,
-      changes: Partial<Pick<SkillRecord, 'versionId' | 'description' | 'enabled'>>,
+      changes: Partial<Pick<SkillRecord, 'files' | 'description' | 'enabled'>>,
     ): SkillRecord | undefined {
       return database
         .update(skills)

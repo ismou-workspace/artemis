@@ -129,11 +129,11 @@ export const en = {
     attachmentFailed: (name: string, reason: string) => `${name} could not be attached: ${reason}`,
     dictationFailed: 'Your dictation could not be written',
     longConversation:
-      'This conversation is long: each answer now costs five times as much. A new conversation costs less.',
+      'This conversation is long. Starting a new one gives Melious less context to process.',
     intro: {
       mascot: 'Artemis',
-      unavailable: 'An administrator needs to give Artemis its Claude key before it can answer.',
-      unavailableForAdministrators: 'Give Artemis its Claude key in the settings to start.',
+      unavailable: 'An administrator needs to give Artemis its Melious key before it can answer.',
+      unavailableForAdministrators: 'Give Artemis its Melious key in the settings to start.',
       setUp: 'Open the settings',
     },
     temporary: {
@@ -246,7 +246,7 @@ export const en = {
     skills: {
       title: 'Skills',
       description:
-        'Instructions, scripts and resources Artemis uses for specific tasks, each in a folder with a SKILL.md file. Anthropic’s skills also let it create Excel, PowerPoint, Word and PDF files.',
+        'Instructions, scripts and resources Artemis uses for specific tasks, each in a folder with a SKILL.md file.',
       add: 'Add a skill',
       addHint:
         'A .zip of the skill’s folder, or just its SKILL.md. A skill with the same name as an existing one replaces it.',
@@ -279,24 +279,20 @@ export const en = {
         'The services Artemis reaches, for everyone: only administrators see and set them.',
       loadFailed: 'The services could not be loaded',
       names: {
-        anthropic: 'Claude',
+        melious: 'Melious',
         brave: 'Brave Search',
-        groq: 'Groq',
         openai: 'OpenAI',
       } satisfies Record<Service, string>,
       descriptions: {
-        anthropic:
-          'Anthropic’s Claude answers, searches and reads the web, runs code, makes files and remembers. Artemis needs it to work at all.',
+        melious:
+          'GLM 5.3 Flash answers, searches the web, runs code and transcribes speech. Artemis needs it to work at all.',
         brave: 'Image search: Artemis shows pictures and products.',
-        groq: 'Speech to text (Whisper Large v3): people dictate their messages.',
-        openai:
-          'Pictures drawn and edited (GPT Image), and speech to text (GPT-Transcribe) when Groq isn’t set.',
+        openai: 'Pictures drawn and edited (GPT Image).',
       } satisfies Record<Service, string>,
       removeDescriptions: {
-        anthropic: 'Artemis stops answering until Claude is set again.',
+        melious: 'Artemis stops answering and transcribing speech until Melious is set again.',
         brave: 'Answers stop showing pictures and products.',
-        groq: 'People stop dictating their messages, unless OpenAI is set.',
-        openai: 'Artemis stops drawing pictures; dictation stops too, unless Groq is set.',
+        openai: 'Artemis stops drawing pictures.',
       } satisfies Record<Service, string>,
       configured: 'Set up',
       notConfigured: 'Not set up',

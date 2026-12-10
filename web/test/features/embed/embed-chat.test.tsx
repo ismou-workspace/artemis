@@ -40,7 +40,7 @@ const metadataOf = (status: AnswerStatus): MessageMetadata => ({
   parentId: 'person',
   versionIds: ['answer'],
   createdAt: new Date(0).toISOString(),
-  model: 'claude-haiku-5-5',
+  model: 'glm-5.3-flash',
   effort: 'medium',
   status,
   error: null,

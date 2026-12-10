@@ -12,7 +12,7 @@ export const ARTEMIS_WEB_PATHS = {
   settings: '/settings',
   /** The settings: what Artemis remembers about the account. */
   memorySettings: '/settings/memory',
-  /** The settings: the account's own skills, and Anthropic's. */
+  /** The settings: the account's locally stored skills. */
   skillsSettings: '/settings/skills',
   /** The settings: the outside services, for administrators of the platform's apps. */
   adminSettings: '/settings/admin',

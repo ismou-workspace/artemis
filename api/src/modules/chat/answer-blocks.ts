@@ -1,6 +1,6 @@
 import { APIError } from '@anthropic-ai/sdk';
 import type {
-  Message as ClaudeMessage,
+  Message as MeliousMessage,
   ContentBlock,
   Usage,
 } from '@anthropic-ai/sdk/resources/messages';
@@ -8,7 +8,7 @@ import type { AnswerStep, BlockTime } from '../conversations/message-content';
 import { NO_RESULT } from './server-tool-results';
 
 /*
- * What an answer keeps of Claude's blocks, and how Claude's API failing is read: helpers of the
+ * What an answer keeps of the model's blocks, and how a Melious API failure is read: helpers of the
  * answer writer, without state.
  */
 
@@ -27,23 +27,23 @@ export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promi
   });
 }
 
-/** What Claude's API refused, as people are told it. */
-export function claudeError(error: APIError): string {
+/** What Melious refused, as people are told it. */
+export function meliousError(error: APIError): string {
   switch (error.status) {
     case 401:
     case 403:
-      return "Claude refused Artemis's key: an administrator checks it in Artemis's settings.";
+      return "Melious refused Artemis's key: an administrator checks it in Artemis's settings.";
     case 413:
-      return 'This conversation, with its files, is too large for Claude.';
+      return 'This conversation, with its files, is too large for Melious.';
     case 429:
     case 529:
-      return 'Claude is busy: try again in a moment.';
+      return 'Melious is busy: try again in a moment.';
     default:
-      return `Claude could not answer (error ${error.status ?? 'unknown'}).`;
+      return `Melious could not answer (error ${error.status ?? 'unknown'}).`;
   }
 }
 
-/** How long a request's prompt was, in tokens: what Claude read fresh, from its cache, and into it. */
+/** How long a request's prompt was, in tokens: what Melious read fresh, from its cache, and into it. */
 export function promptTokensOf(usage: Usage): number {
   return (
     usage.input_tokens +
@@ -52,31 +52,7 @@ export function promptTokensOf(usage: Usage): number {
   );
 }
 
-/**
- * Whether Claude refused the conversation's container: it expired (30 days at most), and a
- * request without it gets a new one.
- */
-export function containerRefused(error: unknown): boolean {
-  return (
-    error instanceof APIError &&
-    (error.status === 400 || error.status === 404) &&
-    /container/i.test(error.message)
-  );
-}
-
-/**
- * Whether Claude refused the skills of the conversation's container (one its key can't reach any
- * more): a request without them goes on.
- */
-export function skillsRefused(error: unknown): boolean {
-  return (
-    error instanceof APIError &&
-    (error.status === 400 || error.status === 404) &&
-    /skill/i.test(error.message)
-  );
-}
-
-/** Blocks Claude wrote, each beside the time it was written (`times[i]` is `blocks[i]`'s). */
+/** Blocks Melious wrote, each beside the time it was written (`times[i]` is `blocks[i]`'s). */
 export interface TimedBlocks {
   blocks: ContentBlock[];
   times: (BlockTime | null)[];
@@ -98,7 +74,7 @@ export function timedBlocks(
 }
 
 /**
- * What can be given to Claude again of blocks cut short: a call of one of its own tools only
+ * What can be given to Melious again of blocks cut short: a call of one of its own tools only
  * with its result, and no reasoning that led to nothing (the answer stopped right after it).
  */
 export function answerable({ blocks, times }: TimedBlocks): TimedBlocks {
@@ -119,7 +95,7 @@ export function answerable({ blocks, times }: TimedBlocks): TimedBlocks {
 
 /** The blocks worth keeping of a request cut short: whole ones, and the text written so far. */
 export function keptBlocks(
-  message: ClaudeMessage | undefined,
+  message: MeliousMessage | undefined,
   completed: ReadonlySet<number>,
   times: readonly (BlockTime | null)[],
 ): TimedBlocks {
@@ -137,7 +113,7 @@ export function interruptedStep(
 ): AnswerStep | undefined {
   if (blocks.length === 0) return undefined;
   const results = [...(done.results ?? [])];
-  const uploads = done.uploads ?? [];
+  const fileIds = done.fileIds ?? [];
   const outputs = { ...done.outputs };
   for (const block of blocks) {
     if (block.type !== 'tool_use' || results.some((result) => result.tool_use_id === block.id)) {
@@ -151,7 +127,7 @@ export function interruptedStep(
     });
     outputs[block.id] = { ...NO_RESULT, error: STOPPED_TOOL_ERROR };
   }
-  return { blocks, results, outputs, times, ...(uploads.length > 0 ? { uploads } : {}) };
+  return { blocks, results, outputs, times, ...(fileIds.length > 0 ? { fileIds } : {}) };
 }
 
 /** The text a delta adds to the part it belongs to, if it is text (or reasoning). */

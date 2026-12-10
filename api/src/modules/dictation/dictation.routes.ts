@@ -33,9 +33,7 @@ export function createDictationRoutes({
       // The body's limit leaves room for the form around the recording: the recording is checked here.
       if (audio.size > MAX_DICTATION_BYTES) throw uploadTooLarge(MAX_DICTATION_BYTES);
       const locale = form?.get('locale');
-      const { account } = context.get('current');
       const transcription = await dictationService.transcribe(audio, {
-        name: account.name,
         locale: typeof locale === 'string' && isLocale(locale) ? locale : DEFAULT_LOCALE,
       });
       return context.json(transcription satisfies Transcription);

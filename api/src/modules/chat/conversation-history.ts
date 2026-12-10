@@ -3,13 +3,10 @@ import type { MessageRecord } from '../conversations/message.repository';
 import type { AnswerStep, AttachmentMode, PersonContent } from '../conversations/message-content';
 import type { ConversationFileRecord } from '../files/conversation-file.repository';
 
-/** The largest picture Claude looks at. */
+/** The largest picture sent to Melious. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-/** The largest PDF Claude reads. */
-export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
-
-/** The largest text file Claude reads whole. */
+/** The largest text file sent to Melious. */
 export const MAX_TEXT_BYTES = 200 * 1024;
 
 const IMAGE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
@@ -84,15 +81,14 @@ function isTextFile(file: Pick<ConversationFileRecord, 'name' | 'contentType'>):
 }
 
 /**
- * How Claude is given a file besides its container: looked at, read, or only there, opened with
- * code. A text file must also be UTF-8: `asText` tells, and it is only in the container otherwise.
+ * How a supported file is represented in a Melious message. PDFs and other binary files are
+ * retained locally but aren't sent because Melious doesn't document file/container uploads.
  */
 export function attachmentModeOf(
   file: Pick<ConversationFileRecord, 'name' | 'contentType' | 'size'>,
 ): AttachmentMode {
   const type = baseType(file.contentType);
   if (IMAGE_TYPES.includes(type) && file.size <= MAX_IMAGE_BYTES) return 'image';
-  if (type === 'application/pdf' && file.size <= MAX_DOCUMENT_BYTES) return 'document';
   if (isTextFile(file) && file.size <= MAX_TEXT_BYTES) return 'text';
   return 'file';
 }
@@ -106,31 +102,55 @@ export function asText(content: Uint8Array): string | undefined {
   }
 }
 
-/**
- * A person's message as Claude is given it: the files it looks at or reads, every file in its
- * container (its attachments, its project's new files), their text, then its context.
- */
-function personBlocks(content: PersonContent): ContentBlockParam[] {
-  const blocks: ContentBlockParam[] = [];
-  for (const { mode, name, claudeFileId: file_id } of content.attachments) {
-    if (!file_id) continue;
-    if (mode === 'image') blocks.push({ type: 'image', source: { type: 'file', file_id } });
-    else if (mode === 'document' || mode === 'text') {
-      blocks.push({ type: 'document', title: name, source: { type: 'file', file_id } });
-    }
+export interface LocalMessageFile {
+  name: string;
+  contentType: string;
+  content: Uint8Array;
+}
+
+function fileBlock(file: LocalMessageFile): ContentBlockParam | undefined {
+  const type = baseType(file.contentType);
+  if (IMAGE_TYPES.includes(type) && file.content.byteLength <= MAX_IMAGE_BYTES) {
+    return {
+      type: 'image',
+      source: {
+        type: 'base64',
+        media_type: type as 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp',
+        data: Buffer.from(file.content).toString('base64'),
+      },
+    };
   }
-  const uploads = [...content.attachments, ...content.projectFiles].flatMap(({ claudeFileId }) =>
-    claudeFileId ? [{ type: 'container_upload' as const, file_id: claudeFileId }] : [],
-  );
-  blocks.push(...uploads);
+  const text = isTextFile(file) ? asText(file.content) : undefined;
+  if (text !== undefined && file.content.byteLength <= MAX_TEXT_BYTES) {
+    return { type: 'text', text: JSON.stringify({ attached_file: file.name, content: text }) };
+  }
+  return undefined;
+}
+
+/** A person's message and supported local files, as Melious receives them. */
+function personBlocks(
+  content: PersonContent,
+  files: ReadonlyMap<string, LocalMessageFile>,
+): ContentBlockParam[] {
+  const blocks: ContentBlockParam[] = [];
+  for (const attachment of content.attachments) {
+    const file = files.get(attachment.fileId);
+    const block = file && fileBlock(file);
+    if (block) blocks.push(block);
+  }
+  for (const file of content.projectFiles) {
+    const local = files.get(file.projectFileId);
+    const block = local && fileBlock(local);
+    if (block) blocks.push(block);
+  }
   if (content.text) blocks.push({ type: 'text', text: content.text });
   blocks.push({ type: 'text', text: content.context });
   return blocks;
 }
 
 /**
- * An answer written, as Claude is given it again: a call of one of Claude's own tools that never
- * got its result (the answer stopped while Claude's tools ran, after a pause) is left out.
+ * An answer written, as Melious is given it again: a call of one of Melious's own tools that never
+ * got its result (the answer stopped while Melious's tools ran, after a pause) is left out.
  */
 function settled(steps: readonly AnswerStep[]): AnswerStep[] {
   const answered = new Set(
@@ -148,13 +168,13 @@ function settled(steps: readonly AnswerStep[]): AnswerStep[] {
 
 /**
  * The conversation down to the message being answered, then what the answer wrote so far, as
- * Claude is given it: exactly as every time before (Claude checks its earlier reasoning against
- * it). Each answer is every request it took, with what Artemis's tools gave back; the one being
- * written goes on as it stands (after a pause, Claude takes up its own tools' calls).
+ * Melious is given it: exactly as every time before. Each answer is every request it took, with
+ * what Artemis's tools gave back; the one being written goes on as it stands.
  */
 export function historyFor(
   path: readonly MessageRecord[],
   steps: readonly AnswerStep[] = [],
+  files: ReadonlyMap<string, LocalMessageFile> = new Map(),
 ): MessageParam[] {
   const history: { role: 'user' | 'assistant'; content: ContentBlockParam[] }[] = [];
   const append = (role: 'user' | 'assistant', blocks: readonly ContentBlockParam[]) => {
@@ -167,16 +187,16 @@ export function historyFor(
   const appendSteps = (answer: readonly AnswerStep[]) => {
     for (const step of answer) {
       append('assistant', step.blocks);
-      // The files its tools read go into Claude's container, after their results.
-      const uploads = (step.uploads ?? []).map((file_id) => ({
-        type: 'container_upload' as const,
-        file_id,
-      }));
-      if (step.results.length > 0) append('user', [...step.results, ...uploads]);
+      const fileBlocks = (step.fileIds ?? []).flatMap((fileId) => {
+        const file = files.get(fileId);
+        const block = file && fileBlock(file);
+        return block ? [block] : [];
+      });
+      if (step.results.length > 0) append('user', [...step.results, ...fileBlocks]);
     }
   };
   for (const message of path) {
-    if (message.author === 'person') append('user', personBlocks(message.content));
+    if (message.author === 'person') append('user', personBlocks(message.content, files));
     else appendSteps(settled(message.content.steps));
   }
   appendSteps(steps);

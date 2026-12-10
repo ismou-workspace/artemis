@@ -14,8 +14,7 @@ import { appFaviconSvg } from '@ismou-workspace/ui/brand';
 import type { ArtemisConfig } from './artemis.config';
 import { artemisManifest, EMBED_PATHS } from './artemis.manifest';
 import type { ArtemisDatabase } from './database/artemis-database';
-import { createAnthropicClient } from './modules/chat/anthropic.client';
-import { createClaudeFiles } from './modules/chat/claude-files';
+import { createMeliousClient } from './modules/chat/melious.client';
 import { createTurnRoutes } from './modules/chat/turn.routes';
 import { createTurnService, INTERRUPTED_ANSWER_ERROR } from './modules/chat/turn.service';
 import { createTurnRegistry } from './modules/chat/turn-registry';
@@ -25,7 +24,6 @@ import { createConversationService } from './modules/conversations/conversation.
 import { createMessageRepository } from './modules/conversations/message.repository';
 import { createDictationRoutes } from './modules/dictation/dictation.routes';
 import { createDictationService } from './modules/dictation/dictation.service';
-import { createGroqGateway } from './modules/dictation/groq.gateway';
 import { createEntityGateway } from './modules/entities/entity.gateway';
 import { createConversationFileRepository } from './modules/files/conversation-file.repository';
 import { createConversationFileRoutes } from './modules/files/conversation-file.routes';
@@ -33,6 +31,7 @@ import { createConversationFileService } from './modules/files/conversation-file
 import { createMemoryRoutes } from './modules/memory/memory.routes';
 import { createMemoryService } from './modules/memory/memory.service';
 import { createMemoryFileRepository } from './modules/memory/memory-file.repository';
+import { createMeliousGateway } from './modules/melious/melious.gateway';
 import { createOpenAiGateway } from './modules/openai/openai.gateway';
 import { createAccountPreferenceRepository } from './modules/preferences/account-preference.repository';
 import { createPreferencesRoutes } from './modules/preferences/preferences.routes';
@@ -71,12 +70,10 @@ export interface ArtemisAppOptions {
   fetch?: typeof globalThis.fetch;
   /** Replaces the core storage (tests). Defaults to the platform's. */
   storage?: Pick<CoreStorageClient, 'upload' | 'read' | 'delete'>;
-  /** Outbound HTTP to the Claude API (tests). Defaults to the global `fetch`. */
-  anthropicFetch?: typeof globalThis.fetch;
+  /** Outbound HTTP to Melious (tests). Defaults to the global `fetch`. */
+  meliousFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to Brave Search (tests). Defaults to the global `fetch`. */
   braveFetch?: typeof globalThis.fetch;
-  /** Outbound HTTP to Groq (tests). Defaults to the global `fetch`. */
-  groqFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to OpenAI (tests). Defaults to the global `fetch`. */
   openaiFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to the open web (tests). Defaults to a fetch reaching public addresses only. */
@@ -101,12 +98,9 @@ export function artemisPlatformConfig(
 }
 
 /**
- * Composition root of Artemis: an assistant each account talks with. Claude answers with its own
- * tools (it searches and reads the web, runs code and makes files at Anthropic, with its skills)
- * and Artemis's (its memory of each person, saving to projects, pictures OpenAI draws), Brave
- * Search finds the pictures and products it shows, and Groq's Whisper (or OpenAI's
- * GPT-Transcribe) turns what people dictate into text: the outside services administrators set
- * in its settings.
+ * Composition root of Artemis: an assistant each account talks with. Melious answers and runs
+ * hosted tools, Artemis runs its own tools (memory, saving files to projects, and pictures OpenAI
+ * draws), Brave Search finds pictures and products, and Melious transcribes dictation.
  * Conversations, their files and skills are each account's own, the files on the core storage;
  * temporary conversations go once no page showed them for an hour.
  *
@@ -119,9 +113,8 @@ export function createArtemisApp({
   logger,
   fetch,
   storage,
-  anthropicFetch,
+  meliousFetch,
   braveFetch,
-  groqFetch,
   openaiFetch,
   webFetch,
   background = false,
@@ -158,15 +151,12 @@ export function createArtemisApp({
     },
   });
 
-  const anthropic = createAnthropicClient({ fetch: anthropicFetch });
+  const melious = createMeliousClient({ fetch: meliousFetch });
+  const meliousGateway = createMeliousGateway({ fetch: meliousFetch });
   const openai = createOpenAiGateway({ fetch: openaiFetch });
   const skillService = createSkillService({
     skills: createSkillRepository(database),
-    anthropic,
-    settings: settingsService,
-    logger: log,
   });
-  const claudeFiles = createClaudeFiles({ anthropic, settings: settingsService, logger: log });
   const turns = createTurnRegistry({
     // An answer no page saw end is unread, until a page shows its conversation.
     onEnd: ({ conversationId }, followed) => {
@@ -183,7 +173,6 @@ export function createArtemisApp({
   const fileService = createConversationFileService({
     files: createConversationFileRepository(database),
     storage: storage ?? platform.storage,
-    claudeFiles,
     logger: log,
   });
   const projectService = createProjectService({
@@ -191,7 +180,6 @@ export function createArtemisApp({
     files: createProjectFileRepository(database),
     conversations,
     storage: storage ?? platform.storage,
-    claudeFiles,
     changes: platform.changes,
     logger: log,
   });
@@ -212,7 +200,8 @@ export function createArtemisApp({
     memory: memoryService,
     skills: skillService,
     openai,
-    anthropic,
+    melious,
+    meliousGateway,
     turns,
     entities: createEntityGateway({ core: platform.core }),
     logger: log,
@@ -232,8 +221,7 @@ export function createArtemisApp({
   });
 
   const dictationService = createDictationService({
-    groq: createGroqGateway({ fetch: groqFetch }),
-    openai,
+    melious: meliousGateway,
     settings: settingsService,
   });
 

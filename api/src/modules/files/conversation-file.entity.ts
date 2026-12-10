@@ -18,11 +18,6 @@ export const conversationFiles = sqliteTable(
     conversationId: text(),
     /** Its content on the core storage. */
     storedFileId: text().notNull(),
-    /**
-     * Its copy in Claude's Files API: the file Claude made, or an attachment once given to
-     * Claude. It goes with the file.
-     */
-    claudeFileId: text(),
     name: text().notNull(),
     contentType: text().notNull(),
     /** In bytes. */

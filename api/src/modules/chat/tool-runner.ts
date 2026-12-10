@@ -5,10 +5,12 @@ import {
   MemoryCommandSchema,
   type MemoryService,
 } from '../memory/memory.service';
+import type { MeliousGateway } from '../melious/melious.gateway';
 import { IMAGE_SOURCE_TYPES, type ImageSource, type OpenAiGateway } from '../openai/openai.gateway';
 import type { ProjectService } from '../projects/project.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import {
+  type ChatTool,
   type GenerateImageInput,
   GenerateImageInputSchema,
   type SaveToProjectInput,
@@ -45,6 +47,9 @@ export interface ToolRunnerOptions {
   projects: Pick<ProjectService, 'save'>;
   settings: Pick<ServiceSettingsService, 'find'>;
   openai: Pick<OpenAiGateway, 'drawImage'>;
+  melious: Pick<MeliousGateway, 'executeTool'>;
+  meliousApiKey: string;
+  tools: readonly ChatTool[];
   /** The conversation's project, if it is in one. */
   project: { id: string; name: string } | undefined;
   /** A temporary conversation: memory is read, never written. */
@@ -56,8 +61,7 @@ export interface ToolRunnerOptions {
 }
 
 /**
- * Runs the tools of Artemis's that Claude calls during one turn (Anthropic runs Claude's own),
- * each input checked first.
+ * Runs Melious-hosted tools through its API and Artemis tools locally, checking each input first.
  */
 export function createToolRunner({
   memory,
@@ -65,6 +69,9 @@ export function createToolRunner({
   projects,
   settings,
   openai,
+  melious,
+  meliousApiKey,
+  tools,
   project,
   temporary,
   accountId,
@@ -133,15 +140,48 @@ export function createToolRunner({
     const made = await files.keep({
       accountId,
       conversationId,
-      claudeFileId: null,
       name: files.freeName(conversationId, pngNameOf(input.name)),
       contentType: 'image/png',
       content,
     });
-    return succeeded(
-      `Saved as “${made.name}”. Show it on a line of its own: ![${made.name}](${FILE_LINK_SCHEME}${made.name})`,
-      { files: [made] },
+    return {
+      ...succeeded(
+        `Saved as “${made.name}”. Show it on a line of its own: ![${made.name}](${FILE_LINK_SCHEME}${made.name})`,
+        { files: [made] },
+      ),
+      fileIds: [made.id],
+    };
+  }
+
+  async function runMeliousTool(
+    name: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<ToolOutcome | undefined> {
+    const tool = tools.find((candidate) => candidate.name === name && candidate.meliousSlug);
+    if (!tool?.meliousSlug) return undefined;
+    const response = await melious.executeTool(
+      meliousApiKey,
+      tool.meliousSlug,
+      input,
+      signal,
     );
+    if (!response.success) return failed(response.error ?? `Melious's ${tool.meliousSlug} tool failed.`);
+    const result = response.result;
+    const content =
+      typeof result === 'string'
+        ? result
+        : JSON.stringify(result, null, 2) ?? 'The tool returned no result.';
+    const sources = Array.isArray(result)
+      ? result.flatMap((entry): { title: string; url: string }[] => {
+          if (typeof entry !== 'object' || entry === null) return [];
+          const item = entry as { title?: unknown; url?: unknown };
+          return typeof item.url === 'string'
+            ? [{ title: typeof item.title === 'string' ? item.title : item.url, url: item.url }]
+            : [];
+        })
+      : [];
+    return succeeded(content, { output: content, sources });
   }
 
   const handlers: Readonly<Record<string, ToolHandler>> = {
@@ -152,7 +192,7 @@ export function createToolRunner({
   };
 
   return {
-    /** Runs one tool call. A tool that fails tells Claude why: the answer goes on. */
+    /** Runs one tool call. A tool that fails tells Melious why: the answer goes on. */
     async run(
       name: string,
       input: unknown,
@@ -160,6 +200,21 @@ export function createToolRunner({
       toolUseId: string,
     ): Promise<ToolOutcome> {
       const handler = handlers[name];
+      if (!handler) {
+        try {
+          const hosted = await runMeliousTool(
+            name,
+            typeof input === 'object' && input !== null && !Array.isArray(input)
+              ? (input as Record<string, unknown>)
+              : {},
+            signal,
+          );
+          if (hosted) return hosted;
+        } catch (error) {
+          if (signal.aborted) throw error;
+          return failed(errorMessage(error));
+        }
+      }
       if (!handler && ENTITY_TOOL_NAMES.has(name)) {
         return failed(
           'This conversation can’t reach the person’s other apps (it started without them): nothing was done. Tell them to ask in a new conversation.',

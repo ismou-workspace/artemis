@@ -22,9 +22,8 @@ export interface ServiceCredentials {
 export type ServiceSeeds = Partial<Record<Service, string | undefined>>;
 
 const SERVICE_NAMES: Readonly<Record<Service, string>> = {
-  anthropic: 'Claude (Anthropic)',
+  melious: 'Melious',
   brave: 'Brave Search',
-  groq: 'Groq',
   openai: 'OpenAI',
 };
 
@@ -33,10 +32,10 @@ export interface ServiceSettingsServiceOptions {
 }
 
 /**
- * The outside services Artemis reaches (Claude, Brave Search, Groq, OpenAI), set by
- * administrators of the platform's apps for every account with their keys: none at first (unless
- * the environment names them). Claude is the one Artemis can't answer without; Brave Search adds
- * pictures and products, Groq dictation, OpenAI pictures drawn (and dictation without Groq).
+ * The outside services Artemis reaches (Melious, Brave Search, OpenAI), set by administrators of
+ * the platform's apps for every account with their keys: none at first (unless the environment
+ * names them). Melious powers chat, hosted tools and dictation; Brave Search adds pictures and
+ * products, and OpenAI draws pictures.
  */
 export function createServiceSettingsService({
   credentials: repository,
@@ -78,9 +77,9 @@ export function createServiceSettingsService({
     capabilities(): Capabilities {
       const set = (service: Service) => repository.find(service) !== undefined;
       return {
-        assistant: set('anthropic'),
+        assistant: set('melious'),
         visuals: set('brave'),
-        dictation: set('groq') || set('openai'),
+        dictation: set('melious'),
         imageGeneration: set('openai'),
       };
     },
@@ -102,6 +101,8 @@ export function createServiceSettingsService({
      * configured once; administrators change them in the settings afterwards.
      */
     seed(seeds: ServiceSeeds): void {
+      repository.delete('anthropic');
+      repository.delete('groq');
       for (const service of SERVICES) {
         const key = seeds[service];
         if (!key || repository.find(service)) continue;

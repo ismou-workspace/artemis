@@ -72,7 +72,7 @@ describe('the skills list', () => {
   it('shows why a skill couldn’t be removed', async () => {
     stubSkills([skillOf('invoices', true)], {
       [`DELETE ${skillPath('skill-invoices')}`]: () =>
-        Response.json({ error: { message: 'Claude is unreachable.' } }, { status: 502 }),
+        Response.json({ error: { message: 'Melious is unreachable.' } }, { status: 502 }),
     });
     renderList();
 

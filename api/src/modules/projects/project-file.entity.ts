@@ -17,11 +17,6 @@ export const projectFiles = sqliteTable(
     accountId: text().notNull(),
     /** Its content on the core storage. */
     storedFileId: text().notNull(),
-    /**
-     * Its copy in Claude's Files API, once a conversation of the project was given it: new
-     * content is given again. It goes with the file.
-     */
-    claudeFileId: text(),
     name: text().notNull(),
     contentType: text().notNull(),
     /** In bytes. */

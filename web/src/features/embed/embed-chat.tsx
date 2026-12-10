@@ -42,7 +42,7 @@ const FOLLOW_SLACK_PX = 32;
 export interface EmbedChatProps {
   /** The tab's conversation; none for a new one, which its first message starts. */
   conversation?: Conversation;
-  /** Claude is set up: messages can be sent. */
+  /** Melious is set up: messages can be sent. */
   canSend: boolean;
   /** The page the messages are written from, and how its actions run. */
   page?: TurnPage;

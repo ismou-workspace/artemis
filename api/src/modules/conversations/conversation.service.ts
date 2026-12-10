@@ -40,8 +40,7 @@ export interface ConversationServiceOptions {
 /**
  * The conversations of each account, read and arranged by their owner only: the version
  * shown, renamed, moved into a project or out of it, deleted with their files; temporary ones
- * deleted once no page showed them for an hour. (Their code execution container expires at
- * Anthropic on its own.)
+ * deleted once no page showed them for an hour.
  */
 export function createConversationService({
   conversations,

@@ -14,8 +14,9 @@ import type { PreferencesService } from '../preferences/preferences.service';
 import type { ProjectService } from '../projects/project.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
+import type { MeliousGateway } from '../melious/melious.gateway';
 import { createAnswerWriter } from './answer-writer';
-import type { AnthropicClient } from './anthropic.client';
+import type { MeliousClient } from './melious.client';
 import { createConversationNaming } from './conversation-naming';
 import type { Asker, Job } from './turn-job';
 import { createTurnMessages, type TurnInput } from './turn-messages';
@@ -40,7 +41,6 @@ export interface TurnServiceOptions {
     | 'findMany'
     | 'content'
     | 'keep'
-    | 'setClaudeFileId'
     | 'findByName'
     | 'freeName'
   >;
@@ -49,11 +49,9 @@ export interface TurnServiceOptions {
   memory: Pick<MemoryService, 'enabledFor' | 'run' | 'atStart'>;
   skills: Pick<SkillService, 'forConversation' | 'usable'>;
   openai: Pick<OpenAiGateway, 'drawImage'>;
-  projects: Pick<
-    ProjectService,
-    'getOwned' | 'find' | 'filesOf' | 'content' | 'save' | 'setClaudeFileId'
-  >;
-  anthropic: AnthropicClient;
+  projects: Pick<ProjectService, 'getOwned' | 'find' | 'filesOf' | 'content' | 'save'>;
+  melious: MeliousClient;
+  meliousGateway: Pick<MeliousGateway, 'tools' | 'executeTool'>;
   turns: TurnRegistry;
   /** The core's entities, for the person asking. */
   entities: EntityGateway;
@@ -63,15 +61,21 @@ export interface TurnServiceOptions {
 /**
  * Answers: a message people send (or edit), or an answer written again. The messages are saved
  * at once (`createTurnMessages`) and the answer written in the background (`createAnswerWriter`),
- * its message prepared for Claude first (`createTurnPreparation`); clients follow it through the
+ * its message prepared for Melious first (`createTurnPreparation`); clients follow it through the
  * turn registry.
  */
 export function createTurnService(options: TurnServiceOptions) {
   const { conversations, messages, settings, turns } = options;
-  const turnMessages = createTurnMessages(options);
+  const turnMessages = createTurnMessages({ ...options, melious: options.meliousGateway });
   const preparation = createTurnPreparation(options);
-  const naming = createConversationNaming(options);
-  const writer = createAnswerWriter({ ...options, preparation, naming });
+  const naming = createConversationNaming({ ...options, melious: options.melious });
+  const writer = createAnswerWriter({
+    ...options,
+    meliousClient: options.melious,
+    melious: options.meliousGateway,
+    preparation,
+    naming,
+  });
 
   return {
     /**
@@ -80,11 +84,12 @@ export function createTurnService(options: TurnServiceOptions) {
      * client chose.
      */
     async start(asker: Asker, conversationId: string, input: TurnInput): Promise<FollowableTurn> {
-      const apiKey = settings.get('anthropic').key;
-      const record = conversations.find(conversationId);
+      const apiKey = settings.get('melious').key;
+      let record = conversations.find(conversationId);
       if (record) {
         if (record.accountId !== asker.accountId) throw conversationNotFound();
         if (turns.isRunning(record.id)) throw turnRunning();
+        record = await turnMessages.migrateLegacyConversation(record, asker, apiKey);
       } else if (input.kind !== 'message' || input.parentId !== null) {
         throw conversationNotFound();
       } else if (!NewConversationIdSchema.safeParse(conversationId).success) {
@@ -100,6 +105,7 @@ export function createTurnService(options: TurnServiceOptions) {
         record,
         input,
         attachedEntities,
+        apiKey,
       );
       const now = new Date();
       conversations.update(conversation.id, {

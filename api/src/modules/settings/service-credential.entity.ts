@@ -5,7 +5,7 @@ import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
  * service at most. Keys never leave the server (administrators see their last characters only).
  */
 export const serviceCredentials = sqliteTable('service_credentials', {
-  /** The service (`Service`): `anthropic`, `brave` or `groq`. */
+  /** The service key, including legacy names removed during startup. */
   service: text().primaryKey(),
   /** Its key, sealed (`SecretBox`): never in the clear. */
   key: text().notNull(),

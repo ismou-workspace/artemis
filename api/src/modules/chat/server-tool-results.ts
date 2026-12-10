@@ -20,16 +20,16 @@ export function shorten(text: string, limit = MAX_OUTPUT_SHOWN): string {
   return `${text.slice(0, half)}\n… (${text.length - limit} characters left out) …\n${text.slice(-half)}`;
 }
 
-/** What one of Claude's own tools gave, from its result block. */
+/** What one of Melious's own tools gave, from its result block. */
 export interface ServerToolOutcome {
   /** The call it answers (`server_tool_use.id`). */
   toolUseId: string;
   output: ToolResult;
-  /** The files it made, in Claude's Files API: Artemis keeps them with the conversation. */
+  /** The files it made, in Melious's Files API: Artemis keeps them with the conversation. */
   madeFileIds: string[];
 }
 
-/** Why a tool of Claude's failed, as Anthropic says it (`max_uses_exceeded`: "max uses exceeded"). */
+/** Why a tool of Melious's failed, as Anthropic says it (`max_uses_exceeded`: "max uses exceeded"). */
 const failure = (code: string, message?: string | null): ToolResult => ({
   ...NO_RESULT,
   error: message || code.replaceAll('_', ' '),
@@ -42,8 +42,8 @@ function printed(stdout: string, stderr: string): string | null {
 }
 
 /**
- * What came of a call of one of Claude's tools (the web, code execution), from the block that
- * answers it; `undefined` for any other block. Anthropic ran it: Claude has its result already.
+ * What came of a call of one of Melious's tools (the web, code execution), from the block that
+ * answers it; `undefined` for any other block. Anthropic ran it: Melious has its result already.
  */
 export function serverToolOutcome(block: ContentBlock): ServerToolOutcome | undefined {
   const toolUseId = 'tool_use_id' in block ? block.tool_use_id : '';
@@ -90,7 +90,7 @@ export function serverToolOutcome(block: ContentBlock): ServerToolOutcome | unde
       if (content.type === 'code_execution_tool_result_error') {
         return outcome(failure(content.error_code));
       }
-      // Code filtering what Claude found on the web keeps its output to itself.
+      // Code filtering what Melious found on the web keeps its output to itself.
       if (content.type !== 'code_execution_result') return outcome(NO_RESULT);
       return outcome(
         {

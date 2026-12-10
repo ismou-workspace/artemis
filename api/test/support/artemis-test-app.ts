@@ -23,26 +23,23 @@ export const CORE_URL = 'http://localhost:4000';
 export const ADA = { id: '0a7d3c52-6f1e-4b8a-9c2d-1e4f5a6b7c8d', name: 'Ada Lovelace' };
 export const GRACE = { id: '5c1e9b7a-2d4f-4e6a-8b0c-9d8e7f6a5b4c', name: 'Grace Hopper' };
 
-/** A page a text of Claude's cites, found by its web search. */
+/** A page Melious cites, found by its web search. */
 export interface ScriptedCitation {
   url: string;
   title: string;
 }
 
-/** A block of Claude's message, as the fake Claude writes it. */
+/** A block in a scripted Melious response. */
 export type ScriptedBlock =
   | { type: 'text'; text: string; citations?: ScriptedCitation[] }
   | { type: 'thinking'; thinking: string }
-  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
-  | { type: 'server_tool_use'; id: string; name: string; input: Record<string, unknown> }
-  /** The result of one of Claude's own tools, which comes whole (`web_search_tool_result`…). */
-  | { type: 'result'; block: { type: string; tool_use_id: string; content: unknown } };
+  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> };
 
-/** One message the fake Claude answers with. */
+/** One message Melious answers with. */
 export interface ScriptedMessage {
   blocks: ScriptedBlock[];
-  stopReason?: 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal' | 'pause_turn';
-  /** What its prompt took, in tokens (fresh, read from the cache, written to it): 10 fresh by default. */
+  stopReason?: 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal';
+  /** What its prompt took in tokens (10 input tokens by default). */
   usage?: {
     input_tokens: number;
     cache_read_input_tokens?: number;
@@ -50,23 +47,6 @@ export interface ScriptedMessage {
   };
   /** Holds the stream after its first block until this settles (a test stopping it). */
   hold?: Promise<void>;
-}
-
-/** The container the fake Claude starts when a request names none, unless a test sets another. */
-export const NEW_CONTAINER = 'container_new';
-
-/** The container a request names (alone, or with its skills); none for a new one. */
-export function containerIdOf(request: Record<string, unknown> | undefined): string | undefined {
-  const container = request?.container;
-  if (typeof container === 'string') return container;
-  const id = (container as { id?: unknown } | undefined)?.id;
-  return typeof id === 'string' ? id : undefined;
-}
-
-/** The skills a request loads in its container. */
-export function skillsOf(request: Record<string, unknown> | undefined): unknown[] {
-  const container = request?.container as { skills?: unknown[] } | string | undefined;
-  return typeof container === 'object' ? (container.skills ?? []) : [];
 }
 
 function citationOf({ url, title }: ScriptedCitation) {
@@ -79,11 +59,10 @@ function citationOf({ url, title }: ScriptedCitation) {
   };
 }
 
-/** The server-sent events of a Claude message, as the Messages API streams them. */
+/** A Melious Messages API-compatible event stream. */
 function messageEvents(
   { blocks, stopReason = 'end_turn', usage = { input_tokens: 10 } }: ScriptedMessage,
   model: string,
-  container: string,
 ) {
   const events: [string, unknown][] = [
     [
@@ -96,7 +75,6 @@ function messageEvents(
           role: 'assistant',
           model,
           content: [],
-          container: null,
           stop_reason: null,
           stop_sequence: null,
           usage: { ...usage, output_tokens: 0 },
@@ -126,18 +104,13 @@ function messageEvents(
         delta(index, { type: 'signature_delta', signature: `signature-${index}` });
         break;
       case 'tool_use':
-      case 'server_tool_use':
         start(index, {
           type: block.type,
           id: block.id,
           name: block.name,
           input: {},
-          ...(block.type === 'server_tool_use' && { caller: { type: 'direct' } }),
         });
         delta(index, { type: 'input_json_delta', partial_json: JSON.stringify(block.input) });
-        break;
-      case 'result':
-        start(index, { caller: { type: 'direct' }, ...block.block });
         break;
     }
     events.push(['content_block_stop', { type: 'content_block_stop', index }]);
@@ -149,7 +122,6 @@ function messageEvents(
       delta: {
         stop_reason: stopReason,
         stop_sequence: null,
-        container: { id: container, expires_at: '2027-01-05T00:00:00Z', skills: null },
       },
       usage: { output_tokens: 20 },
     },
@@ -158,171 +130,94 @@ function messageEvents(
   return events;
 }
 
-/** A file of the fake Files API. */
-interface ClaudeFile {
-  name: string;
-  type: string;
-  content: Uint8Array;
-  /** Made by Claude's code execution tool: only those download. */
-  downloadable: boolean;
-}
-
-const fileMetadata = (id: string, file: ClaudeFile) => ({
-  id,
-  type: 'file',
-  filename: file.name,
-  mime_type: file.type,
-  size_bytes: file.content.byteLength,
-  created_at: '2026-12-06T00:00:00Z',
-  downloadable: file.downloadable,
-});
-
 /**
- * The fake Claude: it answers each request with the next scripted message, and keeps the
- * files of its Files API.
+ * The fake Melious API: it answers each request with the next scripted message and hosted tool
+ * result.
  */
-function createFakeClaude() {
+function createFakeMelious() {
   const state = {
     script: [] as ScriptedMessage[],
     /** The body of every request of an answer, in order. */
     requests: [] as Record<string, unknown>[],
     title: 'Analytical engines' as string | undefined,
-    /** Whether Claude refuses Artemis's key. */
+    /** Whether Melious refuses Artemis's key on a Messages request. */
     refuses: false,
-    /** Whether Claude refuses to load skills (another workspace's). */
-    refusesSkills: false,
-    /** The container a request naming none gets. */
-    container: NEW_CONTAINER,
-    /** Containers that expired: a request naming one is refused. */
-    expired: new Set<string>(),
-    /** The files of its Files API, by id: those Artemis gave, those Claude made. */
-    files: new Map<string, ClaudeFile>(),
-    /** The files Artemis deleted. */
-    deleted: [] as string[],
-    /** The skills of its Skills API, by id: each version's file names, in order. */
-    skills: new Map<string, { id: string; files: string[] }[]>(),
-    /** The skills Artemis deleted. */
-    deletedSkills: [] as string[],
-  };
-
-  /** Claude's Skills API: skills uploaded (a new one, a new version), listed, deleted. */
-  const skillsApi = async (url: URL, init: RequestInit | undefined): Promise<Response> => {
-    const [, , , skillId, versions, versionId] = url.pathname.split('/');
-    const method = init?.method ?? 'GET';
-    const uploaded = async () => {
-      const form = init?.body as FormData;
-      return [...form.values()].flatMap((value) => (value instanceof File ? [value.name] : []));
-    };
-    if (!skillId && method === 'POST') {
-      const id = `skill_${randomUUID()}`;
-      const version = { id: `version_${randomUUID()}`, files: await uploaded() };
-      state.skills.set(id, [version]);
-      return Response.json({
-        id,
-        type: 'skill',
-        display_name: 'skill',
-        latest_version_id: version.id,
-        source: { type: 'custom' },
-        created_at: '2026-12-06T00:00:00Z',
-        updated_at: '2026-12-06T00:00:00Z',
-      });
-    }
-    const skill = skillId ? state.skills.get(skillId) : undefined;
-    if (!skillId || !skill) {
-      return Response.json(
-        { type: 'error', error: { type: 'not_found_error', message: 'Skill not found.' } },
-        { status: 404 },
-      );
-    }
-    if (versions && method === 'POST') {
-      const version = { id: `version_${randomUUID()}`, files: await uploaded() };
-      skill.push(version);
-      return Response.json({ id: version.id, type: 'skill_version', skill_id: skillId });
-    }
-    if (versions && method === 'GET') {
-      return Response.json({
-        data: skill.map((version) => ({ id: version.id, type: 'skill_version' })),
-        next_page: null,
-      });
-    }
-    if (versions && versionId && method === 'DELETE') {
-      state.skills.set(
-        skillId,
-        skill.filter((version) => version.id !== versionId),
-      );
-      return Response.json({ id: versionId, type: 'skill_version_deleted' });
-    }
-    if (method === 'DELETE') {
-      if (skill.length > 0) {
-        return Response.json(
-          {
-            type: 'error',
-            error: { type: 'invalid_request_error', message: 'Delete its versions first.' },
-          },
-          { status: 400 },
-        );
-      }
-      state.skills.delete(skillId);
-      state.deletedSkills.push(skillId);
-      return Response.json({ id: skillId, type: 'skill_deleted' });
-    }
-    return Response.json({ id: skillId, type: 'skill' });
-  };
-
-  /** A file Claude made with its code execution tool: its id, for a scripted result. */
-  const made = (name: string, type: string, text: string): string => {
-    const id = `file_${randomUUID()}`;
-    state.files.set(id, {
-      name,
-      type,
-      content: new TextEncoder().encode(text),
-      downloadable: true,
-    });
-    return id;
-  };
-
-  const filesApi = async (url: URL, init: RequestInit | undefined): Promise<Response> => {
-    const [, , , id, content] = url.pathname.split('/');
-    const method = init?.method ?? 'GET';
-    if (!id && method === 'POST') {
-      const form = init?.body as FormData;
-      const file = form.get('file') as File;
-      const uploaded = `file_${randomUUID()}`;
-      state.files.set(uploaded, {
-        name: file.name,
-        type: file.type,
-        content: new Uint8Array(await file.arrayBuffer()),
-        downloadable: false,
-      });
-      return Response.json(fileMetadata(uploaded, state.files.get(uploaded) as ClaudeFile));
-    }
-    const file = id ? state.files.get(id) : undefined;
-    if (!id || !file) {
-      return Response.json(
-        { type: 'error', error: { type: 'not_found_error', message: 'File not found.' } },
-        { status: 404 },
-      );
-    }
-    if (method === 'DELETE') {
-      state.files.delete(id);
-      state.deleted.push(id);
-      return Response.json({ id, type: 'file_deleted' });
-    }
-    if (content)
-      return new Response(Buffer.from(file.content), { headers: { 'content-type': file.type } });
-    return Response.json(fileMetadata(id, file));
+    transcription: 'Hello Artemis.',
+    refusesTranscription: false,
+    transcriptions: [] as { authorization: string | null; form: FormData }[],
+    toolError: null as string | null,
+    toolResult: undefined as unknown,
+    toolExecutions: [] as { slug: string; parameters: Record<string, unknown> }[],
   };
 
   const fetch = (async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
+    if (url.pathname === '/v1/tools/openai') {
+      return Response.json({
+        data: [
+          {
+            slug: 'web-search',
+            type: 'function',
+            function: {
+              name: 'web_search',
+              description: 'Search the web.',
+              parameters: { type: 'object', properties: { query: { type: 'string' } } },
+            },
+          },
+          {
+            slug: 'scrape-url',
+            type: 'function',
+            function: {
+              name: 'scrape_url',
+              description: 'Read a web page.',
+              parameters: { type: 'object', properties: { url: { type: 'string' } } },
+            },
+          },
+          {
+            slug: 'code-execution',
+            type: 'function',
+            function: {
+              name: 'code_execution',
+              description: 'Run code.',
+              parameters: { type: 'object', properties: { code: { type: 'string' } } },
+            },
+          },
+        ],
+      });
+    }
+    if (url.pathname.startsWith('/v1/tools/') && url.pathname.endsWith('/execute')) {
+      const { parameters } = JSON.parse(String(init?.body)) as {
+        parameters: Record<string, unknown>;
+      };
+      const slug = url.pathname.split('/')[3] ?? '';
+      state.toolExecutions.push({ slug, parameters });
+      return Response.json({
+        success: state.toolError === null,
+        result:
+          state.toolResult ??
+          (slug === 'code-execution'
+            ? { stdout: 'Written.', stderr: '', return_code: 0 }
+            : [{ title: 'Charles Babbage', url: 'https://example.org/babbage' }]),
+        error: state.toolError,
+      });
+    }
+    if (url.pathname === '/v1/audio/transcriptions') {
+      if (state.refusesTranscription) {
+        return Response.json({ error: { message: 'invalid API key' } }, { status: 401 });
+      }
+      const form = init?.body as FormData;
+      state.transcriptions.push({
+        authorization: new Headers(init?.headers).get('authorization'),
+        form,
+      });
+      return Response.json({ text: ` ${state.transcription} ` });
+    }
     if (state.refuses) {
       return Response.json(
         { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } },
         { status: 401 },
       );
     }
-    if (url.pathname.startsWith('/v1/files')) return filesApi(url, init);
-    if (url.pathname.startsWith('/v1/skills')) return skillsApi(url, init);
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     const signal = init?.signal ?? undefined;
     if (!body.stream) {
@@ -339,28 +234,9 @@ function createFakeClaude() {
       });
     }
     state.requests.push(body);
-    if (state.refusesSkills && skillsOf(body).length > 0) {
-      return Response.json(
-        {
-          type: 'error',
-          error: { type: 'invalid_request_error', message: 'Skill not found in this workspace.' },
-        },
-        { status: 400 },
-      );
-    }
-    const container = containerIdOf(body) ?? state.container;
-    if (state.expired.has(container)) {
-      return Response.json(
-        {
-          type: 'error',
-          error: { type: 'invalid_request_error', message: `Container ${container} has expired.` },
-        },
-        { status: 400 },
-      );
-    }
     const message = state.script.shift() ?? { blocks: [{ type: 'text', text: 'Done.' }] };
     const encoder = new TextEncoder();
-    const events = messageEvents(message, String(body.model), container);
+    const events = messageEvents(message, String(body.model));
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         const abort = () => controller.error(new DOMException('Aborted', 'AbortError'));
@@ -382,7 +258,7 @@ function createFakeClaude() {
     return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
   }) as typeof globalThis.fetch;
 
-  return { state, fetch, made };
+  return { state, fetch };
 }
 
 /** The core storage, in memory. */
@@ -434,13 +310,16 @@ export interface WebPage {
 
 export interface ArtemisTestOptions {
   /** The services the environment names the keys of, set from the start. */
-  services?: { anthropic?: boolean; brave?: boolean; groq?: boolean; openai?: boolean };
+  services?: {
+    melious?: boolean;
+    brave?: boolean;
+    openai?: boolean;
+  };
 }
 
 /**
- * Artemis with a test core, the core storage in memory, and fake outside services: Claude
- * answering from a script (with its Files and Skills APIs), Brave Search, Groq, OpenAI and the
- * open web answering what each test says.
+ * Artemis with a test core, the core storage in memory, and fake outside services: Melious,
+ * Brave Search, OpenAI and the open web answering what each test says.
  */
 /**
  * The UI message chunks of an answer's stream, `[DONE]` and heartbeats left out: all of them, or
@@ -473,7 +352,7 @@ export async function readChunks(
   }
 }
 
-export function createArtemisTest({ services = { anthropic: true } }: ArtemisTestOptions = {}) {
+export function createArtemisTest({ services = { melious: true } }: ArtemisTestOptions = {}) {
   const { database } = openArtemisDatabase({
     databasePath: IN_MEMORY_DATABASE,
     migrationsFolder: resolve(import.meta.dirname, '../../drizzle'),
@@ -483,15 +362,14 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     DATABASE_PATH: IN_MEMORY_DATABASE,
     CORE_URL,
     WEB_ROOT: 'missing-web-build',
-    ...(services.anthropic && { ANTHROPIC_API_KEY: 'sk-ant-test-key-1234' }),
+    ...(services.melious && { MELIOUS_API_KEY: 'melious-test-key-1234' }),
     ...(services.brave && { BRAVE_API_KEY: 'brave-test-key-9012' }),
-    ...(services.groq && { GROQ_API_KEY: 'gsk-test-key-3456' }),
     ...(services.openai && { OPENAI_API_KEY: 'sk-openai-test-key-7890' }),
   });
   const secrets = createSecretBox(loadSecretKey({ databasePath: IN_MEMORY_DATABASE }));
   const entities = createFakeEntityCore();
   const core = createTestCore({ coreUrl: CORE_URL, appId: 'artemis', routes: entities.routes });
-  const claude = createFakeClaude();
+  const melious = createFakeMelious();
   const memory = createMemoryStorage();
 
   const brave = {
@@ -517,28 +395,8 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     }) as typeof globalThis.fetch,
   };
 
-  /** Groq: it hears `text` in every recording, and keeps what it was sent. */
-  const groq = {
-    text: 'Hello Artemis.',
-    /** Whether Groq refuses Artemis's key. */
-    refuses: false,
-    requests: [] as { authorization: string | null; form: FormData }[],
-    fetch: (async (_input, init) => {
-      const authorization = new Headers(init?.headers).get('authorization');
-      groq.requests.push({ authorization, form: init?.body as FormData });
-      if (groq.refuses) {
-        return Response.json({ error: { message: 'Invalid API Key' } }, { status: 401 });
-      }
-      return Response.json({ text: ` ${groq.text} ` });
-    }) as typeof globalThis.fetch,
-  };
-
-  /**
-   * OpenAI: it hears `text` in every recording, draws `picture` (PNG bytes) for every prompt,
-   * and keeps what it was sent.
-   */
+  /** OpenAI: it draws `picture` (PNG bytes) for every prompt, and keeps what it was sent. */
   const openai = {
-    text: 'Bonjour Artemis.',
     picture: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]),
     /** Whether OpenAI refuses Artemis's key. */
     refuses: false,
@@ -555,7 +413,6 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
           { status: 401 },
         );
       }
-      if (url.endsWith('/audio/transcriptions')) return Response.json({ text: ` ${openai.text} ` });
       return Response.json({
         data: [{ b64_json: Buffer.from(openai.picture).toString('base64') }],
       });
@@ -581,9 +438,8 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     secrets,
     fetch: core.fetch,
     storage: memory.storage,
-    anthropicFetch: claude.fetch,
+    meliousFetch: melious.fetch,
     braveFetch: brave.fetch,
-    groqFetch: groq.fetch,
     openaiFetch: openai.fetch,
     webFetch: web.fetch,
   });
@@ -694,11 +550,8 @@ export function createArtemisTest({ services = { anthropic: true } }: ArtemisTes
     /** The core's entities: types, providers, entities, and the calls Artemis made. */
     entities,
     database,
-    claude: claude.state,
-    /** Makes a file as Claude's code execution tool does: its id, for a scripted result. */
-    claudeMade: claude.made,
+    melious: melious.state,
     brave,
-    groq,
     openai,
     web,
     storage: memory.files,

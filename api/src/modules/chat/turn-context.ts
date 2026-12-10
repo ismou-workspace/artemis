@@ -6,14 +6,14 @@ import {
 import type { Attachment } from '../conversations/message-content';
 import type { MemoryAtStart } from '../memory/memory.service';
 
-/** A file as Claude is told of it. */
+/** A file as Melious is told of it. */
 interface DescribedFile {
   name: string;
   contentType: string;
   size: number;
 }
 
-/** The project a conversation is in, as Claude is told it. */
+/** The project a conversation is in, as Melious is told it. */
 export interface TurnProject {
   name: string;
   instructions: string;
@@ -74,7 +74,7 @@ const describe = ({ name, contentType, size }: DescribedFile) =>
   `"${name}" (${contentType}, ${sizeOf(size)})`;
 
 /**
- * What Claude is told along with a person's message, below it: when it is, what works, the
+ * What Melious is told along with a person's message, below it: when it is, what works, the
  * files attached, the project of the conversation, and, as it starts, the person's memory.
  */
 export function turnContext({
@@ -94,9 +94,11 @@ export function turnContext({
   ];
   if (memory && remembered) lines.push(...memoryLines(remembered));
   if (attachments.length > 0) {
-    lines.push('Attached files, each in your code execution container too:');
+    lines.push(
+      'Attached files (small UTF-8 text files and images are included in the message; other types are stored locally but unavailable to the model):',
+    );
     for (const { attachment, file } of attachments) {
-      const given = attachment.mode === 'file' ? '' : ': given above';
+      const given = attachment.mode === 'file' ? ' (not readable by the model)' : '';
       lines.push(`- ${describe(file)}${given}`);
     }
   }
@@ -108,7 +110,7 @@ export function turnContext({
       lines.push('<project_instructions>', instructions, '</project_instructions>');
     }
     if (project.files.length > 0) {
-      lines.push('Project files, in your code execution container as they are now:');
+      lines.push('Project files (supported text and image contents are included with the message):');
       for (const file of project.files) lines.push(`- ${describe(file)}`);
     }
   }
