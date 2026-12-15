@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --env-file=.env.development --env-file-if-exists=.env.local --watch --import tsx src/main.ts | pino-pretty",
-    "build": "ismou-bundle-server src/main.ts dist/server.mjs --external better-sqlite3",
+    "build": "ismou-bundle-server src/main.ts dist/server.mjs --external better-sqlite3 && node -e \"require('node:fs').cpSync('src/modules/chat/prompts', 'dist/prompts', { recursive: true })\"",
     "package": "ismou-pack-app .. ../dist",
     "start": "node --enable-source-maps dist/server.mjs",
     "db:generate": "drizzle-kit generate",
@@ -20,6 +20,7 @@
     "@ismou-workspace/server-kit": "catalog:",
     "ai": "catalog:",
     "better-sqlite3": "catalog:",
+    "diff": "catalog:",
     "drizzle-orm": "catalog:",
     "fflate": "catalog:",
     "hono": "catalog:",
