@@ -6,5 +6,7 @@ export const accountPreferences = sqliteTable('account_preferences', {
   accountId: text().primaryKey(),
   instructions: text().notNull(),
   memory: integer({ mode: 'boolean' }).notNull(),
+  /** Developer mode: an administrator sees the compacted spans of its conversations. */
+  developerMode: integer({ mode: 'boolean' }).notNull().default(false),
   updatedAt: integer({ mode: 'timestamp_ms' }).notNull(),
 });

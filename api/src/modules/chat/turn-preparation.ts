@@ -141,6 +141,29 @@ export function createTurnPreparation({
     },
 
     /**
+     * The system context of a message written now, in full: every block, none as a diff of an
+     * earlier one. It is what the first message sent after a compaction is given, since the
+     * messages its diffs refer to are no longer sent. Nothing is stored.
+     */
+    async fullContextOf(job: Job): Promise<string> {
+      const { conversation } = job;
+      const { context } = systemContextFor({
+        secret: conversation.secret ?? newSecret(),
+        now: new Date(),
+        user: {
+          name: job.asker.name,
+          email: job.asker.email,
+          administrator: job.asker.administrator,
+        },
+        identity: identityOf(conversation),
+        memory: memory.current(conversation.accountId),
+        entityTypes: await entityTypesOf(job),
+        page: undefined,
+        previous: { sent: undefined, memoryText: undefined },
+      });
+      return context;
+    },
+    /**
      * Keeps an entity file in the conversation's local storage for later model turns.
      */
     async giveEntityFile(job: Job, file: Omit<GivenFile, 'size'>, _signal: AbortSignal) {

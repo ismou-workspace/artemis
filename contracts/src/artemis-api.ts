@@ -47,6 +47,11 @@ export const ARTEMIS_API_PATHS = {
   turnWait: '/api/conversations/:conversationId/turn/waits/:waitId',
   /** PUT `BranchSelection` → `Conversation`: shows another version of a message. */
   branch: '/api/conversations/:conversationId/branch',
+  /**
+   * GET → `CompactionGroup[]`: the compacted spans of the version shown, for an administrator with
+   * developer mode on (403 otherwise).
+   */
+  compactions: '/api/conversations/:conversationId/compactions',
   /** POST multipart (`file`) → `ConversationFile`: a file to attach to the next message. */
   files: '/api/files',
   /** GET → the file's content: an attachment, or a file the assistant made. */
@@ -232,6 +237,14 @@ export const TOOL_NAMES = {
   deleteEntity: 'delete_entity',
   /** An action of the page the person writes from (the assistant's dock): run by that page. */
   pageAction: 'page_action',
+  /** Finds earlier summaries of a conversation whose earlier turns were compacted. */
+  searchSummaries: 'search_summaries',
+  /** The full text of one summary, with what its turns did. */
+  readSummary: 'read_summary',
+  /** Finds the verbatim text of compacted turns. */
+  searchTurns: 'search_turns',
+  /** The verbatim text of compacted turns, by id. */
+  readTurns: 'read_turns',
 } as const;
 
 /** How long a change waits for the person to confirm it: unconfirmed, it is refused. */
@@ -395,9 +408,50 @@ export const PreferencesSchema = z.object({
   instructions: z.string(),
   /** Whether the assistant remembers what the account tells it, across conversations. */
   memory: z.boolean(),
+  /**
+   * Developer mode, for an administrator of the platform's apps: their conversations show where
+   * each compacted span of turns is, and what it holds. Off unless they turn it on.
+   */
+  developerMode: z.boolean(),
 });
 
 export type Preferences = z.infer<typeof PreferencesSchema>;
+
+/** One tool call of a compacted span: what it was given, and how it ended. */
+export const CompactionLedgerEntrySchema = z.object({
+  /** The turn's ordinal on the version the span was made on. */
+  turn: z.number().int().positive(),
+  tool: z.string(),
+  input: z.string(),
+  /** `done`, `failed: …`, or `attached` for a file the person sent. */
+  outcome: z.string(),
+});
+
+export type CompactionLedgerEntry = z.infer<typeof CompactionLedgerEntrySchema>;
+
+/**
+ * A span of turns the model no longer sees verbatim: summarised, and kept as the summary. Shown to
+ * administrators in developer mode.
+ */
+export const CompactionGroupSchema = z.object({
+  /** Its short id, as the model names it (`s-` and five characters). */
+  id: z.string(),
+  /** The last message of the span: the group ends after it. */
+  endMessageId: z.string(),
+  firstTurn: z.number().int().positive(),
+  lastTurn: z.number().int().positive(),
+  small: z.string(),
+  detailed: z.string(),
+  keywords: z.array(z.string()),
+  ledger: z.array(CompactionLedgerEntrySchema),
+  /** The model that wrote the summary. */
+  model: z.string(),
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  createdAt: z.iso.datetime(),
+});
+
+export type CompactionGroup = z.infer<typeof CompactionGroupSchema>;
 
 export const PreferencesInputSchema = PreferencesSchema.extend({
   instructions: z.string().trim().max(MAX_INSTRUCTIONS_LENGTH),

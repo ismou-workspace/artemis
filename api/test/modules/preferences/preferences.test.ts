@@ -10,6 +10,7 @@ import { answerOf, metadataOf } from '../../support/ui-messages';
 const CHANGED: Preferences = {
   instructions: 'Answer in short sentences.',
   memory: false,
+  developerMode: false,
 };
 
 describe('preferences', () => {
@@ -19,7 +20,7 @@ describe('preferences', () => {
     const read = async (cookie: string) =>
       (await (await test.call('GET', ARTEMIS_API_PATHS.preferences, cookie)).json()) as Preferences;
 
-    expect(await read(ada)).toEqual({ instructions: '', memory: true });
+    expect(await read(ada)).toEqual({ instructions: '', memory: true, developerMode: false });
 
     const saved = await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
       ...CHANGED,
@@ -27,7 +28,11 @@ describe('preferences', () => {
     });
     expect(saved.status).toBe(200);
     // Memory is always on: only the instructions are kept.
-    const kept: Preferences = { instructions: CHANGED.instructions, memory: true };
+    const kept: Preferences = {
+      instructions: CHANGED.instructions,
+      memory: true,
+      developerMode: false,
+    };
     expect(await saved.json()).toEqual(kept);
     expect(await read(ada)).toEqual(kept);
     expect((await read(test.signedIn(GRACE))).instructions).toBe('');

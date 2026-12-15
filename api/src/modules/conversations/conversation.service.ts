@@ -27,6 +27,8 @@ export const conversationNotFound = () =>
 export const turnRunning = () =>
   new HTTPException(409, { message: 'An answer is being written: wait for it, or stop it.' });
 
+import type { CompactionService } from '../compaction/compaction.service';
+
 /** An agent's conversation is changed through its agent only. */
 const agentConversation = () =>
   new HTTPException(400, {
@@ -38,6 +40,7 @@ export interface ConversationServiceOptions {
   messages: MessageRepository;
   files: Pick<ConversationFileService, 'findMany' | 'deleteByConversation'>;
   turns: Pick<TurnRegistry, 'isRunning' | 'stop'>;
+  compaction: Pick<CompactionService, 'deleteByConversation'>;
 }
 
 /**
@@ -50,6 +53,7 @@ export function createConversationService({
   messages,
   files,
   turns,
+  compaction,
 }: ConversationServiceOptions) {
   const summaryOf = (listing: ConversationListing): ConversationSummary => ({
     ...listing,
@@ -110,6 +114,7 @@ export function createConversationService({
   async function remove(record: ConversationRecord): Promise<void> {
     await turns.stop(record.id);
     messages.deleteByConversation(record.id);
+    compaction.deleteByConversation(record.id);
     conversations.delete(record.id);
     await files.deleteByConversation(record.id);
   }

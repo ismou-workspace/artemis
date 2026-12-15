@@ -6,6 +6,16 @@ import type {
 } from '@anthropic-ai/sdk/resources/messages';
 import type { ToolResult } from '@ismou-workspace/artemis-contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
+import type {
+  CompactionScope,
+  CompactionService,
+  CompactionState,
+} from '../compaction/compaction.service';
+import {
+  estimateMessagesTokens,
+  estimateTokens,
+  HARD_CEILING_TOKENS,
+} from '../compaction/compaction-policy';
 import { type AssistantPart, partOfBlock } from '../conversations/answer-parts';
 import type { ConversationRepository } from '../conversations/conversation.repository';
 import type {
@@ -14,7 +24,6 @@ import type {
   MessageRepository,
 } from '../conversations/message.repository';
 import type { AnswerContent, AnswerStep, BlockTime } from '../conversations/message-content';
-import { createMessageTree } from '../conversations/message-tree';
 import type { EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
@@ -33,7 +42,8 @@ import {
   timedBlocks,
   untilAborted,
 } from './answer-blocks';
-import { historyFor } from './conversation-history';
+import { type ChatTool, compactionTools } from './chat-tools';
+import { type CompactedHistory, historyFor } from './conversation-history';
 import type { ConversationNaming } from './conversation-naming';
 import type { EntityToolsOptions } from './entity-tool-runner';
 import type { LocalMessageFile } from './file-content';
@@ -61,6 +71,23 @@ const MAX_REQUESTS_PER_ANSWER = 40;
 
 type AnswerEnd = { status: 'complete' | 'stopped' | 'failed'; error: string | null };
 
+/** What an answer says when the conversation no longer fits the model's window. */
+const TOO_LONG = 'This conversation is too long for the model: start a new one.';
+
+/** The request has no room left: the prompt would fill the window, the answer's room included. */
+class ContextLimitError extends Error {}
+
+/**
+ * What one request of an answer is given: the path it goes on (from the first message sent
+ * verbatim), its tools, and the compacted history before that message, when there is one.
+ */
+interface View {
+  path: readonly MessageRecord[];
+  tools: ChatTool[];
+  compacted?: CompactedHistory;
+  scope?: CompactionScope;
+}
+
 type ToolPart = Extract<AssistantPart, { kind: 'tool' }>;
 
 /** Where one request of an answer stands, as it streams. */
@@ -75,7 +102,7 @@ interface Streaming {
 
 export interface AnswerWriterOptions {
   conversations: Pick<ConversationRepository, 'find' | 'update'>;
-  messages: Pick<MessageRepository, 'listByConversation' | 'updateAnswer'>;
+  messages: Pick<MessageRepository, 'updateAnswer'>;
   files: Pick<ConversationFileService, 'content' | 'findByName' | 'findMany' | 'freeName' | 'keep'>;
   settings: Pick<ServiceSettingsService, 'get' | 'find' | 'capabilities'>;
   memory: Pick<MemoryService, 'run'>;
@@ -86,6 +113,7 @@ export interface AnswerWriterOptions {
   entities: EntityGateway;
   preparation: TurnPreparation;
   naming: ConversationNaming;
+  compaction: Pick<CompactionService, 'stateOf' | 'scopeOf' | 'memoryBlockOf' | 'schedule'>;
   logger: Logger;
 }
 
@@ -105,21 +133,45 @@ export function createAnswerWriter({
   entities,
   preparation,
   naming,
+  compaction,
   logger,
 }: AnswerWriterOptions) {
+  /**
+   * The view of a path: from its first message sent verbatim, with the compacted history before
+   * it, and the compaction tools, when the path has a chunk. Without one, the path is whole.
+   */
+  async function viewOf(job: Job, state: CompactionState): Promise<View> {
+    const { conversation } = job;
+    const first = state.path[state.keptFrom];
+    if (!state.active || !first) {
+      return { path: state.path, tools: conversation.tools };
+    }
+    return {
+      path: state.path.slice(state.keptFrom),
+      tools: [...conversation.tools, ...compactionTools()],
+      compacted: {
+        firstKept: first.id,
+        context: await preparation.fullContextOf(job),
+        prefix: compaction.memoryBlockOf(state),
+      },
+      scope: compaction.scopeOf(state),
+    };
+  }
+
   /**
    * One request to Melious, streamed to the pages following the turn. Returns the whole
    * message; cut short, it throws, with what was written kept in `streaming.partial`.
    */
   async function request(
     job: Job,
-    path: readonly MessageRecord[],
+    view: View,
     steps: readonly AnswerStep[],
     parts: AssistantPart[],
     handle: TurnHandle,
     streaming: Streaming,
   ): Promise<MeliousMessage> {
     const { conversation, answer } = job;
+    const { path } = view;
     const conversationFileIds = new Set(
       path.flatMap((message) =>
         message.author === 'person'
@@ -139,17 +191,19 @@ export function createAnswerWriter({
         content: await files.content(file),
       });
     }
+    const system = systemPromptWithSkills(
+      conversation.systemPrompt,
+      skills.usable(conversation.skills),
+    );
+    const history = historyFor(path, steps, localFiles, view.compacted);
+    const size =
+      estimateTokens(system) +
+      estimateTokens(JSON.stringify(view.tools)) +
+      estimateMessagesTokens(history);
+    if (size > HARD_CEILING_TOKENS) throw new ContextLimitError(TOO_LONG);
     const stream = meliousClient.stream(
       job.apiKey,
-      {
-        model: answer.model,
-        system: systemPromptWithSkills(
-          conversation.systemPrompt,
-          skills.usable(conversation.skills),
-        ),
-        tools: conversation.tools,
-        messages: historyFor(path, steps, localFiles),
-      },
+      { model: answer.model, system, tools: view.tools, messages: history },
       handle.signal,
     );
     const { times, outputs } = streaming;
@@ -282,10 +336,10 @@ export function createAnswerWriter({
         if (!job.person.content.context) {
           await untilAborted(preparation.prepare(job, handle.signal), handle.signal);
         }
-        // The version answered, read again: the person's message has its context now.
-        const path = createMessageTree(messages.listByConversation(conversation.id)).pathTo(
-          job.person.id,
-        );
+        end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
+        // One tool runner per answer: its state (confirmations given for the answer) lasts across
+        // its requests. The compacted history is read as each request is made.
+        let view: { activeId: string | undefined; value: View } | undefined;
         const tools = createToolRunner({
           memory,
           files,
@@ -297,12 +351,17 @@ export function createAnswerWriter({
           accountId: conversation.accountId,
           conversationId: conversation.id,
           entities: entityToolsFor(job, parts, handle),
+          compaction: () => view?.value.scope,
         });
-
-        end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
         for (let count = 0; count < MAX_REQUESTS_PER_ANSWER; count++) {
+          // The path as it stands before each request: a chunk made meanwhile applies from it.
+          const state = compaction.stateOf(conversation.id, job.person.id);
+          if (!view || view.activeId !== state.active?.id) {
+            view = { activeId: state.active?.id, value: await viewOf(job, state) };
+          }
+          const current = view.value;
           streaming = { times: [], outputs: {}, partial: { blocks: [], times: [] } };
-          const message = await request(job, path, content.steps, parts, handle, streaming);
+          const message = await request(job, current, content.steps, parts, handle, streaming);
           const { times, outputs } = streaming;
           content.promptTokens = promptTokensOf(message.usage);
           const calls = message.content.filter(
@@ -322,7 +381,7 @@ export function createAnswerWriter({
               error:
                 message.stop_reason === 'max_tokens'
                   ? 'The answer grew too long and was cut.'
-                  : 'This conversation is too long for the model: start a new one.',
+                  : TOO_LONG,
             };
             break;
           }
@@ -350,6 +409,8 @@ export function createAnswerWriter({
         if (step) content.steps.push(step);
         if (handle.signal.aborted || error instanceof APIUserAbortError) {
           end = { status: 'stopped', error: null };
+        } else if (error instanceof ContextLimitError) {
+          end = { status: 'failed', error: TOO_LONG };
         } else if (error instanceof APIError) {
           logger.warn(
             { err: error, conversationId: conversation.id },
@@ -370,6 +431,21 @@ export function createAnswerWriter({
           { err: error, conversationId: conversation.id },
           'An answer could not be saved.',
         );
+      }
+      // Only a complete turn is compacted: a stopped or failed one waits for the next full turn.
+      if (end.status === 'complete') {
+        try {
+          compaction.schedule({
+            conversationId: conversation.id,
+            leafId: answer.id,
+            apiKey: job.apiKey,
+          });
+        } catch (error) {
+          logger.error(
+            { err: error, conversationId: conversation.id },
+            'Compaction could not be scheduled.',
+          );
+        }
       }
       await named.catch((error: unknown) => {
         logger.warn(

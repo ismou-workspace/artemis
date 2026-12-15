@@ -5,6 +5,7 @@ import {
   fileIdOf,
   isRunning,
   useAttachments,
+  useCompactions,
   useEntityAttachments,
   useSelectBranch,
   useSendTurn,
@@ -14,7 +15,9 @@ import {
 import { ChatThread, ErrorAlert, FileDropZone, Stack } from '@ismou-workspace/ui';
 import * as React from 'react';
 import { useMessages } from '../../translations';
+import { useDeveloperMode } from '../settings/developer-mode';
 import { AssistantMessageView } from './assistant-message';
+import { CompactionSeparator } from './compaction-separator';
 import { LongConversationNote } from './long-conversation-note';
 import { type ComposedMessage, MessageComposer } from './message-composer';
 import { PersonMessageView } from './person-message';
@@ -139,6 +142,14 @@ export function ConversationChat({
   const selectBranch = useSelectBranch();
   const busy = running || send.isPending;
   const focused = useMessageFocus(conversation, running);
+  // Developer mode: each compacted span ends after its last message, where its separator goes.
+  const developer = useDeveloperMode();
+  const compactions = useCompactions(
+    conversationId,
+    kept.at(-1)?.id,
+    developer && conversation !== undefined,
+  );
+  const spanEnds = new Map((compactions.data ?? []).map((span) => [span.endMessageId, span]));
 
   const start = (input: TurnInput) => send.mutate(input);
   const showVersion = (messageId: string) => selectBranch.mutate({ conversationId, messageId });
@@ -192,30 +203,35 @@ export function ConversationChat({
       >
         {turnsOf(shown).map((turn) => (
           <Stack key={turn[0] ? keyOf(turn[0]) : ''} gap="xs">
-            {turn.map((message) =>
-              message.role === 'user' ? (
-                <PersonMessageView
-                  key={keyOf(message)}
-                  message={message}
-                  focused={message.id === focused}
-                  arriving={sentHere && message.id === lastPerson}
-                  busy={busy || !canSend}
-                  onSelectVersion={showVersion}
-                  onEdit={(text) => start(editOf(message, text))}
-                />
-              ) : (
-                <AssistantMessageView
-                  key={keyOf(message)}
-                  conversationId={conversationId}
-                  message={message}
-                  focused={message.id === focused}
-                  continues={turn[0] !== message}
-                  busy={busy || !canSend}
-                  onSelectVersion={showVersion}
-                  onRetry={() => start({ kind: 'retry', messageId: message.id })}
-                />
-              ),
-            )}
+            {turn.flatMap((message) => {
+              const element =
+                message.role === 'user' ? (
+                  <PersonMessageView
+                    key={keyOf(message)}
+                    message={message}
+                    focused={message.id === focused}
+                    arriving={sentHere && message.id === lastPerson}
+                    busy={busy || !canSend}
+                    onSelectVersion={showVersion}
+                    onEdit={(text) => start(editOf(message, text))}
+                  />
+                ) : (
+                  <AssistantMessageView
+                    key={keyOf(message)}
+                    conversationId={conversationId}
+                    message={message}
+                    focused={message.id === focused}
+                    continues={turn[0] !== message}
+                    busy={busy || !canSend}
+                    onSelectVersion={showVersion}
+                    onRetry={() => start({ kind: 'retry', messageId: message.id })}
+                  />
+                );
+              const span = spanEnds.get(message.id);
+              return span
+                ? [element, <CompactionSeparator key={`span-${span.id}`} group={span} />]
+                : [element];
+            })}
           </Stack>
         ))}
       </ChatThread>

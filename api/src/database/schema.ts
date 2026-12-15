@@ -4,6 +4,7 @@ import { platformTables } from '@ismou-workspace/app-server';
 
 export const { appKeys, appSessions, appSignInAttempts } = platformTables;
 export { agents } from '../modules/agents/agent.entity';
+export { conversationChunks } from '../modules/compaction/conversation-chunk.entity';
 export { conversations } from '../modules/conversations/conversation.entity';
 export { messages } from '../modules/conversations/message.entity';
 export { conversationFiles } from '../modules/files/conversation-file.entity';

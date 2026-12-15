@@ -21,6 +21,9 @@ import { createMeliousClient } from './modules/chat/melious.client';
 import { createTurnRoutes } from './modules/chat/turn.routes';
 import { createTurnService, INTERRUPTED_ANSWER_ERROR } from './modules/chat/turn.service';
 import { createTurnRegistry } from './modules/chat/turn-registry';
+import { createCompactionRepository } from './modules/compaction/compaction.repository';
+import { createCompactionRoutes } from './modules/compaction/compaction.routes';
+import { createCompactionService } from './modules/compaction/compaction.service';
 import { createConversationRepository } from './modules/conversations/conversation.repository';
 import { createConversationRoutes } from './modules/conversations/conversation.routes';
 import { createConversationService } from './modules/conversations/conversation.service';
@@ -179,11 +182,18 @@ export function createArtemisApp({
     storage: storage ?? platform.storage,
     logger: log,
   });
+  const compaction = createCompactionService({
+    chunks: createCompactionRepository(database),
+    messages,
+    summarizer: melious,
+    logger: log,
+  });
   const conversationService = createConversationService({
     conversations,
     messages,
     files: fileService,
     turns,
+    compaction,
   });
   const agentService = createAgentService({
     agents,
@@ -194,6 +204,7 @@ export function createArtemisApp({
   const turnService = createTurnService({
     conversations,
     messages,
+    compaction,
     agents,
     files: fileService,
     preferences: preferencesService,
@@ -259,6 +270,13 @@ export function createArtemisApp({
       createConversationRoutes({
         conversationService,
         requirePermissions: platform.requirePermissions,
+      }),
+      createCompactionRoutes({
+        conversationService,
+        compaction,
+        preferencesService,
+        requirePermissions: platform.requirePermissions,
+        requireAdministrator: platform.requireAdministrator,
       }),
       createAgentRoutes({ agentService, requirePermissions: platform.requirePermissions }),
       createSearchRoutes({ searchService, requirePermissions: platform.requirePermissions }),

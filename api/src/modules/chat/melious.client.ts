@@ -14,7 +14,9 @@ export const CHAT_MODEL_NAME = 'GLM 5.3 Flash';
 const ANSWER_EFFORT = 'high';
 
 /** The most an answer writes in one request, reasoning included. */
-const MAX_ANSWER_TOKENS = 64_000;
+export const MAX_ANSWER_TOKENS = 64_000;
+/** The most a compaction writes: a summary of a span of turns, as JSON. */
+const MAX_SUMMARY_TOKENS = 12_000;
 
 const MAX_TITLE_TOKENS = 60;
 
@@ -65,6 +67,33 @@ export function createMeliousClient({ fetch }: MeliousClientOptions = {}) {
       );
     },
 
+    /**
+     * One summary of a span of turns (`compaction`): no thinking and no tools. The compactor's
+     * system prompt is its only instruction.
+     */
+    async summarize(
+      apiKey: string,
+      { system, user, signal }: { system: string; user: string; signal: AbortSignal },
+    ): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
+      const response = await clientOf(apiKey).messages.create(
+        {
+          model: CHAT_MODEL,
+          max_tokens: MAX_SUMMARY_TOKENS,
+          thinking: { type: 'disabled' },
+          system,
+          messages: [{ role: 'user', content: user }],
+        },
+        { signal },
+      );
+      const text = response.content
+        .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+        .join('');
+      return {
+        text,
+        inputTokens: response.usage.input_tokens,
+        outputTokens: response.usage.output_tokens,
+      };
+    },
     /** A few words naming a conversation after its first message; `undefined` when none came. */
     async title(apiKey: string, message: string, signal: AbortSignal): Promise<string | undefined> {
       const response = await clientOf(apiKey).messages.create(

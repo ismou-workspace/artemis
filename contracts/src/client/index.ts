@@ -6,6 +6,7 @@ export {
   fetchAgents,
   updateAgent,
 } from './agents.api.ts';
+export { fetchCompactions } from './compactions.api.ts';
 export {
   answerWait,
   deleteConversation,
@@ -109,6 +110,7 @@ export {
   CAPABILITIES_QUERY_KEY,
   useCapabilities,
 } from './use-capabilities.ts';
+export { useCompactions } from './use-compactions.ts';
 export {
   conversationQueryKeys,
   refreshConversation,

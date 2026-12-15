@@ -1,4 +1,5 @@
 import type { ContentBlockParam, MessageParam } from '@anthropic-ai/sdk/resources/messages';
+import { clearStaleSteps } from '../compaction/compaction-policy';
 import type { MessageRecord } from '../conversations/message.repository';
 import type { AnswerStep } from '../conversations/message-content';
 import { imageBlockOf, type LocalMessageFile, readableTextOf } from './file-content';
@@ -33,14 +34,28 @@ function settled(steps: readonly AnswerStep[]): AnswerStep[] {
 }
 
 /**
+ * What the first message sent verbatim of a compacted path is given in place of what it was sent
+ * with: its system context written again in full (the diffs it was sent with refer to compacted
+ * messages), and the memory block of the compacted turns, before its text. Stored messages keep
+ * what they were sent with; this is computed per answer.
+ */
+export interface CompactedHistory {
+  firstKept: string;
+  context: string;
+  prefix: string;
+}
+
+/**
  * The conversation down to the message being answered, then what the answer wrote so far, as
  * Melious is given it: exactly as every time before. Each answer is every request it took, with
- * what Artemis's tools gave back; the one being written goes on as it stands.
+ * what Artemis's tools gave back; the one being written goes on as it stands, its older tool
+ * results cleared (`clearStaleSteps`).
  */
 export function historyFor(
   path: readonly MessageRecord[],
   steps: readonly AnswerStep[] = [],
   files: ReadonlyMap<string, LocalMessageFile> = new Map(),
+  compacted?: CompactedHistory,
 ): MessageParam[] {
   const history: { role: 'user' | 'assistant'; content: ContentBlockParam[] }[] = [];
   const append = (role: 'user' | 'assistant', blocks: readonly ContentBlockParam[]) => {
@@ -62,9 +77,20 @@ export function historyFor(
     }
   };
   for (const message of path) {
-    if (message.author === 'person') append('user', userMessageBlocks(message.content, files));
-    else appendSteps(settled(message.content.steps));
+    if (message.author !== 'person') {
+      appendSteps(settled(message.content.steps));
+      continue;
+    }
+    if (compacted && message.id === compacted.firstKept) {
+      const content = { ...message.content, context: compacted.context };
+      append('user', [
+        { type: 'text', text: compacted.prefix },
+        ...userMessageBlocks(content, files),
+      ]);
+    } else {
+      append('user', userMessageBlocks(message.content, files));
+    }
   }
-  appendSteps(steps);
+  appendSteps(clearStaleSteps(steps));
   return history;
 }

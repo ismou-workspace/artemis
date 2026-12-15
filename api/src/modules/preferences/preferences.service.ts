@@ -6,6 +6,7 @@ import type { AccountPreferenceRepository } from './account-preference.repositor
 const DEFAULT_PREFERENCES: Preferences = {
   instructions: '',
   memory: true,
+  developerMode: false,
 };
 
 export interface PreferencesServiceOptions {
@@ -19,7 +20,11 @@ export interface PreferencesServiceOptions {
 export function createPreferencesService({ preferences }: PreferencesServiceOptions) {
   const get = (accountId: string): Preferences => {
     const stored = preferences.find(accountId);
-    return { ...DEFAULT_PREFERENCES, instructions: stored?.instructions ?? '' };
+    return {
+      ...DEFAULT_PREFERENCES,
+      instructions: stored?.instructions ?? '',
+      developerMode: stored?.developerMode ?? DEFAULT_PREFERENCES.developerMode,
+    };
   };
   return {
     get,

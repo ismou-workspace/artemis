@@ -1,6 +1,12 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
 import { TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
 import { z } from 'zod';
+import {
+  ReadSummarySchema,
+  ReadTurnsSchema,
+  SearchSummariesSchema,
+  SearchTurnsSchema,
+} from '../compaction/compaction-tools';
 import type { MeliousToolDefinition } from '../melious/melious.gateway';
 import { MemoryCommandSchema } from '../memory/memory.service';
 import { IMAGE_QUALITIES, IMAGE_SIZES, MAX_IMAGE_SOURCES } from '../openai/openai.gateway';
@@ -53,6 +59,35 @@ function artemisTool(name: string, description: string, schema: z.ZodType): Tool
     description,
     input_schema: { ...inputSchema, type: 'object' },
   };
+}
+
+/**
+ * The tools of compacted history, given with each request once the path has a summary. They are
+ * not stored with the conversation: a conversation that never compacted never has them.
+ */
+export function compactionTools(): ChatTool[] {
+  return [
+    artemisTool(
+      TOOL_NAMES.searchSummaries,
+      'Searches the summaries of the earlier turns of this conversation, which were compacted. Returns each summary id, its turns and an excerpt.',
+      SearchSummariesSchema,
+    ),
+    artemisTool(
+      TOOL_NAMES.readSummary,
+      'Reads the full text of a summary by its id, with what its turns did (tool calls and their outcomes).',
+      ReadSummarySchema,
+    ),
+    artemisTool(
+      TOOL_NAMES.searchTurns,
+      'Searches the verbatim text of the compacted turns, for exact wording (an id, a quote, a figure).',
+      SearchTurnsSchema,
+    ),
+    artemisTool(
+      TOOL_NAMES.readTurns,
+      'Reads the verbatim text of compacted turns, by the ids that search_turns gives.',
+      ReadTurnsSchema,
+    ),
+  ];
 }
 
 export interface ChatToolsOptions {

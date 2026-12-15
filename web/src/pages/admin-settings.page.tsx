@@ -3,6 +3,7 @@ import { useServices } from '@ismou-workspace/artemis-contracts/client';
 import { Caption, ErrorAlert, SectionLabel, Skeleton, Stack } from '@ismou-workspace/ui';
 import { Navigate } from 'react-router';
 import { ARTEMIS_WEB_PATHS } from '../app.paths';
+import { DeveloperModeSection } from '../features/settings/developer-mode';
 import { ServiceForm } from '../features/settings/service-form';
 import { useMessages } from '../translations';
 
@@ -33,6 +34,7 @@ export function AdminSettingsPage() {
         <Caption>{t.description}</Caption>
       </Stack>
       <ServiceForms />
+      <DeveloperModeSection />
     </Stack>
   );
 }

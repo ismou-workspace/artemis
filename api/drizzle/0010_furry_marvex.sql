@@ -1,0 +1,1 @@
+ALTER TABLE `account_preferences` ADD `developer_mode` integer DEFAULT false NOT NULL;

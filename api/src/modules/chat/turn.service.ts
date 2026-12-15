@@ -2,6 +2,7 @@ import type { Logger } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import type { AgentRepository } from '../agents/agent.repository';
+import type { CompactionService } from '../compaction/compaction.service';
 import type { ConversationRepository } from '../conversations/conversation.repository';
 import { conversationNotFound, turnRunning } from '../conversations/conversation.service';
 import type { MessageRepository } from '../conversations/message.repository';
@@ -34,6 +35,7 @@ const NewConversationIdSchema = z.uuid();
 export interface TurnServiceOptions {
   conversations: ConversationRepository;
   messages: MessageRepository;
+  compaction: CompactionService;
   agents: Pick<AgentRepository, 'find' | 'findByConversation'>;
   files: Pick<
     ConversationFileService,

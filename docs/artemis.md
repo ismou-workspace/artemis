@@ -68,6 +68,10 @@ The web client greets a new conversation with Artemis's mascot (the platform's `
 
 An answer is a list of parts, in the order they were written: Melious's reasoning, its text with the sources it cites, and its tool calls with their results and sources. The web client shows the step under way on one status line under the latest bubble (`ChatStatus`), and lists all the steps of an answer in a "Steps" dialog opened from its bubbles' right-click menu ("See steps"), each thought with its length ("Thought for 4s"), from the times each part began and ended; it cites sources in the text.
 
+## Compaction
+
+A conversation that passes 60,000 tokens (`COMPACTION.triggerTokens`, `compaction-policy.ts`) is compacted at the end of a full turn. Its older turns are summarised in the background by the same model, as a span (`conversation_chunks`, `compaction.service.ts`): the model then sees the summaries of the last three spans, with their ids, in place of those turns. The newest turn is always sent verbatim, and a path with fewer than two full turns is never compacted. Messages leave the model's context only once their span is written, so the person keeps chatting meanwhile. The model reads a span back with `search_summaries`, `read_summary`, `search_turns` and `read_turns`, offered only when the path has one. A request above the model's window (1,000,000 tokens, less the 64,000 of the answer: `HARD_CEILING_TOKENS`) is refused. Spans are per version: an edit or a retry before a span's last message does not use it. The design and its open points are in [compaction.md](compaction.md).
+
 ## Model
 
 GLM 5.3 Flash (`CHAT_MODEL`) answers and names conversations. Artemis uses Melious's Anthropic-compatible Messages protocol, adaptive thinking, and the Anthropic SDK configured to send requests only to Melious. Every answer is written at the same effort, `high` (`ANSWER_EFFORT` in `api/src/modules/chat/melious.client.ts`, the middle of GLM 5.3 Flash's levels): nobody picks it.
@@ -179,9 +183,20 @@ Artemis › Settings has a tab for the person's memory (Memory, opened first), o
 
 `GET /api/capabilities` says what works (`assistant`, `visuals`, `dictation`, `imageGeneration`); the web client offers only that. When `MELIOUS_API_KEY`, `BRAVE_API_KEY` or `OPENAI_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 
+Developer mode is in the Administration tab, for administrators only, and off by default: it is the account's own setting (`Preferences.developerMode`). Turned on, the conversations show a separator after each compacted span, and its details from a right-click (`GET /api/conversations/:conversationId/compactions`, `compaction.routes.ts`: 403 unless the account is an administrator with developer mode on).
+
 ## Deleting an account
 
-When the core announces an account's deletion, Artemis deletes its conversations (agents' included), its agents, its files, its locally stored skills, its preferences and its memory.
+When the core announces an account's deletion, Artemis deletes its conversations (agents' included, with their compacted spans), its agents, its files, its locally stored skills, its preferences and its memory.
+
+## Upgrading to 0.10
+
+Both migrations are additive: nothing is deleted.
+
+- `0009_tired_lilith` creates `conversation_chunks`, the compacted spans.
+- `0010_furry_marvex` adds `developer_mode` to `account_preferences`, off for every account.
+
+Long conversations are compacted at their next full turn end, once they pass the trigger: that costs one call to the model per span, and the model then sees fewer turns. Conversations under the trigger are unchanged.
 
 ## Upgrading to 0.9
 

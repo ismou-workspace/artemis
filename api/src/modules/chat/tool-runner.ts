@@ -1,4 +1,6 @@
 import { FILE_LINK_SCHEME, TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
+import type { CompactionScope } from '../compaction/compaction.service';
+import { createCompactionTools } from '../compaction/compaction-tools';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
 import {
@@ -46,6 +48,11 @@ export interface ToolRunnerOptions {
   conversationId: string;
   /** The tools reaching the person's entities and page, when the conversation has them. */
   entities?: EntityToolsOptions;
+  /**
+   * The compacted history of the answer's path, read at each call: a chunk made during an answer
+   * applies to the tools from the next request on.
+   */
+  compaction?: () => CompactionScope | undefined;
 }
 
 /**
@@ -62,6 +69,7 @@ export function createToolRunner({
   accountId,
   conversationId,
   entities,
+  compaction,
 }: ToolRunnerOptions) {
   function remember(input: MemoryCommand): ToolOutcome {
     const { text, isError } = memory.run(accountId, input);
@@ -142,6 +150,10 @@ export function createToolRunner({
     [TOOL_NAMES.generateImage]: withInput(GenerateImageInputSchema, generateImage),
     ...(entities && createEntityTools(entities)),
   };
+  const compactionHandlers = (): Readonly<Record<string, ToolHandler>> => {
+    const scope = compaction?.();
+    return scope ? createCompactionTools(scope) : {};
+  };
 
   return {
     /** Runs one tool call. A tool that fails tells Melious why: the answer goes on. */
@@ -151,7 +163,7 @@ export function createToolRunner({
       signal: AbortSignal,
       toolUseId: string,
     ): Promise<ToolOutcome> {
-      const handler = handlers[name];
+      const handler = handlers[name] ?? compactionHandlers()[name];
       if (!handler) {
         try {
           const hosted = await runMeliousTool(
