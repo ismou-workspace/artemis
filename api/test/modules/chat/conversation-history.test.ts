@@ -33,7 +33,6 @@ const answer = (steps: AnswerStep[]): AnswerRecord => ({
   visitedAt: null,
   author: 'assistant',
   model: 'glm-5.3-flash',
-  effort: 'medium',
   status: 'complete',
   error: null,
   content: { steps },

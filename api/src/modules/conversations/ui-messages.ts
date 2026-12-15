@@ -95,7 +95,6 @@ export function answerMetadata(answer: AnswerRecord, placement: Placement): Mess
   return {
     ...baseMetadata(answer, placement),
     model: answer.model,
-    effort: answer.effort,
     status: answer.status,
     error: answer.error,
     promptTokens: answer.content.promptTokens ?? null,

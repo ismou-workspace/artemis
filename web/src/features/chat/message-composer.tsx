@@ -97,7 +97,7 @@ export interface MessageComposerProps {
 
 /**
  * Where the person writes, or dictates (when Melious is set up): the text, and the files and
- * entities attached to it. The answer's effort is the account's (its settings), never picked here.
+ * entities attached to it.
  */
 export function MessageComposer({
   attachments,

@@ -1,4 +1,4 @@
-import type { ConversationSummary, Effort } from '@ismou-workspace/artemis-contracts';
+import type { ConversationSummary } from '@ismou-workspace/artemis-contracts';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import type { ChatTool } from '../chat/chat-tools';
@@ -11,7 +11,6 @@ export interface ConversationRecord {
   title: string | null;
   /** The agent whose conversation it is; `null` for an Artemis conversation. */
   agentId: string | null;
-  effort: Effort;
   systemPrompt: string;
   /** The secret the system context is tagged with; `null` for a conversation started before it. */
   secret: string | null;
@@ -25,7 +24,7 @@ export interface ConversationRecord {
 
 export type NewConversation = Pick<
   ConversationRecord,
-  'id' | 'accountId' | 'agentId' | 'effort' | 'systemPrompt' | 'secret' | 'tools' | 'skills'
+  'id' | 'accountId' | 'agentId' | 'systemPrompt' | 'secret' | 'tools' | 'skills'
 >;
 
 /** A conversation as listed: what its summary needs, its answer's state aside. */
@@ -38,7 +37,6 @@ export type ConversationChanges = Partial<
     | 'systemPrompt'
     | 'secret'
     | 'tools'
-    | 'effort'
     | 'activeLeafId'
     | 'unread'
     | 'skills'

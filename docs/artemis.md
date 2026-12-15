@@ -14,7 +14,7 @@ Each message remembers when it was last shown (`visitedAt`, set on the path show
 
 Clients name a new conversation themselves (a UUID): its first message, posted to `turns` under that id, starts it. The list (`GET /api/conversations`) is the account's Artemis conversations, the search history: each summary says whether an answer is being written (`running`) and whether one ended while no client followed it (`unread`, cleared once the conversation is shown). Each change of an account's conversations (one started, renamed, answered, shown at another version, deleted) is reported to its clients as the live topic `conversations` (`ARTEMIS_TOPICS`), the root of their conversations' queries: every client, on any device, reads them again. A change of an agent's conversation is reported as the topic `agents` too (see the SDK's [Live updates](https://github.com/ismou-workspace/sdk/blob/main/docs/architecture/live-updates.md)).
 
-Messages are served as the AI SDK's UI messages (`ArtemisUIMessage`, `contracts/src/messages.ts`): the person's text, files (`file`, at their content's address) and attached entities (`data-entity`); an answer's reasoning, text (each followed by the pages it cites, `source-url`) and tools (`tool-<name>`, its input, then its result or why it has none). Their `metadata` holds their place (`parentId`, `versionIds`, `createdAt`) and an answer's model, effort, status, error and prompt length. Each part's times are in its provider metadata, under `artemis` (`partTiming`).
+Messages are served as the AI SDK's UI messages (`ArtemisUIMessage`, `contracts/src/messages.ts`): the person's text, files (`file`, at their content's address) and attached entities (`data-entity`); an answer's reasoning, text (each followed by the pages it cites, `source-url`) and tools (`tool-<name>`, its input, then its result or why it has none). Their `metadata` holds their place (`parentId`, `versionIds`, `createdAt`) and an answer's model, status, error and prompt length. Each part's times are in its provider metadata, under `artemis` (`partTiming`).
 
 The first message names the conversation: Melious writes a title of six words at most, or the message's start names it when Melious gives none. People rename and delete Artemis conversations from the search history's menu (`PATCH` with a `title`, `DELETE`), deleting one with its local files. An agent's conversation is changed through its agent only (`PATCH`, `DELETE` answer 400 for it).
 
@@ -68,9 +68,9 @@ The web client greets a new conversation with Artemis's mascot (the platform's `
 
 An answer is a list of parts, in the order they were written: Melious's reasoning, its text with the sources it cites, and its tool calls with their results and sources. The web client shows the step under way on one status line under the latest bubble (`ChatStatus`), and lists all the steps of an answer in a "Steps" dialog opened from its bubbles' right-click menu ("See steps"), each thought with its length ("Thought for 4s"), from the times each part began and ended; it cites sources in the text.
 
-## Model and effort
+## Model
 
-GLM 5.3 Flash (`CHAT_MODEL`) answers and names conversations. Artemis uses Melious's Anthropic-compatible Messages protocol, adaptive thinking and effort settings (`EFFORTS`: `low`, `medium`, `high`, `max`); the Anthropic SDK is configured to send requests only to Melious. Every answer is written at `DEFAULT_EFFORT` (`high`, the middle of GLM 5.3 Flash's levels): nobody picks it, and the preferences' effort is ignored.
+GLM 5.3 Flash (`CHAT_MODEL`) answers and names conversations. Artemis uses Melious's Anthropic-compatible Messages protocol, adaptive thinking, and the Anthropic SDK configured to send requests only to Melious. Every answer is written at the same effort, `high` (`ANSWER_EFFORT` in `api/src/modules/chat/melious.client.ts`, the middle of GLM 5.3 Flash's levels): nobody picks it.
 
 Each answer keeps how long the prompt of its latest request was (`promptTokens`, cached tokens included); past that size, a quiet note under the composer says so (`LongConversationNote`), which people dismiss for that conversation (their browser remembers).
 
@@ -191,3 +191,5 @@ Migration `0006_agents` is not reversible and deletes data on first start:
 - the projects and their files are dropped (`projects`, `project_files`); their conversations stay, out of any project. The migration leaves their stored file contents in place, unreferenced.
 
 Migration `0007_slimy_praxagora` adds the agents' `instructions` (empty by default) and each conversation's `secret`: conversations started before it keep their system prompt, and take a secret at their next message.
+
+Migration `0008_familiar_mystique` drops the `effort` columns of conversations, messages and account preferences: every answer is written at the same effort now, so nothing stored chooses it.

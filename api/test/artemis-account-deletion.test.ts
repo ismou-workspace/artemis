@@ -3,7 +3,6 @@ import {
   ARTEMIS_API_PATHS,
   type ConversationFile,
   type ConversationSummary,
-  DEFAULT_EFFORT,
   type MemoryFile,
   type Preferences,
 } from '@ismou-workspace/artemis-contracts';
@@ -65,7 +64,6 @@ describe('account deletion', () => {
     await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
       instructions: 'Be brief.',
       memory: false,
-      effort: 'low',
     });
     const { started: graces } = await test.send(grace, {
       kind: 'message',
@@ -100,7 +98,7 @@ describe('account deletion', () => {
       (await (
         await test.call('GET', ARTEMIS_API_PATHS.preferences, adaAgain)
       ).json()) as Preferences,
-    ).toMatchObject({ instructions: '', effort: DEFAULT_EFFORT });
+    ).toMatchObject({ instructions: '', memory: true });
     expect(await (await test.call('GET', ARTEMIS_API_PATHS.skills, adaAgain)).json()).toEqual([]);
     expect(await (await test.call('GET', ARTEMIS_API_PATHS.agents, adaAgain)).json()).toEqual([]);
     const conversationPath = `${ARTEMIS_API_PATHS.conversations}/${agentChat.conversationId}`;

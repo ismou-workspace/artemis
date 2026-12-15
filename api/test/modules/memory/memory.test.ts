@@ -362,7 +362,6 @@ describe('memory', () => {
     await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
       instructions: '',
       memory: false,
-      effort: 'medium',
     });
 
     await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });

@@ -3,7 +3,6 @@ import {
   ARTEMIS_API_PATHS,
   type Conversation,
   type ConversationSummary,
-  DEFAULT_EFFORT,
   partTiming,
   TOOL_NAMES,
   VISUAL_LANGUAGES,
@@ -86,7 +85,7 @@ describe('turns', () => {
     expect(answerOf(conversation)).toMatchObject({
       id: started.messageId,
       role: 'assistant',
-      metadata: { model: 'glm-5.3-flash', effort: DEFAULT_EFFORT, status: 'complete' },
+      metadata: { model: 'glm-5.3-flash', status: 'complete' },
       parts: [
         { type: 'reasoning', text: 'They ask about Babbage.', state: 'done' },
         { type: 'text', text: 'Babbage designed it.', state: 'done' },
@@ -97,7 +96,7 @@ describe('turns', () => {
     expect(request).toMatchObject({
       model: 'glm-5.3-flash',
       thinking: { type: 'adaptive' },
-      output_config: { effort: DEFAULT_EFFORT },
+      output_config: { effort: 'high' },
     });
     expect(request).not.toHaveProperty('container');
     const system = String(request?.system);
@@ -375,15 +374,15 @@ describe('turns', () => {
 
     const again = await test.send(
       ada,
-      { kind: 'retry', messageId: first.id, effort: 'max' },
+      { kind: 'retry', messageId: first.id },
       started.conversationId,
     );
     const second = answerOf(again.conversation);
     expect(second).toMatchObject({
-      metadata: { effort: 'max', versionIds: [first.id, second.id] },
+      metadata: { versionIds: [first.id, second.id] },
       parts: [{ type: 'text', text: 'Second.' }],
     });
-    expect(test.melious.requests[1]?.output_config).toEqual({ effort: 'max' });
+    expect(test.melious.requests[1]?.output_config).toEqual({ effort: 'high' });
     // Written again, the answer is given the same conversation, without the first answer.
     expect(messagesOf(test.melious.requests[1])).toEqual(messagesOf(test.melious.requests[0]));
 

@@ -143,7 +143,6 @@ export function createAnswerWriter({
       job.apiKey,
       {
         model: answer.model,
-        effort: answer.effort,
         system: systemPromptWithSkills(
           conversation.systemPrompt,
           skills.usable(conversation.skills),

@@ -44,7 +44,7 @@ The Git Bash shell can't run pnpm (its PATH points at the wrong Node): use it fo
 - The search (`modules/search`, `GET /api/search`) finds conversations by title and messages through `message_search`, an FTS5 index the message repository keeps in sync (see `docs/artemis.md`).
 - A conversation keeps the system prompt, tools and skills it started with: change them for new conversations only. Each message keeps the system context it was sent with, so an agent's edits, the memory profile and the entity types reach the next message only.
 - Tests reach no outside service: `createArtemisTest` (`api/test/support`) gives a fake Melious API, Brave, OpenAI, the web, the core storage and the core's entities (`fake-entity-core.ts`).
-- One model answers (`CHAT_MODEL`, GLM 5.3 Flash): a conversation keeps its model and prompt. Its effort is always high (`DEFAULT_EFFORT`, the middle of GLM 5.3 Flash's levels), chosen by nobody.
+- One model answers (`CHAT_MODEL`, GLM 5.3 Flash): a conversation keeps its model and prompt. Every answer is written at the same effort (`high`, `ANSWER_EFFORT`), chosen by nobody.
 - Chat uses Melious's Anthropic-compatible Messages wire protocol through the Anthropic SDK pointed at Melious's base URL; Artemis does not call Anthropic.
 - Releasing: set the version in `ismou-app.json`, commit, then tag it (`v0.2.0`) and push the tag (see `README.md`).
 - The GitHub remotes are SHA-256 repositories: a fresh clone is fine, but a repository created with `git init` must use `--object-format=sha256` to push there.

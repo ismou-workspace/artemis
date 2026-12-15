@@ -1,4 +1,4 @@
-import { type AnswerStatus, DEFAULT_EFFORT, type Effort } from '@ismou-workspace/artemis-contracts';
+import type { AnswerStatus } from '@ismou-workspace/artemis-contracts';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { createMessageSearchRepository } from '../search/message-search.repository';
@@ -26,7 +26,6 @@ export interface PersonMessageRecord extends MessageRecordBase {
 export interface AnswerRecord extends MessageRecordBase {
   author: 'assistant';
   model: string;
-  effort: Effort;
   status: AnswerStatus;
   error: string | null;
   content: AnswerContent;
@@ -54,7 +53,6 @@ function toRecord(row: MessageRow): MessageRecord {
     ...base,
     author: 'assistant',
     model: row.model ?? '',
-    effort: row.effort ?? DEFAULT_EFFORT,
     status: row.status ?? 'failed',
     error: row.error,
     content: row.content as AnswerContent,
@@ -101,7 +99,7 @@ export function createMessageRepository(database: ArtemisDatabase) {
 
     /** An answer about to be written. */
     createAnswer(
-      answer: Pick<AnswerRecord, 'conversationId' | 'parentId' | 'model' | 'effort'>,
+      answer: Pick<AnswerRecord, 'conversationId' | 'parentId' | 'model'>,
     ): AnswerRecord {
       const content: AnswerContent = { steps: [] };
       const row = database

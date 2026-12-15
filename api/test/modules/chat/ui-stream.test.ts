@@ -17,7 +17,6 @@ const METADATA: MessageMetadata = {
   versionIds: ['answer-1'],
   createdAt: '2026-12-08T10:00:00.000Z',
   model: 'glm-5.3-flash',
-  effort: 'medium',
   status: 'running',
   error: null,
   promptTokens: null,

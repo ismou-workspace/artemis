@@ -1,7 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { MessageStream } from '@anthropic-ai/sdk/lib/MessageStream';
 import type { MessageParam } from '@anthropic-ai/sdk/resources/messages';
-import type { Effort } from '@ismou-workspace/artemis-contracts';
 import { MELIOUS_API_URL } from '../melious/melious.gateway';
 import type { ChatTool } from './chat-tools';
 
@@ -10,6 +9,9 @@ export const CHAT_MODEL = 'glm-5.3-flash';
 
 /** `CHAT_MODEL` as people name it. */
 export const CHAT_MODEL_NAME = 'GLM 5.3 Flash';
+
+/** How much the model reasons before it answers: the middle of its levels, for every answer. */
+const ANSWER_EFFORT = 'high';
 
 /** The most an answer writes in one request, reasoning included. */
 const MAX_ANSWER_TOKENS = 64_000;
@@ -25,8 +27,6 @@ const TITLE_PROMPT =
 /** One request of an answer: the conversation so far and what it was given from its start. */
 export interface AnswerRequest {
   model: string;
-  /** How much the model reasons before it answers. */
-  effort: Effort;
   system: string;
   tools: ChatTool[];
   messages: MessageParam[];
@@ -48,7 +48,7 @@ export function createMeliousClient({ fetch }: MeliousClientOptions = {}) {
   };
 
   return {
-    /** Streams one request of an answer, with the effort set for Melious's GLM model. */
+    /** Streams one request of an answer, at `ANSWER_EFFORT`. */
     stream(apiKey: string, request: AnswerRequest, signal: AbortSignal): MessageStream {
       const tools = request.tools.map(({ meliousSlug: _slug, ...tool }) => tool);
       return clientOf(apiKey).messages.stream(
@@ -59,7 +59,7 @@ export function createMeliousClient({ fetch }: MeliousClientOptions = {}) {
           tools,
           messages: request.messages,
           thinking: { type: 'adaptive' },
-          output_config: { effort: request.effort },
+          output_config: { effort: ANSWER_EFFORT },
         },
         { signal },
       );

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { Effort } from '@ismou-workspace/artemis-contracts';
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { ChatTool } from '../chat/chat-tools';
 
@@ -20,8 +19,6 @@ export const conversations = sqliteTable(
     title: text(),
     /** The agent whose conversation it is (`agents.id`); `null` for an Artemis conversation. */
     agentId: text(),
-    /** The effort of its latest answer, which the next one keeps unless told otherwise. */
-    effort: text().$type<Effort>().notNull(),
     /** What Melious is told before every message, written once when the conversation starts. */
     systemPrompt: text().notNull(),
     /**

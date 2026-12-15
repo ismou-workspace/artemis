@@ -3,7 +3,6 @@ import { z } from 'zod';
 import {
   ANSWER_STATUSES,
   ConversationSummarySchema,
-  EffortSchema,
   MessageEntitySchema,
   TOOL_NAMES,
   ToolResultSchema,
@@ -42,8 +41,6 @@ export const MessageMetadataSchema = z.object({
   createdAt: z.iso.datetime(),
   /** Answers only: the model that wrote it. */
   model: z.string().optional(),
-  /** Answers only: how much it thought. */
-  effort: EffortSchema.optional(),
   /** Answers only. */
   status: z.enum(ANSWER_STATUSES).optional(),
   /** Answers only: why it failed, when it did. */

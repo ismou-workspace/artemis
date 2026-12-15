@@ -1,8 +1,4 @@
-import {
-  DEFAULT_EFFORT,
-  type Preferences,
-  type PreferencesInputSchema,
-} from '@ismou-workspace/artemis-contracts';
+import type { Preferences, PreferencesInputSchema } from '@ismou-workspace/artemis-contracts';
 import type { z } from 'zod';
 import type { AccountPreferenceRepository } from './account-preference.repository';
 
@@ -10,7 +6,6 @@ import type { AccountPreferenceRepository } from './account-preference.repositor
 const DEFAULT_PREFERENCES: Preferences = {
   instructions: '',
   memory: true,
-  effort: DEFAULT_EFFORT,
 };
 
 export interface PreferencesServiceOptions {
@@ -18,8 +13,8 @@ export interface PreferencesServiceOptions {
 }
 
 /**
- * How each account likes Artemis. Its memory is always on and its effort always high: only its
- * instructions are the account's to set.
+ * How each account likes Artemis. Its memory is always on: only its instructions are the account's
+ * to set.
  */
 export function createPreferencesService({ preferences }: PreferencesServiceOptions) {
   const get = (accountId: string): Preferences => {

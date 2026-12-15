@@ -124,7 +124,6 @@ export function createTurnService(options: TurnServiceOptions) {
       const now = new Date();
       conversations.update(conversation.id, {
         activeLeafId: answer.id,
-        effort: answer.effort,
         updatedAt: now,
       });
       const tree = createMessageTree(messages.listByConversation(conversation.id));

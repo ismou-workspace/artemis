@@ -111,16 +111,6 @@ export const ARTEMIS_TOPICS = {
   agents: 'agents',
 } as const satisfies Record<string, LiveTopic>;
 
-/** How much Melious thinks before it answers, from the quickest to the most thorough. */
-export const EFFORTS = ['low', 'medium', 'high', 'max'] as const;
-
-export const EffortSchema = z.enum(EFFORTS);
-
-export type Effort = z.infer<typeof EffortSchema>;
-
-/** The middle of GLM 5.3 Flash's levels: every answer is written at it. */
-export const DEFAULT_EFFORT: Effort = 'high';
-
 /** What Artemis can do, as administrators set it up: each outside service it reaches. */
 export const CapabilitiesSchema = z.object({
   /** Melious is set: Artemis answers, searches the web, runs code and remembers. */
@@ -375,8 +365,6 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
       entities: z.array(AttachedEntitySchema).max(MAX_MESSAGE_ENTITIES).default([]),
       /** Written in the assistant's dock: the page it is written from. */
       page: TurnPageSchema.optional(),
-      /** Left out, the conversation's latest effort (or the account's) goes on. */
-      effort: EffortSchema.optional(),
     })
     .refine((input) => input.text !== '' || input.fileIds.length > 0 || input.entities.length > 0, {
       message: 'Write something, or attach a file.',
@@ -386,7 +374,6 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
     kind: z.literal('retry'),
     /** The answer to write again. */
     messageId: z.string(),
-    effort: EffortSchema.optional(),
   }),
 ]);
 
@@ -408,8 +395,6 @@ export const PreferencesSchema = z.object({
   instructions: z.string(),
   /** Whether the assistant remembers what the account tells it, across conversations. */
   memory: z.boolean(),
-  /** The effort new conversations start with. */
-  effort: EffortSchema,
 });
 
 export type Preferences = z.infer<typeof PreferencesSchema>;

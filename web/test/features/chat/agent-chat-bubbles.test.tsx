@@ -33,7 +33,7 @@ function answerOf(text: string, status = 'complete'): ArtemisUIMessage {
     id: 'answer',
     role: 'assistant',
     parts: text === '' ? [] : [{ type: 'text', text }],
-    metadata: { status, effort: 'medium', error: null, promptTokens: 0 },
+    metadata: { status, error: null, promptTokens: 0 },
   } as unknown as ArtemisUIMessage;
 }
 

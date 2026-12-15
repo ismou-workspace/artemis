@@ -22,7 +22,6 @@ function conversationOf(promptTokens: number | null, id = 'conversation'): Conve
       versionIds: ['answer'],
       createdAt: new Date(0).toISOString(),
       model: 'glm-5.3-flash',
-      effort: 'medium',
       status: 'complete',
       error: null,
       promptTokens,

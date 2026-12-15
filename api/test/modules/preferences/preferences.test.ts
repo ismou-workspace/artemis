@@ -1,6 +1,5 @@
 import {
   ARTEMIS_API_PATHS,
-  DEFAULT_EFFORT,
   MAX_INSTRUCTIONS_LENGTH,
   type Preferences,
 } from '@ismou-workspace/artemis-contracts';
@@ -11,7 +10,6 @@ import { answerOf, metadataOf } from '../../support/ui-messages';
 const CHANGED: Preferences = {
   instructions: 'Answer in short sentences.',
   memory: false,
-  effort: 'high',
 };
 
 describe('preferences', () => {
@@ -21,25 +19,21 @@ describe('preferences', () => {
     const read = async (cookie: string) =>
       (await (await test.call('GET', ARTEMIS_API_PATHS.preferences, cookie)).json()) as Preferences;
 
-    expect(await read(ada)).toEqual({ instructions: '', memory: true, effort: DEFAULT_EFFORT });
+    expect(await read(ada)).toEqual({ instructions: '', memory: true });
 
     const saved = await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
       ...CHANGED,
       instructions: `  ${CHANGED.instructions}  `,
     });
     expect(saved.status).toBe(200);
-    // Memory is always on and the effort always high: only the instructions are kept.
-    const kept: Preferences = {
-      instructions: CHANGED.instructions,
-      memory: true,
-      effort: DEFAULT_EFFORT,
-    };
+    // Memory is always on: only the instructions are kept.
+    const kept: Preferences = { instructions: CHANGED.instructions, memory: true };
     expect(await saved.json()).toEqual(kept);
     expect(await read(ada)).toEqual(kept);
     expect((await read(test.signedIn(GRACE))).instructions).toBe('');
   });
 
-  it('refuses instructions too long, or an effort Artemis has not', async () => {
+  it('refuses instructions too long', async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
     const status = async (body: unknown) =>
@@ -48,10 +42,9 @@ describe('preferences', () => {
     expect(
       await status({ ...CHANGED, instructions: 'a'.repeat(MAX_INSTRUCTIONS_LENGTH + 1) }),
     ).toBe(400);
-    expect(await status({ ...CHANGED, effort: 'auto' })).toBe(400);
   });
 
-  it('shape the answers: the effort new conversations start with, and the instructions', async () => {
+  it('shape the answers: the instructions, in every message, and the answer at the fixed effort', async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
     await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, CHANGED);
@@ -67,6 +60,6 @@ describe('preferences', () => {
     // The instructions are the Artemis agent's text, in the system context of the message.
     expect(String(request?.system)).not.toContain(CHANGED.instructions);
     expect(JSON.stringify(request?.messages)).toContain(CHANGED.instructions);
-    expect(metadataOf(answerOf(conversation)).effort).toBe('high');
+    expect(metadataOf(answerOf(conversation)).status).toBe('complete');
   });
 });

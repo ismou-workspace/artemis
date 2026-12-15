@@ -1,6 +1,5 @@
 import {
   type ConversationFile,
-  type Effort,
   MAX_ATTACHMENT_BYTES,
   type TurnInputSchema,
 } from '@ismou-workspace/artemis-contracts';
@@ -23,7 +22,6 @@ import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
-import type { PreferencesService } from '../preferences/preferences.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
 import { chatTools } from './chat-tools';
@@ -72,7 +70,6 @@ export interface TurnMessagesOptions {
   messages: MessageRepository;
   agents: Pick<AgentRepository, 'findByConversation'>;
   files: Pick<ConversationFileService, 'attachable' | 'link' | 'keep' | 'freeName' | 'deleteByIds'>;
-  preferences: Pick<PreferencesService, 'get'>;
   settings: Pick<ServiceSettingsService, 'capabilities'>;
   melious: Pick<MeliousGateway, 'tools'>;
   skills: Pick<SkillService, 'forConversation'>;
@@ -98,7 +95,6 @@ export function createTurnMessages({
   messages,
   agents,
   files,
-  preferences,
   settings,
   melious,
   skills,
@@ -108,7 +104,6 @@ export function createTurnMessages({
   function createConversation(
     target: TurnTarget,
     asker: Asker,
-    effort: Effort,
     hosted: HostedTools,
   ): ConversationRecord {
     const { visuals, imageGeneration: images } = settings.capabilities();
@@ -117,7 +112,6 @@ export function createTurnMessages({
       id: target.conversationId,
       accountId: asker.accountId,
       agentId: target.agentId,
-      effort,
       systemPrompt: systemPromptFor({ secret, visuals, images }),
       secret,
       tools: chatTools({ images }, hosted),
@@ -180,8 +174,6 @@ export function createTurnMessages({
   ): SavedTurn {
     const record = claim(target);
     const tree = createMessageTree(record ? messages.listByConversation(record.id) : []);
-    const preferred = preferences.get(asker.accountId);
-    const effort = input.effort ?? record?.effort ?? preferred.effort;
 
     if (input.kind === 'retry') {
       const retried = record && tree.find(input.messageId);
@@ -193,7 +185,6 @@ export function createTurnMessages({
         conversationId: record.id,
         parentId: person.id,
         model: CHAT_MODEL,
-        effort,
       });
       return { conversation: record, person, answer };
     }
@@ -205,7 +196,7 @@ export function createTurnMessages({
       });
     }
     const attached = files.attachable(asker.accountId, record?.id ?? null, input.fileIds);
-    const conversation = record ?? createConversation(target, asker, effort, hosted);
+    const conversation = record ?? createConversation(target, asker, hosted);
     files.link(
       attached.map((file) => file.id),
       conversation.id,
@@ -248,7 +239,6 @@ export function createTurnMessages({
       conversationId: conversation.id,
       parentId: person.id,
       model: CHAT_MODEL,
-      effort,
     });
     return { conversation, person, answer };
   }
