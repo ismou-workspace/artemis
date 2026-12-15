@@ -1,4 +1,4 @@
-import type { Effort, EntityChangeOperation, Service } from '@ismou-workspace/artemis-contracts';
+import type { EntityChangeOperation, Service } from '@ismou-workspace/artemis-contracts';
 import { TOOL_STEP_MESSAGES } from '@ismou-workspace/artemis-contracts/client';
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
@@ -11,21 +11,78 @@ export const en = {
   layout: {
     appName: 'Artemis',
     navigation: 'Artemis',
-    newConversation: 'New conversation',
     settings: 'Settings',
-    projects: 'Projects',
-    newProject: 'New project',
-    noProjects: 'Group conversations with their instructions and files.',
-    conversations: 'Conversations',
-    noConversations: 'Your conversations will show here.',
+    askArtemis: 'Ask Artemis',
     backToArtemis: 'Back to Artemis',
+  },
+  agents: {
+    section: 'Agents',
+    new: 'New agent',
+    full: (max: number) => `An account holds ${max} agents at most: delete one first.`,
+    none: 'Your agents will show here.',
+    running: 'Writing an answer',
+    unread: 'New answer',
+    placeholder: (name: string) => `Message ${name}`,
+    loadFailed: 'The agents could not be loaded',
+    notFound: 'Agent not found',
+    notFoundDescription: 'It was deleted, or it was never yours.',
+    back: 'Back to Artemis',
+    emptyTitle: 'No agent yet',
+    emptyDescription:
+      'An agent is an assistant of its own: a name, a colour, a form, and its conversation with you.',
+    form: {
+      createTitle: 'New agent',
+      editTitle: 'Edit the agent',
+      description:
+        'Its name, colour and form, then what it is told to be and do. Its conversation stays as it is.',
+      name: 'Name',
+      invalidName: (max: number) => `Give it a name of 1 to ${max} characters.`,
+      next: 'Next',
+      back: 'Back',
+      instructions: 'Instructions',
+      instructionsHint:
+        'Told in every message of its conversation: its role, its tone, what it does or avoids.',
+      invalidInstructions: (max: number) => `Keep the instructions to ${max} characters at most.`,
+      color: 'Colour',
+      colors: {
+        blue: 'Blue',
+        cyan: 'Turquoise',
+        green: 'Green',
+        violet: 'Violet',
+        yellow: 'Yellow',
+        orange: 'Orange',
+        red: 'Red',
+      },
+      form: 'Form',
+      forms: {
+        blob: 'Blob',
+        round: 'Round',
+        squircle: 'Squircle',
+        flower: 'Flower',
+        star: 'Star',
+        cloud: 'Cloud',
+      },
+      failed: 'The agent could not be saved',
+    },
+    delete: {
+      title: (name: string) => `Delete “${name}”?`,
+      description: 'The agent goes for good, with its conversation and the files of it.',
+      failed: 'The agent could not be deleted',
+    },
+  },
+  assistant: {
+    placeholder: 'Ask Artemis anything…',
+    thinking: 'Thinking…',
+    followUp: 'Follow up',
+    answer: 'Artemis’s answer',
   },
   conversations: {
     untitled: 'New conversation',
     notFound: 'Conversation not found',
     notFoundDescription: 'It was deleted, or it was never yours.',
-    startNew: 'Start a conversation',
+    startNew: 'Back to Artemis',
     loadFailed: 'The conversation could not be loaded',
+    followUpPlaceholder: 'Ask a follow-up…',
     rename: {
       title: 'Rename the conversation',
       name: 'Name',
@@ -38,88 +95,28 @@ export const en = {
         'The conversation goes for good, with its files and what Artemis remembered from it.',
       failed: 'The conversation could not be deleted',
     },
-    moveToProject: 'Move to project',
-    removeFromProject: 'Remove from project',
-    moveFailed: (title: string) => `“${title}” could not be moved`,
-    running: 'Artemis is answering',
-    unread: 'New answer',
-  },
-  projects: {
-    notFound: 'Project not found',
-    notFoundDescription: 'It was deleted, or it was never yours.',
-    startNew: 'Start a conversation',
-    loadFailed: 'The projects could not be loaded',
-    conversations: 'Conversations',
-    form: {
-      createTitle: 'New project',
-      editTitle: 'Edit the project',
-      description:
-        'Its conversations follow its instructions and share its files: Artemis finds them in its sandbox.',
-      name: 'Name',
-      invalidName: (max: number) => `Give it a name of ${max} characters at most.`,
-      color: 'Colour',
-      colors: {
-        blue: 'Blue',
-        cyan: 'Turquoise',
-        green: 'Green',
-        violet: 'Violet',
-        yellow: 'Yellow',
-        orange: 'Orange',
-        red: 'Red',
-      },
-      instructions: 'Instructions',
-      instructionsHint: 'What Artemis should know or follow in this project’s conversations.',
-      instructionsPlaceholder: 'The garden is 40 m², facing south.',
-      instructionsTooLong: (max: number) => `Keep them under ${max} characters.`,
-      failed: 'The project could not be saved',
-    },
-    delete: {
-      title: (name: string) => `Delete “${name}”?`,
-      description:
-        'The project goes for good, with its files. Its conversations stay, outside any project.',
-      failed: 'The project could not be deleted',
-    },
-    files: {
-      title: 'Files',
-      add: 'Add files',
-      empty: 'Add the files its conversations need: Artemis can also save files here.',
-      savedByArtemis: 'Saved by Artemis',
-      remove: (name: string) => `Remove ${name}`,
-      tooLarge: (megabytes: number) => `These files are over ${megabytes} MB`,
-      uploadFailed: 'The files could not all be added',
-      removeFailed: 'The file could not be removed',
-      loadFailed: 'The files could not be loaded',
-    },
   },
   chat: {
-    efforts: {
-      label: 'Effort',
-      names: {
-        low: 'Low',
-        medium: 'Medium',
-        high: 'High',
-        max: 'Max',
-      } satisfies Record<Effort, string>,
-      hints: {
-        low: 'Quick replies',
-        medium: 'Everyday tasks',
-        high: 'Complex work',
-        max: 'The hardest problems',
-      } satisfies Record<Effort, string>,
-    },
     placeholder: 'Ask Artemis anything',
     attach: 'Attach',
     uploadFiles: 'Upload files',
     /** The `+` menu: one of the types the person's apps provide. */
     addEntities: (plural: string) => `Add ${plural}`,
-    /** The page the message is written from, in the assistant's dock. */
     dropFiles: 'Drop files to attach them',
     send: 'Send',
     editMessage: 'Your message',
     copy: 'Copy',
     copied: 'Copied',
     edit: 'Edit',
-    retry: 'Write again',
+    /** The right-click menu of an answer's bubbles, and of a message's. */
+    answerActions: 'Actions for this answer',
+    messageActions: 'Actions for this message',
+    copyFullAnswer: 'Copy full answer',
+    regenerate: 'Regenerate',
+    seeSteps: 'See steps',
+    stepsTitle: 'Steps',
+    versions: 'Versions',
+    version: (number: number) => `Version ${number}`,
     stopped: 'Stopped.',
     answerFailed: 'The answer failed',
     sendFailed: 'Something went wrong',
@@ -131,24 +128,9 @@ export const en = {
     longConversation:
       'This conversation is long. Starting a new one gives Melious less context to process.',
     intro: {
-      mascot: 'Artemis',
       unavailable: 'An administrator needs to give Artemis its Melious key before it can answer.',
       unavailableForAdministrators: 'Give Artemis its Melious key in the settings to start.',
       setUp: 'Open the settings',
-    },
-    temporary: {
-      title: 'Temporary chat',
-      modes: {
-        personalized: 'Personalized',
-        unpersonalized: 'Not personalized',
-      },
-      hints: {
-        personalized: 'Artemis knows you, remembers nothing',
-        unpersonalized: 'Artemis knows nothing about you',
-      },
-      notPersonalized: 'Not personalized',
-      notice: 'Not saved to your history or memory, and deleted an hour after you leave it.',
-      anonymous: 'Artemis knows nothing about you here.',
     },
     activity: {
       working: 'Working',
@@ -181,13 +163,8 @@ export const en = {
     },
   },
   embed: {
-    newConversation: 'New conversation',
-    /** What the dock's composer invites to write. */
-    placeholder: 'Ask Artemis',
     /** Signed out, the dock's one line, beside its Connect button. */
     signedOut: 'Connect to ask Artemis',
-    /** The card holding the latest answer, as a region. */
-    answer: 'Artemis’s answer',
     signedInTitle: 'You are connected',
     signedInDescription: 'You can close this window.',
   },
@@ -197,6 +174,7 @@ export const en = {
   },
   search: {
     placeholder: 'Search in Artemis',
+    agents: 'Agents',
     conversations: 'Conversations',
     messages: 'Messages',
     recent: 'Recent conversations',
@@ -205,27 +183,9 @@ export const en = {
     title: 'Settings',
     description: 'How Artemis answers you, and what it remembers.',
     tabs: {
-      general: 'General',
       memory: 'Memory',
       skills: 'Skills',
       administration: 'Administration',
-    },
-    preferences: {
-      title: 'Your preferences',
-      description: 'They apply to every conversation you start.',
-      loadFailed: 'Your preferences could not be loaded',
-      instructions: 'Instructions',
-      instructionsHint: 'What Artemis should know about you, or how it should answer.',
-      instructionsPlaceholder: 'I am a teacher in Lyon. Answer briefly, in French.',
-      instructionsTooLong: (max: number) => `At most ${max} characters.`,
-      effort: 'Effort',
-      effortHint:
-        'How much Artemis thinks before it answers, in new conversations. You may pick another in each one.',
-      memory: 'Remember what I tell Artemis',
-      memoryHint:
-        'Artemis notes what it learns about you as you talk, and recalls it in new conversations.',
-      saved: 'Preferences saved',
-      saveFailed: 'Your preferences could not be saved',
     },
     memory: {
       title: 'Memory',

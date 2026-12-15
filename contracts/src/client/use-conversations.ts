@@ -13,6 +13,7 @@ import {
   selectBranch,
   updateConversation,
 } from './conversations.api.ts';
+import { searchQueryKeys } from './use-search.ts';
 
 /** The queries of the account's conversations: their root is their live topic. */
 export const conversationQueryKeys = {
@@ -21,7 +22,7 @@ export const conversationQueryKeys = {
   detail: (conversationId: string) => [...conversationQueryKeys.all, conversationId] as const,
 };
 
-/** The account's conversations, latest first. */
+/** The account's Artemis conversations (not an agent's), latest first: the search history. */
 export function useConversations() {
   return useQuery({
     queryKey: conversationQueryKeys.list(),
@@ -69,8 +70,9 @@ export function useRefreshConversation() {
   );
 }
 
-/** Renames a conversation, or moves it into a project or out of it. */
+/** Renames an Artemis conversation. */
 export function useUpdateConversation() {
+  const queryClient = useQueryClient();
   const refresh = useRefreshConversation();
   return useMutation({
     mutationFn: ({
@@ -80,17 +82,25 @@ export function useUpdateConversation() {
       conversationId: string;
       update: ConversationUpdate;
     }) => updateConversation(conversationId, update),
-    onSuccess: (_summary, { conversationId }) => refresh(conversationId),
+    onSuccess: (_summary, { conversationId }) =>
+      Promise.all([
+        refresh(conversationId),
+        queryClient.invalidateQueries({ queryKey: searchQueryKeys.all }),
+      ]),
   });
 }
 
+/** Deletes an Artemis conversation with its files. */
 export function useDeleteConversation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: deleteConversation,
     onSuccess: (_result, conversationId) => {
       queryClient.removeQueries({ queryKey: conversationQueryKeys.detail(conversationId) });
-      return queryClient.invalidateQueries({ queryKey: conversationQueryKeys.list() });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: conversationQueryKeys.list() }),
+        queryClient.invalidateQueries({ queryKey: searchQueryKeys.all }),
+      ]);
     },
   });
 }

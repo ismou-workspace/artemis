@@ -117,7 +117,7 @@ describe('skills', () => {
     expect((await upload(new File([skillFile('one-more')], 'SKILL.md'))).status).toBe(400);
   });
 
-  it('respects disabled and unpersonalized skills, and keeps deleted skills out of later requests', async () => {
+  it('respects disabled skills, and keeps deleted skills out of later requests', async () => {
     const { test, ada, upload } = setup();
     const notes = (await (
       await upload(new File([skillFile('meeting-notes')], 'SKILL.md'))

@@ -21,7 +21,6 @@ import {
 } from '@ismou-workspace/contracts';
 import type { AttachmentMode } from '../conversations/message-content';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
-import { asText } from './conversation-history';
 import {
   type CreateEntityInput,
   CreateEntityInputSchema,
@@ -39,15 +38,16 @@ import {
   type UpdateEntityInput,
   UpdateEntityInputSchema,
 } from './entity-tools';
+import { asText } from './file-content';
 import { type ToolHandler, withInput } from './tool-input';
 import { failed, succeeded, type ToolOutcome } from './tool-outcome';
 import type { WaitRequest } from './turn-registry';
 
 /** How much of an entity's data `find_entities` gives, as JSON characters. */
-export const FOUND_DATA_LENGTH = 1_500;
+const FOUND_DATA_LENGTH = 1_500;
 
 /** How much of an entity's data `read_entity` gives, as JSON characters. */
-export const READ_DATA_LENGTH = 20_000;
+const READ_DATA_LENGTH = 20_000;
 
 /** The page the latest message came from: its load's id and the actions it offered. */
 export interface ToolPage {
@@ -125,7 +125,7 @@ function describeEntity(
 }
 
 /** What a refusal of the core means for Melious: what to tell the person. */
-export function refusalOutcome(error: unknown): ToolOutcome {
+function refusalOutcome(error: unknown): ToolOutcome {
   if (!(error instanceof EntityCallError)) throw error;
   switch (error.status) {
     case 401:

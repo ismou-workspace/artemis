@@ -7,14 +7,13 @@ import {
 } from '@ismou-workspace/artemis-contracts';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
-import type { PreferencesService } from '../preferences/preferences.service';
 import type { MemoryFileRecord, MemoryFileRepository } from './memory-file.repository';
 
 /** The folder of the assistant's memory: every path it uses lies there. */
-export const MEMORY_ROOT = '/memories';
+const MEMORY_ROOT = '/memories';
 
 /** The most files the assistant keeps in one account's memory. */
-export const MAX_MEMORY_FILES = 100;
+const MAX_MEMORY_FILES = 100;
 
 /** How deep a folder's view goes. */
 const VIEW_DEPTH = 2;
@@ -68,7 +67,7 @@ const refused = (text: string): MemoryOutcome => ({ text, isError: true });
 const notFound = () => new HTTPException(404, { message: 'Memory file not found.' });
 
 /** A path of memory, normalized; `undefined` when it lies outside `/memories`. */
-export function memoryPathOf(path: string): string | undefined {
+function memoryPathOf(path: string): string | undefined {
   if (!path.startsWith('/')) return undefined;
   const normalized = posix.normalize(path).replace(/\/+$/, '');
   return normalized === MEMORY_ROOT || normalized.startsWith(`${MEMORY_ROOT}/`)
@@ -102,8 +101,8 @@ const tooLong = (path: string) =>
     `Error: ${path} would be longer than ${MAX_MEMORY_FILE_LENGTH} characters: keep it shorter.`,
   );
 
-/** What a conversation starts with of the person's memory. */
-export interface MemoryAtStart {
+/** What the person's memory holds now, as the system context tells it. */
+export interface MemoryState {
   /** The profile (`MEMORY_PROFILE_PATH`), whole; none until Melious writes it. */
   profile: string | undefined;
   /** The paths of the other files, by path. */
@@ -112,14 +111,13 @@ export interface MemoryAtStart {
 
 export interface MemoryServiceOptions {
   files: MemoryFileRepository;
-  preferences: Pick<PreferencesService, 'get'>;
 }
 
 /**
- * The assistant's memory of each account: files Melious reads and writes with its memory tool, as
- * the person allows it (their preferences), and which they read, change and erase themselves.
+ * The assistant's memory of each account: files Melious reads and writes with its memory tool, and
+ * which the person reads, changes and erases themselves. Memory is always on.
  */
-export function createMemoryService({ files, preferences }: MemoryServiceOptions) {
+export function createMemoryService({ files }: MemoryServiceOptions) {
   /** The account's files under `folder` (the folder itself a file never is). */
   const filesUnder = (accountId: string, folder: string) =>
     files.listByAccount(accountId).filter((file) => file.path.startsWith(`${folder}/`));
@@ -264,11 +262,6 @@ export function createMemoryService({ files, preferences }: MemoryServiceOptions
   }
 
   return {
-    /** Whether the assistant remembers the person: they haven't turned memory off. */
-    enabledFor(accountId: string): boolean {
-      return preferences.get(accountId).memory;
-    },
-
     /** Runs one command of Melious's memory tool on the account's memory. */
     run(accountId: string, command: MemoryCommand): MemoryOutcome {
       const paths =
@@ -296,8 +289,8 @@ export function createMemoryService({ files, preferences }: MemoryServiceOptions
       }
     },
 
-    /** What a conversation of the account starts with: its profile, and where the rest lies. */
-    atStart(accountId: string): MemoryAtStart {
+    /** What the person's memory holds now: its profile, and where the rest lies. */
+    current(accountId: string): MemoryState {
       const all = files.listByAccount(accountId);
       return {
         profile: all.find((file) => file.path === MEMORY_PROFILE_PATH)?.content,

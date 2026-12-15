@@ -1,8 +1,4 @@
-import {
-  type AttachedEntity,
-  type Effort,
-  MAX_ATTACHMENT_BYTES,
-} from '@ismou-workspace/artemis-contracts';
+import { type AttachedEntity, MAX_ATTACHMENT_BYTES } from '@ismou-workspace/artemis-contracts';
 import {
   type Attachments,
   type EntityAttachments,
@@ -18,6 +14,7 @@ import {
   Caption,
   ChatComposer,
   type ChatComposerDictation,
+  type ChatComposerLayout,
   Inline,
   Stack,
   toast,
@@ -27,7 +24,6 @@ import type * as React from 'react';
 import { useMemo, useState } from 'react';
 import { useMessages } from '../../translations';
 import { AttachMenu } from './attach-menu';
-import { EffortSelect } from './effort-select';
 import { pickedFile } from './picked-file';
 
 /** What the composer sends. */
@@ -35,12 +31,6 @@ export interface ComposedMessage {
   text: string;
   fileIds: string[];
   entities: AttachedEntity[];
-}
-
-/** The assistant's dock: one line, no tools, its icon (the mascot) before the text. */
-export interface ComposerBar {
-  icon: React.ReactNode;
-  placeholder: string;
 }
 
 function AttachmentView({
@@ -81,15 +71,21 @@ function useRefusal(attachments: readonly PendingAttachment[]): string | undefin
 export interface MessageComposerProps {
   attachments: Attachments;
   entities: EntityAttachments;
-  /** Entities may be attached: none in a temporary chat that knows nothing of the person. */
-  entitiesAllowed: boolean;
-  /** Each new value puts the focus in the text (the dock opening). */
+  /** The agent the message is for, named to the dictation's transcription; none for Artemis. */
+  agentId?: string;
+  /** Each new value puts the focus in the text (the panel opening). */
   focusRequest?: number;
-  /** How much Melious thinks before it answers: picked beside the send button, when given. */
-  effort?: Effort;
-  onEffortChange?: (effort: Effort) => void;
-  /** One line, as the assistant's dock shows it. */
-  bar?: ComposerBar;
+  /**
+   * `stacked`: one row, the attach button, the text, the send button (a conversation). `bar`: one
+   * line, the text beside `icon`, the attach button and the send button (the assistant's panel).
+   */
+  layout?: ChatComposerLayout;
+  /** In the `bar` layout, what leads the text: the assistant's mascot. */
+  icon?: React.ReactNode;
+  /** The send button's icon, when it is not the default one. */
+  sendIcon?: React.ReactNode;
+  /** What the text invites: the default names the assistant the person writes to. */
+  placeholder?: string;
   /** An answer is being written: sending waits, stopping is offered. */
   running: boolean;
   onSend: (message: ComposedMessage) => void;
@@ -100,17 +96,18 @@ export interface MessageComposerProps {
 }
 
 /**
- * Where the person writes, or dictates (when Melious is set up): the text, the files attached, the
- * effort of the answer.
+ * Where the person writes, or dictates (when Melious is set up): the text, and the files and
+ * entities attached to it. The answer's effort is the account's (its settings), never picked here.
  */
 export function MessageComposer({
   attachments,
   entities,
-  entitiesAllowed,
+  agentId,
   focusRequest,
-  effort,
-  onEffortChange,
-  bar,
+  layout = 'stacked',
+  icon,
+  sendIcon,
+  placeholder,
   running,
   onSend,
   onStop,
@@ -132,14 +129,14 @@ export function MessageComposer({
     () =>
       canDictate
         ? {
-            transcribe: (audio) => transcribe(audio, locale),
+            transcribe: (audio) => transcribe(audio, locale, agentId),
             onError: (error) =>
               toast.error(t.dictationFailed, {
                 description: error instanceof Error ? error.message : undefined,
               }),
           }
         : undefined,
-    [canDictate, locale, t.dictationFailed],
+    [agentId, canDictate, locale, t.dictationFailed],
   );
 
   function submit() {
@@ -162,9 +159,10 @@ export function MessageComposer({
         canSubmit={something && attachments.ready && !disabled}
         onPasteFiles={(files) => attachments.add(files.map(pickedFile))}
         dictation={dictation}
-        placeholder={bar?.placeholder ?? t.placeholder}
-        layout={bar ? 'bar' : 'stacked'}
-        icon={bar?.icon}
+        placeholder={placeholder ?? t.placeholder}
+        layout={layout}
+        icon={icon}
+        sendIcon={sendIcon}
         autoFocus={autoFocus}
         focusRequest={focusRequest}
         attachments={
@@ -195,19 +193,11 @@ export function MessageComposer({
           )
         }
         tools={
-          !bar && (
-            <Inline gap="xs">
-              <AttachMenu
-                onUploadFiles={picker.open}
-                filesFull={attachments.full}
-                entities={entities}
-                entitiesAllowed={entitiesAllowed}
-              />
-              {effort && onEffortChange && (
-                <EffortSelect size="sm" effort={effort} onEffortChange={onEffortChange} />
-              )}
-            </Inline>
-          )
+          <AttachMenu
+            onUploadFiles={picker.open}
+            filesFull={attachments.full}
+            entities={entities}
+          />
         }
       />
     </>

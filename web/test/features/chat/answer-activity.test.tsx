@@ -2,10 +2,10 @@ import { ARTEMIS_METADATA_KEY } from '@ismou-workspace/artemis-contracts';
 import type { ActivityPart } from '@ismou-workspace/artemis-contracts/client';
 import { createQueryClient } from '@ismou-workspace/web-kit';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render as renderPage, screen } from '@testing-library/react';
+import { cleanup, render as renderPage, screen, within } from '@testing-library/react';
 import type * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AnswerActivity } from '../../../src/features/chat/answer-activity';
+import { StepsDialog } from '../../../src/features/chat/answer-activity';
 
 /** Steps reaching entities read the types: the page holds a query client. */
 const render = (element: React.ReactElement) =>
@@ -57,41 +57,28 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const line = () => screen.getByRole('button').textContent;
-const current = () => document.querySelector('[data-slot="chat-activity-current"]')?.textContent;
-
-describe('the activity of an answer', () => {
-  it('counts the time it takes, telling what it is doing meanwhile', () => {
-    vi.setSystemTime(START + 12_000);
-    render(<AnswerActivity parts={[thought(1, 4), search(4, null)]} active startedAt={at(0)} />);
-
-    expect(line()).toBe('Working 12s');
-    expect(current()).toBe('Searched “Analytical Engine”');
-  });
-
-  it('counts a thought as it goes on', () => {
-    vi.setSystemTime(START + 7_000);
-    render(<AnswerActivity parts={[thought(4, null)]} active startedAt={at(0)} />);
-
-    expect(line()).toBe('Working 7s');
-    expect(current()).toBe('Thinking 3s');
-  });
-
-  it('says how long it worked once done, and how long each thought took', () => {
+describe('the steps of an answer', () => {
+  it('lists them in a dialog titled Steps, each thought with its length', () => {
     vi.setSystemTime(START + 600_000);
     render(
-      <AnswerActivity parts={[thought(1, 5), search(5, 92)]} active={false} startedAt={at(0)} />,
+      <StepsDialog
+        open
+        onOpenChange={() => {}}
+        steps={[thought(1, 5), search(5, 92)]}
+        active={false}
+      />,
     );
 
-    expect(line()).toBe('Worked for 1m 32s');
-    expect(current()).toBeUndefined();
-    fireEvent.click(screen.getByRole('button'));
-    expect(screen.getByText('Thought for 4s')).toBeTruthy();
+    const dialog = screen.getByRole('dialog', { name: 'Steps' });
+    expect(within(dialog).getByText('Thought for 4s')).toBeTruthy();
+    expect(within(dialog).getByText('Searched “Analytical Engine”')).toBeTruthy();
   });
 
-  it('tells a lone thought by its own length', () => {
-    render(<AnswerActivity parts={[thought(2, 2.4)]} active={false} />);
+  it('shows nothing while closed', () => {
+    render(
+      <StepsDialog open={false} onOpenChange={() => {}} steps={[search(1, 2)]} active={false} />,
+    );
 
-    expect(line()).toBe('Thought for less than a second');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

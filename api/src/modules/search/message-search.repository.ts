@@ -26,11 +26,11 @@ interface HitRow {
 
 /**
  * The full-text index of messages (`message_search`, FTS5: lower case, without accents), each
- * message at the row of its `message_search_entries`. Searches cover the account's conversations
- * kept (never the temporary ones), each message of every version.
+ * message at the row of its `message_search_entries`. Searches cover the account's Artemis conversations
+ * (never an agent's), each message of every version.
  */
 export function createMessageSearchRepository(database: ArtemisDatabase) {
-  /** The account's messages matching `match` (an FTS5 query), from its kept conversations. */
+  /** The account's messages matching `match` (an FTS5 query), from its Artemis conversations. */
   const matching = (accountId: string, match: string) => sql`
     FROM message_search
     JOIN message_search_entries AS entry ON entry.id = message_search.rowid
@@ -38,7 +38,7 @@ export function createMessageSearchRepository(database: ArtemisDatabase) {
     JOIN conversations AS conversation ON conversation.id = message.conversation_id
     WHERE message_search MATCH ${match}
       AND conversation.account_id = ${accountId}
-      AND conversation.temporary IS NULL`;
+      AND conversation.agent_id IS NULL`;
 
   return {
     /** Puts the message's text in the index, in place of what it held of it. */

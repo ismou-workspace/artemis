@@ -1,7 +1,6 @@
 import {
   ARTEMIS_API_PATHS,
   MAX_MEMORY_FILE_LENGTH,
-  MEMORY_PROFILE_LENGTH,
   MEMORY_PROFILE_PATH,
   type MemoryFile,
   type MemoryFileContent,
@@ -9,7 +8,6 @@ import {
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
-import { turnContext } from '../../../src/modules/chat/turn-context';
 import {
   createMemoryService,
   type MemoryCommand,
@@ -23,10 +21,7 @@ const ACCOUNT = 'account';
 /** The memory of one account, as Melious's memory tool reaches it. */
 function setup() {
   const { database } = createArtemisTest();
-  const memory = createMemoryService({
-    files: createMemoryFileRepository(database),
-    preferences: { get: () => ({ instructions: '', memory: true, effort: 'medium' }) },
-  });
+  const memory = createMemoryService({ files: createMemoryFileRepository(database) });
   const run = (command: MemoryCommand) => memory.run(ACCOUNT, command);
   return { memory, run };
 }
@@ -236,7 +231,7 @@ describe('memory', () => {
       return texts.join('\n');
     };
     expect(latestTexts(0)).toContain(
-      `No memory profile yet: ${MEMORY_PROFILE_PATH} doesn't exist.\nNo other memory files yet.`,
+      `<memory_profile path="${MEMORY_PROFILE_PATH}" revision="1" others="">\nNo profile yet.\n</memory_profile>`,
     );
 
     const profile = 'Ada Lovelace, a mathematician.\nLikes short answers.';
@@ -255,33 +250,41 @@ describe('memory', () => {
       { blocks: [{ type: 'text', text: 'Noted.' }] },
     );
     const later = test.melious.requests.length;
-    await test.send(
+    const { started: written } = await test.send(
       ada,
       { kind: 'message', parentId: started.messageId, text: "I'm a mathematician." },
       started.conversationId,
     );
-    // Later messages bring no memory: the conversation has its start's.
-    expect(latestTexts(later)).not.toContain('memory_profile');
+    // Only the other files changed (the first message wrote one): the profile's diff is empty.
+    expect(latestTexts(later)).toContain(
+      `<memory_profile path="${MEMORY_PROFILE_PATH}" revision="2" others="/memories/ada.md">\n\n</memory_profile>`,
+    );
 
+    // The profile is new since then: Melious is told its diff, at the next revision.
     const next = test.melious.requests.length;
-    await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });
+    await test.send(
+      ada,
+      { kind: 'message', parentId: written.messageId, text: 'Thanks.' },
+      started.conversationId,
+    );
     expect(latestTexts(next)).toContain(
-      `<memory_profile path="${MEMORY_PROFILE_PATH}">\n${profile}\n</memory_profile>\nOther memory files: /memories/ada.md`,
+      `<memory_profile path="${MEMORY_PROFILE_PATH}" revision="3" others="/memories/ada.md">\n+ Ada Lovelace, a mathematician.\n+ Likes short answers.\n</memory_profile>`,
+    );
+
+    // A new conversation starts with the whole profile.
+    const fresh = test.melious.requests.length;
+    await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });
+    expect(latestTexts(fresh)).toContain(
+      `<memory_profile path="${MEMORY_PROFILE_PATH}" revision="1" others="/memories/ada.md">\n${profile}\n</memory_profile>`,
     );
   });
 
-  it('gives a conversation the start of a profile too long, asking to shorten it', () => {
-    const start = 'a'.repeat(MEMORY_PROFILE_LENGTH);
-    const context = turnContext({
-      now: new Date(0),
-      capabilities: { assistant: true, visuals: true, dictation: true, imageGeneration: false },
-      memory: true,
-      attachments: [],
-      remembered: { profile: `${start}and more`, paths: [] },
-    });
+  it('reads the whole profile, however long it is', () => {
+    const { memory, run } = setup();
+    const profile = 'a'.repeat(5_000);
+    run({ command: 'create', path: MEMORY_PROFILE_PATH, file_text: profile });
 
-    expect(context).toContain(`\n${start}\n</memory_profile>\nThe profile is cut:`);
-    expect(context).not.toContain('and more');
+    expect(memory.current(ACCOUNT)).toEqual({ profile, paths: [] });
   });
 
   it('is read, changed and erased by its owner only', async () => {
@@ -354,43 +357,16 @@ describe('memory', () => {
     expect(await listOf(test, ada)).toEqual([]);
   });
 
-  it('is off as the person turns it off: no tool, and none written', async () => {
-    const { test, ada, started } = await remembered();
+  it('is always on: an account that had it off still gets the memory tool', async () => {
+    const { test, ada } = await remembered();
     await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
       instructions: '',
       memory: false,
       effort: 'medium',
     });
-    await test.call('DELETE', ARTEMIS_API_PATHS.memoryFiles, ada);
-
-    // A conversation that had the tool keeps it, but Melious is told memory is off.
-    test.melious.script.push(
-      {
-        blocks: [
-          {
-            type: 'tool_use',
-            id: 'toolu_again',
-            name: TOOL_NAMES.memory,
-            input: { command: 'create', path: '/memories/ada.md', file_text: 'Again.' },
-          },
-        ],
-        stopReason: 'tool_use',
-      },
-      { blocks: [{ type: 'text', text: 'Fine.' }] },
-    );
-    await test.send(
-      ada,
-      { kind: 'message', parentId: started.messageId, text: 'Remember this too.' },
-      started.conversationId,
-    );
-    const messages = (test.melious.requests.at(-1)?.messages ?? []) as { content: unknown[] }[];
-    const result = messages.at(-1);
-    expect(result?.content[0]).toMatchObject({ tool_use_id: 'toolu_again', is_error: true });
-    expect(await listOf(test, ada)).toEqual([]);
 
     await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });
     const tools = test.melious.requests.at(-1)?.tools as { name: string }[];
-    expect(tools.map(({ name }) => name)).not.toContain(TOOL_NAMES.memory);
-    expect(String(test.melious.requests.at(-1)?.system)).not.toContain('# Memory');
+    expect(tools.map(({ name }) => name)).toContain(TOOL_NAMES.memory);
   });
 });

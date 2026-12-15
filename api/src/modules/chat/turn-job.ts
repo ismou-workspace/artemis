@@ -2,13 +2,15 @@ import type { AppSession } from '@ismou-workspace/app-server';
 import { TOOL_NAMES, type TurnPage } from '@ismou-workspace/artemis-contracts';
 import type { ConversationRecord } from '../conversations/conversation.repository';
 import type { AnswerRecord, PersonMessageRecord } from '../conversations/message.repository';
-import type { ProjectRecord } from '../projects/project.repository';
-import type { ProjectFileRecord } from '../projects/project-file.repository';
 
 /** Who asks: the signed-in account. */
 export interface Asker {
   accountId: string;
+  /** Their name, or their email when they have none. */
   name: string;
+  email: string;
+  /** Whether they administer the platform's apps: the system context says so. */
+  administrator: boolean;
   /**
    * Their app session (a browser's, or a native client's): Artemis reaches their entities
    * through the core with it.
@@ -29,12 +31,6 @@ export interface Job {
   asker: Asker;
   /** The page the message was written from, in the assistant's dock. */
   page: TurnPage | undefined;
-}
-
-/** A conversation's project, with its files as they are now. */
-export interface JobProject {
-  record: ProjectRecord;
-  files: ProjectFileRecord[];
 }
 
 /*

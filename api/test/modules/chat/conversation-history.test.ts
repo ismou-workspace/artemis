@@ -1,12 +1,12 @@
 import type { ContentBlock } from '@anthropic-ai/sdk/resources/messages';
 import { describe, expect, it } from 'vitest';
+import { historyFor } from '../../../src/modules/chat/conversation-history';
 import {
   asText,
   attachmentModeOf,
-  historyFor,
   MAX_IMAGE_BYTES,
   MAX_TEXT_BYTES,
-} from '../../../src/modules/chat/conversation-history';
+} from '../../../src/modules/chat/file-content';
 import type {
   AnswerRecord,
   PersonMessageRecord,
@@ -22,7 +22,7 @@ const person = (content: Partial<PersonMessageRecord['content']>): PersonMessage
   createdAt: new Date(0),
   visitedAt: null,
   author: 'person',
-  content: { text: '', attachments: [], projectFiles: [], context: 'Now: today.', ...content },
+  content: { text: '', attachments: [], context: 'Now: today.', ...content },
 });
 
 const answer = (steps: AnswerStep[]): AnswerRecord => ({
@@ -80,7 +80,6 @@ describe('the history sent to Melious', () => {
         { fileId: 'b', name: 'notes.md', mode: 'text' },
         { fileId: 'c', name: 'sheet.xlsx', mode: 'file' },
       ],
-      projectFiles: [{ name: 'brief.txt', projectFileId: 'p' }],
     });
 
     expect(
@@ -105,28 +104,34 @@ describe('the history sent to Melious', () => {
               content: new Uint8Array([3]),
             },
           ],
-          [
-            'p',
-            {
-              name: 'brief.txt',
-              contentType: 'text/plain',
-              content: new TextEncoder().encode('Brief'),
-            },
-          ],
         ]),
       ),
     ).toEqual([
       {
         role: 'user',
         content: [
+          { type: 'text', text: 'Now: today.' },
+          {
+            type: 'text',
+            text: '<user_message>\n<attachment type="file" name="photo.png" mime="image/png" size="2 B"/>',
+          },
           {
             type: 'image',
             source: { type: 'base64', media_type: 'image/png', data: 'AQI=' },
           },
-          { type: 'text', text: JSON.stringify({ attached_file: 'notes.md', content: 'Notes' }) },
-          { type: 'text', text: JSON.stringify({ attached_file: 'brief.txt', content: 'Brief' }) },
-          { type: 'text', text: 'Compare them.' },
-          { type: 'text', text: 'Now: today.' },
+          {
+            type: 'text',
+            text: [
+              '<attachment type="file" name="notes.md" mime="text/markdown" size="5 B">',
+              'Notes',
+              '</attachment>',
+              '<attachment type="file" name="sheet.xlsx" mime="application/vnd.ms-excel" size="1 B" readable="no"/>',
+              '<content>',
+              'Compare them.',
+              '</content>',
+              '</user_message>',
+            ].join('\n'),
+          },
         ],
       },
     ]);
@@ -156,6 +161,8 @@ describe('the history sent to Melious', () => {
     const history = historyFor([person({ text: 'Hi' }), empty, person({ text: 'Again' })]);
 
     expect(history).toHaveLength(1);
-    expect(history[0]?.content).toContainEqual({ type: 'text', text: 'Again' });
+    expect(history[0]?.content).toContainEqual(
+      expect.objectContaining({ text: expect.stringContaining('<content>\nAgain\n</content>') }),
+    );
   });
 });

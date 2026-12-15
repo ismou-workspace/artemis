@@ -1,27 +1,35 @@
 import type { ArtemisUIMessage } from '@ismou-workspace/artemis-contracts';
-import { BranchPicker } from '@ismou-workspace/ui';
+import type { ContextMenuAction } from '@ismou-workspace/ui';
+import { ClockCounterClockwiseIcon } from '@phosphor-icons/react';
 
-export interface MessageVersionsProps {
-  message: Pick<ArtemisUIMessage, 'id' | 'metadata'>;
+export interface VersionsActionOptions {
+  /** The menu's word for them, and each version's ("Version 2"). */
+  title: string;
+  version: (number: number) => string;
   disabled: boolean;
   onSelect: (messageId: string) => void;
 }
 
-/** Steps through the versions of a message (edited, or written again); none for one version. */
-export function MessageVersions({ message, disabled, onSelect }: MessageVersionsProps) {
+/**
+ * The versions of a message (edited, or written again) as a submenu of its menu, the shown one
+ * checked. Nothing for a message with one version.
+ */
+export function versionsAction(
+  message: Pick<ArtemisUIMessage, 'id' | 'metadata'>,
+  { title, version, disabled, onSelect }: VersionsActionOptions,
+): ContextMenuAction | undefined {
   const versionIds = message.metadata?.versionIds ?? [message.id];
-  const position = versionIds.indexOf(message.id);
-  const select = (offset: number) => {
-    const versionId = versionIds[position + offset];
-    if (versionId) onSelect(versionId);
+  if (versionIds.length <= 1) return undefined;
+  return {
+    id: 'versions',
+    label: title,
+    icon: <ClockCounterClockwiseIcon />,
+    disabled,
+    choices: versionIds.map((versionId, index) => ({
+      id: versionId,
+      label: version(index + 1),
+      checked: versionId === message.id,
+      onSelect: () => onSelect(versionId),
+    })),
   };
-  return (
-    <BranchPicker
-      index={position + 1}
-      count={versionIds.length}
-      disabled={disabled}
-      onPrevious={() => select(-1)}
-      onNext={() => select(1)}
-    />
-  );
 }

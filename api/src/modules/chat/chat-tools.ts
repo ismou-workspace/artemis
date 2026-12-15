@@ -9,25 +9,6 @@ import { entityTools } from './entity-tools';
 /** A tool Artemis sends to Melious, with the slug for its hosted-tool executor when applicable. */
 export type ChatTool = Tool & { meliousSlug?: string };
 
-/** What `save_to_project` takes: the model's input is checked against it before it runs. */
-export const SaveToProjectInputSchema = z.object({
-  file: z
-    .string()
-    .min(1)
-    .max(255)
-    .describe(
-      'The name of a file of this conversation: one you wrote in $OUTPUT_DIR, or one the person attached.',
-    ),
-  name: z
-    .string()
-    .min(1)
-    .max(255)
-    .optional()
-    .describe('Its name in the project (the same name unless given).'),
-});
-
-export type SaveToProjectInput = z.output<typeof SaveToProjectInputSchema>;
-
 /** What `generate_image` takes: the model's input is checked against it before it runs. */
 export const GenerateImageInputSchema = z.object({
   prompt: z
@@ -75,15 +56,8 @@ function artemisTool(name: string, description: string, schema: z.ZodType): Tool
 }
 
 export interface ChatToolsOptions {
-  /** The assistant has its memory tool: the person lets it remember them. */
-  memory: boolean;
   /** The assistant draws pictures: OpenAI is set. */
   images: boolean;
-  /**
-   * The assistant reaches the person's entities through the core, and acts on the page they
-   * write from: every conversation but a temporary one knowing nothing of them.
-   */
-  entities: boolean;
 }
 
 /**
@@ -91,7 +65,7 @@ export interface ChatToolsOptions {
  * handles its own tools locally. A conversation keeps the tools it started with.
  */
 export function chatTools(
-  { memory, images, entities }: ChatToolsOptions,
+  { images }: ChatToolsOptions,
   hosted: readonly MeliousToolDefinition[],
 ): ChatTool[] {
   const meliousTools: ChatTool[] = hosted.flatMap((tool): ChatTool[] => {
@@ -116,20 +90,7 @@ export function chatTools(
   });
   return [
     ...meliousTools,
-    ...(memory
-      ? [
-          artemisTool(
-            TOOL_NAMES.memory,
-            "Reads or updates the person's memory, when enabled.",
-            MemoryCommandSchema,
-          ),
-        ]
-      : []),
-    artemisTool(
-      TOOL_NAMES.saveToProject,
-      "Saves a file of this conversation to its project, in place of the project's file of the same name: the project's other conversations are given it. Only in a conversation of a project.",
-      SaveToProjectInputSchema,
-    ),
+    artemisTool(TOOL_NAMES.memory, "Reads or updates the person's memory.", MemoryCommandSchema),
     ...(images
       ? [
           artemisTool(
@@ -139,6 +100,6 @@ export function chatTools(
           ),
         ]
       : []),
-    ...(entities ? entityTools() : []),
+    ...entityTools(),
   ];
 }

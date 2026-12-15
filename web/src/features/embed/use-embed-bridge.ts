@@ -33,14 +33,16 @@ interface PendingAction {
 }
 
 /**
- * The embed's side of the assistant bridge (see the SDK's `docs/architecture/assistant.md`): says
- * `ready` to its parent, trusts the first `hello` from its parent window and from an app of the
- * launcher naming itself, then takes that page's context, runs its actions, and gives the focus
- * back to it (Escape, or the assistant's shortcut). Outside a frame, nothing happens.
+ * The embed's side of the assistant bridge, version 2 (see the SDK's `docs/architecture/assistant.md`):
+ * says `ready` to its parent, trusts the first `hello` from its parent window and from an app of
+ * the launcher naming itself, then takes that page's context and runs its actions. The host's
+ * `open` opens the panel (and focuses its composer); the panel closing (Escape, a click beside it)
+ * is told to the host with `close`. Outside a frame, nothing happens.
  */
 export function useEmbedBridge() {
   const entries = useLauncher().data?.entries;
   const [host, setHost] = useState<EmbedHost>();
+  const [open, setOpen] = useState(false);
   const [focusRequest, setFocusRequest] = useState(0);
   const trusted = useRef<Trusted>(undefined);
   const pending = useRef(new Map<string, PendingAction>());
@@ -77,8 +79,9 @@ export function useEmbedBridge() {
         case 'context':
           setHost((current) => current && { ...current, context: message.context });
           break;
-        case 'focus':
+        case 'open':
           setFocusRequest((count) => count + 1);
+          setOpen(true);
           break;
         case 'action-result': {
           const action = pending.current.get(message.callId);
@@ -96,21 +99,26 @@ export function useEmbedBridge() {
     return () => window.removeEventListener('message', listen);
   }, [framed, entries]);
 
-  // Escape (unless something of the embed took it: an answer closing), or the assistant's
-  // shortcut, gives the focus back to the page.
+  /** The panel closes: its exit plays, then `exited` tells the host. */
+  const close = useCallback(() => setOpen(false), []);
+
+  /**
+   * The panel's exit has played: the host hides the frame now, and the focus goes back to the page.
+   * The frame stays up until then, so the exit is seen.
+   */
+  const exited = useCallback(() => post(assistantMessage({ type: 'close' })), [post]);
+
+  // The assistant's shortcut, pressed in the frame, closes the panel too.
   useEffect(() => {
     if (!framed) return;
     const press = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        post(assistantMessage({ type: 'close' }));
-      } else if (isModShortcut(event, ASSISTANT_DOCK_SHORTCUT)) {
-        event.preventDefault();
-        post(assistantMessage({ type: 'close' }));
-      }
+      if (!isModShortcut(event, ASSISTANT_DOCK_SHORTCUT)) return;
+      event.preventDefault();
+      close();
     };
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
-  }, [framed, post]);
+  }, [framed, close]);
 
   /** Asks the page to run one of its actions: what came of it. */
   const runAction = useCallback(
@@ -130,8 +138,12 @@ export function useEmbedBridge() {
   return {
     /** The page framing the embed, once trusted. */
     host,
-    runAction,
-    /** Counts up each time the page asks for the assistant: the composer takes the focus. */
+    /** The panel is open: the host opened the frame. */
+    open,
+    /** Counts up each time the host asks for the panel: its composer takes the focus. */
     focusRequest,
+    close,
+    exited,
+    runAction,
   };
 }

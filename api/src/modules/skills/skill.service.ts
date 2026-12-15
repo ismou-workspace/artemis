@@ -66,13 +66,12 @@ export function createSkillService({ skills }: SkillServiceOptions) {
       for (const record of skills.listByAccount(accountId)) skills.delete(record.id);
     },
 
-    forConversation(accountId: string, personal: boolean): string[] {
-      return personal
-        ? skills
-            .listByAccount(accountId)
-            .filter((record) => record.enabled)
-            .map((record) => record.id)
-        : [];
+    /** The account's enabled skills, which a conversation keeps from its start. */
+    forConversation(accountId: string): string[] {
+      return skills
+        .listByAccount(accountId)
+        .filter((record) => record.enabled)
+        .map((record) => record.id);
     },
 
     usable(skillIds: readonly string[]): SkillInstructions[] {

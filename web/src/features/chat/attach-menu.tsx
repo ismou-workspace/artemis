@@ -19,11 +19,11 @@ import { useMessages } from '../../translations';
  * The types the `+` menu offers: those with a provider the person consented to (it keeps their
  * own), in the apps' order. None while they load, or when the core can't tell.
  */
-export function useOfferedTypes(enabled: boolean): readonly OfferedType[] {
+function useOfferedTypes(): readonly OfferedType[] {
   const locale = useLocale();
   const providers = useEntityProviders();
   const types = useEntityTypes();
-  if (!enabled || !providers || !types) return [];
+  if (!providers || !types) return [];
   const offered = new Map<string, OfferedType>();
   for (const { type: typeId, provider } of providers) {
     const type = types.get(typeId);
@@ -45,22 +45,15 @@ export interface AttachMenuProps {
   /** No more files may be attached. */
   filesFull: boolean;
   entities: EntityAttachments;
-  /** Entities may be attached: none in a temporary chat that knows nothing of the person. */
-  entitiesAllowed: boolean;
 }
 
 /**
  * The composer's `+`: files to upload, then one item per type the person's apps provide, each
  * opening a picker of their entities of that type.
  */
-export function AttachMenu({
-  onUploadFiles,
-  filesFull,
-  entities,
-  entitiesAllowed,
-}: AttachMenuProps) {
+export function AttachMenu({ onUploadFiles, filesFull, entities }: AttachMenuProps) {
   const t = useMessages().chat;
-  const offered = useOfferedTypes(entitiesAllowed);
+  const offered = useOfferedTypes();
   const [picking, setPicking] = useState<OfferedType>();
 
   return (

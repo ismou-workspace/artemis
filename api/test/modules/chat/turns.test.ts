@@ -9,7 +9,6 @@ import {
   VISUAL_LANGUAGES,
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
-import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createArtemisTest, GRACE, type ScriptedBlock } from '../../support/artemis-test-app';
 import { answerOf, metadataOf, personOf, textOf } from '../../support/ui-messages';
@@ -44,7 +43,8 @@ const searched: ScriptedBlock[] = [
 
 describe('turns', () => {
   it('answers a first message with GLM 5.3 Flash, streams it, and names the conversation', async () => {
-    const test = createArtemisTest();
+    // Pictures and products are set up: the visuals module teaches each visual language.
+    const test = createArtemisTest({ services: { melious: true, brave: true } });
     test.melious.script.push({
       blocks: [
         { type: 'thinking', thinking: 'They ask about Babbage.' },
@@ -101,7 +101,7 @@ describe('turns', () => {
     });
     expect(request).not.toHaveProperty('container');
     const system = String(request?.system);
-    expect(system).toContain('talking with Ada Lovelace');
+    expect(system).toMatch(/<system_context_[0-9a-f]{16}>/);
     // It teaches every visual the web client draws, by its fence.
     for (const language of Object.values(VISUAL_LANGUAGES)) {
       expect(system).toContain(`\`\`\`${language}\n`);
@@ -112,7 +112,6 @@ describe('turns', () => {
       TOOL_NAMES.webFetch,
       TOOL_NAMES.codeExecution,
       TOOL_NAMES.memory,
-      TOOL_NAMES.saveToProject,
       TOOL_NAMES.findEntities,
       TOOL_NAMES.readEntity,
       TOOL_NAMES.readEntityFile,
@@ -123,51 +122,24 @@ describe('turns', () => {
       TOOL_NAMES.pageAction,
     ]);
     const [first] = messagesOf(request);
-    expect(first?.content[0]).toEqual({
-      type: 'text',
-      text: 'Who designed the Analytical Engine?',
-    });
-    expect(String(first?.content[1]?.text)).toMatch(/^<turn_context>/);
+    expect(String(first?.content[0]?.text)).toMatch(/^<system_context_[0-9a-f]{16} now="/);
+    expect(String(first?.content[1]?.text)).toContain(
+      '<content>\nWho designed the Analytical Engine?\n</content>',
+    );
   });
 
-  it('migrates existing conversations off Anthropic server tools before continuing them', async () => {
+  it('tells the model who writes, with admin only for an administrator of the platform', async () => {
     const test = createArtemisTest();
-    const ada = test.signedIn();
-    const { conversation } = await test.send(ada, {
-      kind: 'message',
-      parentId: null,
-      text: 'Start a conversation.',
-    });
-    const legacyTools = [
-      { type: 'web_search_20250305', name: TOOL_NAMES.webSearch },
-      { type: 'web_fetch_20250910', name: TOOL_NAMES.webFetch },
-      { type: 'code_execution_20250825', name: TOOL_NAMES.codeExecution },
-      { type: 'memory_20250818', name: TOOL_NAMES.memory },
-    ];
-    const legacyPrompt =
-      "Old Melious prompt.\n\n## Ada's instructions\n\n<instructions>\nUse short answers.\n</instructions>";
-    test.database.run(sql`
-      UPDATE conversations
-      SET tools = ${JSON.stringify(legacyTools)}, system_prompt = ${legacyPrompt}
-      WHERE id = ${conversation.id}
-    `);
+    const admin = test.signedIn(undefined, true);
+    const plain = test.signedIn();
+    await test.send(admin, { kind: 'message', parentId: null, text: 'Hello.' });
+    await test.send(plain, { kind: 'message', parentId: null, text: 'Hello again.' });
 
-    await test.send(
-      ada,
-      { kind: 'message', parentId: answerOf(conversation).id, text: 'Continue.' },
-      conversation.id,
+    const [first, second] = test.melious.requests.map((request) =>
+      String((request.messages as { content: { text?: string }[] }[])[0]?.content[0]?.text),
     );
-
-    const request = test.melious.requests[1];
-    expect(request?.tools).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ name: TOOL_NAMES.webSearch }),
-        expect.objectContaining({ name: TOOL_NAMES.memory }),
-      ]),
-    );
-    expect(JSON.stringify(request?.tools)).not.toContain('web_search_20250305');
-    expect(request?.system).not.toContain('Old Melious prompt');
-    expect(request?.system).toContain('Use short answers.');
+    expect(first).toMatch(/<user name="[^"]+" email="ada@example\.com" admin\/>/);
+    expect(second).toMatch(/<user name="[^"]+" email="ada@example\.com"\/>/);
   });
 
   it('tells how long the prompt of its latest request was, cached or not', async () => {
@@ -355,7 +327,7 @@ describe('turns', () => {
       {
         blocks: [
           { type: 'thinking', thinking: 'Save it.' },
-          { type: 'tool_use', id: 'toolu_1', name: TOOL_NAMES.saveToProject, input: {} },
+          { type: 'tool_use', id: 'toolu_1', name: TOOL_NAMES.generateImage, input: {} },
           { type: 'tool_use', id: 'toolu_2', name: 'unknown_tool', input: {} },
         ],
         stopReason: 'tool_use',
@@ -371,7 +343,7 @@ describe('turns', () => {
 
     expect(answerOf(conversation).parts).toMatchObject([
       { type: 'reasoning' },
-      { type: `tool-${TOOL_NAMES.saveToProject}`, toolCallId: 'toolu_1', providerExecuted: false },
+      { type: `tool-${TOOL_NAMES.generateImage}`, toolCallId: 'toolu_1', providerExecuted: false },
       { type: 'tool-unknown_tool', toolCallId: 'toolu_2' },
       { type: 'text', text: 'I could not.' },
     ]);

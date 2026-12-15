@@ -1,7 +1,7 @@
 import { useAppSession } from '@ismou-workspace/app-react';
 import { PageHeader, Panel, Stack, TabNav, TabNavItem } from '@ismou-workspace/ui';
-import type { ReactNode } from 'react';
-import { Link, Outlet, useMatch } from 'react-router';
+import { type ReactNode, useState } from 'react';
+import { Link, Outlet, useLocation, useMatch } from 'react-router';
 import { ARTEMIS_WEB_PATHS } from '../../app.paths';
 import { useMessages } from '../../translations';
 
@@ -22,6 +22,20 @@ function SettingsTab({ to, children }: { to: string; children: ReactNode }) {
 export function SettingsLayout() {
   const t = useMessages().settings;
   const { administrator } = useAppSession();
+  // The tabs in their order: a tab to the right of the one shown enters from the right, one to its
+  // left from the left. The tab bar itself stays still.
+  const order = [
+    ARTEMIS_WEB_PATHS.memorySettings,
+    ARTEMIS_WEB_PATHS.skillsSettings,
+    ARTEMIS_WEB_PATHS.adminSettings,
+  ];
+  const { pathname } = useLocation();
+  const [shown, setShown] = useState({ path: pathname, forward: true });
+  if (shown.path !== pathname) {
+    const from = order.findIndex((tab) => shown.path.startsWith(tab));
+    const to = order.findIndex((tab) => pathname.startsWith(tab));
+    setShown({ path: pathname, forward: to >= from });
+  }
 
   return (
     <Panel scroll className="flex-1">
@@ -29,7 +43,6 @@ export function SettingsLayout() {
         <Stack gap="lg">
           <PageHeader title={t.title} description={t.description} />
           <TabNav label={t.title}>
-            <SettingsTab to={ARTEMIS_WEB_PATHS.settings}>{t.tabs.general}</SettingsTab>
             <SettingsTab to={ARTEMIS_WEB_PATHS.memorySettings}>{t.tabs.memory}</SettingsTab>
             <SettingsTab to={ARTEMIS_WEB_PATHS.skillsSettings}>{t.tabs.skills}</SettingsTab>
             {administrator && (
@@ -39,7 +52,14 @@ export function SettingsLayout() {
             )}
           </TabNav>
         </Stack>
-        <Outlet />
+        <div
+          key={shown.path}
+          className={
+            shown.forward ? 'motion-safe:animate-tab-forward' : 'motion-safe:animate-tab-back'
+          }
+        >
+          <Outlet />
+        </div>
       </Stack>
     </Panel>
   );

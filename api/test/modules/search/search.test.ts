@@ -1,4 +1,5 @@
 import {
+  type Agent,
   ARTEMIS_API_PATHS,
   type ConversationSummary,
   type MessageResult,
@@ -64,8 +65,7 @@ describe('search', () => {
       {
         id: lisbon.started.conversationId,
         title: 'Été à Lisbonne',
-        projectId: null,
-        temporary: null,
+        agentId: null,
         updatedAt: expect.any(String),
         running: false,
         unread: false,
@@ -91,7 +91,7 @@ describe('search', () => {
     expect(messagesOf(person).map((message) => [message.id, message.author])).toEqual([
       [lisbon.conversation.messages[0]?.id, 'person'],
     ]);
-    expect(totals(person)).toEqual({ conversations: 1, messages: 1 });
+    expect(totals(person)).toEqual({ agents: 0, conversations: 1, messages: 1 });
   });
 
   it('cuts long messages around what matched', async () => {
@@ -129,34 +129,48 @@ describe('search', () => {
     await test.send(ada, { kind: 'message', parentId: null, text: 'Show me animals.' });
 
     for (const word of ['zebra', 'giraffe', 'okapi']) {
-      expect(totals(await search(test, ada, word))).toEqual({ conversations: 0, messages: 0 });
+      expect(totals(await search(test, ada, word))).toEqual({
+        agents: 0,
+        conversations: 0,
+        messages: 0,
+      });
     }
     // Code Melious wrote is its text.
     expect(totals(await search(test, ada, 'ocelot')).messages).toBe(1);
   });
 
-  it("never finds temporary conversations, nor other accounts'", async () => {
+  it("never finds agents' conversations among the Artemis ones, nor other accounts'", async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
     const grace = test.signedIn(GRACE);
-    test.melious.title = 'Secret plans';
-    await test.send(ada, {
-      kind: 'message',
-      parentId: null,
-      text: 'A secret kettle.',
-      temporary: 'personalized',
-    });
+    const agent = (await (
+      await test.call('POST', ARTEMIS_API_PATHS.agents, ada, {
+        name: 'Planner',
+        color: 'blue',
+        form: 'round',
+      })
+    ).json()) as Agent;
+    await test.send(
+      ada,
+      { kind: 'message', parentId: null, text: 'A secret kettle.' },
+      agent.conversationId,
+    );
     await talk(test, grace, 'Secret kettle', 'Grace’s kettle.');
     const kept = await talk(test, ada, 'Tea', 'A kettle for tea.');
 
     const found = await search(test, ada, 'kettle');
-    expect(totals(found)).toEqual({ conversations: 0, messages: 1 });
+    expect(totals(found)).toEqual({ agents: 0, conversations: 0, messages: 1 });
     expect(messagesOf(found)[0]?.conversation.id).toBe(kept.started.conversationId);
-    expect(totals(await search(test, ada, 'secret'))).toEqual({ conversations: 0, messages: 0 });
+    expect(totals(await search(test, ada, 'secret'))).toEqual({
+      agents: 0,
+      conversations: 0,
+      messages: 0,
+    });
 
-    // With no query: the account's latest conversations, kept ones only.
+    // With no query: the account's latest agents and Artemis conversations.
     const recent = await search(test, ada, '');
     expect(recent.groups).toEqual([
+      { kind: 'agents', total: 1, items: [expect.objectContaining({ id: agent.id })] },
       { kind: 'conversations', total: 1, items: [expect.objectContaining({ title: 'Tea' })] },
     ]);
   });
@@ -171,26 +185,30 @@ describe('search', () => {
 
     const all = await search(test, ada, 'garden roses');
     // Each word must match: no conversation's title holds "roses", no message "garden".
-    expect(totals(all)).toEqual({ conversations: 0, messages: 0 });
+    expect(totals(all)).toEqual({ agents: 0, conversations: 0, messages: 0 });
 
     const gardens = await search(test, ada, 'garden');
-    expect(totals(gardens)).toEqual({ conversations: count, messages: 0 });
+    expect(totals(gardens)).toEqual({ agents: 0, conversations: count, messages: 0 });
     expect(conversationsOf(gardens)).toHaveLength(SEARCH_PREVIEW_COUNT);
     // Latest first.
     expect(conversationsOf(gardens)[0]?.title).toBe(`Garden ${count - 1}`);
 
     const roses = await search(test, ada, 'roses');
-    expect(totals(roses)).toEqual({ conversations: 0, messages: count });
+    expect(totals(roses)).toEqual({ agents: 0, conversations: 0, messages: count });
     expect(messagesOf(roses)).toHaveLength(SEARCH_PREVIEW_COUNT);
 
     const onlyRoses = await search(test, ada, 'roses', 'messages');
-    expect(totals(onlyRoses)).toEqual({ conversations: 0, messages: count });
+    expect(totals(onlyRoses)).toEqual({ agents: 0, conversations: 0, messages: count });
     expect(conversationsOf(onlyRoses)).toEqual([]);
     expect(messagesOf(onlyRoses)).toHaveLength(Math.min(count, SEARCH_KIND_COUNT));
 
     expect(conversationsOf(await search(test, ada, 'garden', 'conversations'))).toHaveLength(count);
     expect(conversationsOf(await search(test, ada, ''))).toHaveLength(SEARCH_PREVIEW_COUNT);
-    expect(totals(await search(test, ada, '?!'))).toEqual({ conversations: 0, messages: 0 });
+    expect(totals(await search(test, ada, '?!'))).toEqual({
+      agents: 0,
+      conversations: 0,
+      messages: 0,
+    });
     expect((await test.call('GET', `${ARTEMIS_API_PATHS.search}?q=a&kind=files`, ada)).status).toBe(
       400,
     );
@@ -225,7 +243,11 @@ describe('search', () => {
     );
     expect(deleted.status).toBe(204);
     for (const word of ['copper', 'steel', 'teapot', 'kettle']) {
-      expect(totals(await search(test, ada, word))).toEqual({ conversations: 0, messages: 0 });
+      expect(totals(await search(test, ada, word))).toEqual({
+        agents: 0,
+        conversations: 0,
+        messages: 0,
+      });
     }
     const left = test.database.get<{ entries: number; rows: number }>(
       sql`SELECT (SELECT count(*) FROM message_search_entries) AS entries,

@@ -1,12 +1,17 @@
 /* The client of Artemis's API, for its web client and its mobile app alike (see the SDK's Clients). */
 
 export {
+  createAgent,
+  deleteAgent,
+  fetchAgents,
+  updateAgent,
+} from './agents.api.ts';
+export {
   answerWait,
   deleteConversation,
   fetchConversation,
   fetchConversations,
   followTurn,
-  keepConversationAlive,
   selectBranch,
   startTurn,
   stopTurn,
@@ -51,16 +56,6 @@ export {
   fetchPreferences,
   savePreferences,
 } from './preferences.api.ts';
-export {
-  createProject,
-  deleteProject,
-  deleteProjectFile,
-  fetchProjectFiles,
-  fetchProjects,
-  projectFileContentUrl,
-  updateProject,
-  uploadProjectFile,
-} from './projects.api.ts';
 export { fetchSearchResults } from './search.api.ts';
 export {
   fetchCapabilities,
@@ -99,6 +94,12 @@ export {
   type UploadBody,
 } from './upload-body.ts';
 export {
+  agentQueryKeys,
+  useAgents,
+  useDeleteAgent,
+  useSaveAgent,
+} from './use-agents.ts';
+export {
   type Attachments,
   type PendingAttachment,
   type PickedFile,
@@ -136,15 +137,6 @@ export {
   usePreferences,
   useSavePreferences,
 } from './use-preferences.ts';
-export {
-  projectQueryKeys,
-  useDeleteProject,
-  useDeleteProjectFile,
-  useProjectFiles,
-  useProjects,
-  useSaveProject,
-  useUploadProjectFiles,
-} from './use-projects.ts';
 export {
   SEARCH_DEBOUNCE_MS,
   searchQueryKeys,

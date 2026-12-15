@@ -7,7 +7,7 @@ import type { z } from 'zod';
 import type { AccountPreferenceRepository } from './account-preference.repository';
 
 /** How Artemis behaves for an account that changed nothing. */
-export const DEFAULT_PREFERENCES: Preferences = {
+const DEFAULT_PREFERENCES: Preferences = {
   instructions: '',
   memory: true,
   effort: DEFAULT_EFFORT,
@@ -17,16 +17,21 @@ export interface PreferencesServiceOptions {
   preferences: AccountPreferenceRepository;
 }
 
-/** How each account likes Artemis: its instructions, its memory, its effort. */
+/**
+ * How each account likes Artemis. Its memory is always on and its effort always high: only its
+ * instructions are the account's to set.
+ */
 export function createPreferencesService({ preferences }: PreferencesServiceOptions) {
+  const get = (accountId: string): Preferences => {
+    const stored = preferences.find(accountId);
+    return { ...DEFAULT_PREFERENCES, instructions: stored?.instructions ?? '' };
+  };
   return {
-    get(accountId: string): Preferences {
-      return preferences.find(accountId) ?? DEFAULT_PREFERENCES;
-    },
+    get,
 
     update(accountId: string, input: z.output<typeof PreferencesInputSchema>): Preferences {
       preferences.replace(accountId, input);
-      return input;
+      return get(accountId);
     },
 
     forget(accountId: string): void {

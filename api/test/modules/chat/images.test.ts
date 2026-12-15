@@ -34,7 +34,7 @@ describe('pictures drawn by OpenAI', () => {
     const tools = (request: Record<string, unknown> | undefined) =>
       ((request?.tools ?? []) as { name: string }[]).map((tool) => tool.name);
     expect(tools(without.melious.requests[0])).not.toContain(TOOL_NAMES.generateImage);
-    expect(String(without.melious.requests[0]?.system)).not.toContain('## Generated images');
+    expect(String(without.melious.requests[0]?.system)).not.toContain('# Image Generation');
 
     const test = createArtemisTest({ services: { melious: true, openai: true } });
     const capabilities = (await (
@@ -43,7 +43,7 @@ describe('pictures drawn by OpenAI', () => {
     expect(capabilities).toMatchObject({ imageGeneration: true, dictation: true });
     await test.send(test.signedIn(), { kind: 'message', parentId: null, text: 'Hi' });
     expect(tools(test.melious.requests[0])).toContain(TOOL_NAMES.generateImage);
-    expect(String(test.melious.requests[0]?.system)).toContain('## Generated images');
+    expect(String(test.melious.requests[0]?.system)).toContain('# Image Generation');
   });
 
   it('are drawn, kept as a PNG of the conversation, and shown in the answer', async () => {

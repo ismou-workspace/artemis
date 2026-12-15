@@ -148,6 +148,23 @@ describe('site icons', () => {
     expect(test.web.requested).toEqual(['https://www.lemonde.fr/favicon.ico']);
   });
 
+  it('take DuckDuckGo’s icon for a site that refuses its own, and only then', async () => {
+    const { test, ada } = setup();
+    test.web.pages.set('https://icons.duckduckgo.com/ip3/www.iflscience.com.ico', {
+      type: 'image/x-icon',
+      body: ICO,
+    });
+
+    const icon = await test.call('GET', faviconPath('www.iflscience.com'), ada);
+
+    expect(icon.status).toBe(200);
+    expect(new Uint8Array(await icon.arrayBuffer())).toEqual(ICO);
+    expect(test.web.requested).toEqual([
+      'https://www.iflscience.com/favicon.ico',
+      'https://icons.duckduckgo.com/ip3/www.iflscience.com.ico',
+    ]);
+  });
+
   it('are refused for what is no host, no icon, or no picture a browser draws safely', async () => {
     const { test, ada } = setup();
     test.web.pages.set('https://svg.example.org/favicon.ico', {

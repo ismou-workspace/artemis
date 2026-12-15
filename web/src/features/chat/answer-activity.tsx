@@ -1,13 +1,19 @@
 import { partTiming } from '@ismou-workspace/artemis-contracts';
 import {
   type ActivityPart,
-  describeToolStep,
   type ReasoningPart,
   reachesEntities,
   useTypePlurals,
 } from '@ismou-workspace/artemis-contracts/client';
 import { useLocale } from '@ismou-workspace/translations/react';
-import { ChatActivity, ChatActivityStep } from '@ismou-workspace/ui';
+import {
+  ChatActivityStep,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  Stack,
+} from '@ismou-workspace/ui';
 import { Markdown } from '@ismou-workspace/ui/markdown';
 import { LightbulbIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
@@ -47,70 +53,28 @@ function thoughtTitle(part: ReasoningPart, live: boolean, now: number, t: Activi
   return end - start < 1000 ? t.thoughtBriefly : t.thoughtFor(t.duration(secondsOf(end - start)));
 }
 
-/**
- * An activity's line: "Working 12s" while it goes on; then "Thought for 4s" for thoughts only,
- * "Worked for 1m 32s" otherwise (by their count, for steps of earlier answers, not timed).
- */
-function activityTitle(
-  parts: readonly ActivityPart[],
-  active: boolean,
-  duration: string | undefined,
-  now: number,
-  t: ActivityMessages,
-): string {
-  if (active) return duration === undefined ? t.working : t.workingFor(duration);
-  const [only] = parts;
-  if (parts.length === 1 && only?.type === 'reasoning') return thoughtTitle(only, false, now, t);
-  const thinkingOnly = parts.length > 0 && parts.every((part) => part.type === 'reasoning');
-  if (duration !== undefined) return thinkingOnly ? t.thoughtFor(duration) : t.workedFor(duration);
-  return thinkingOnly ? t.thought : t.steps(parts.length);
-}
-
-export interface AnswerActivityProps {
-  parts: readonly ActivityPart[];
-  /** Still going on: the last thing the answer does yet. */
+export interface AnswerStepsProps {
+  steps: readonly ActivityPart[];
+  /** Still going on: the last step's thought ticks, and it shows as running. */
   active: boolean;
-  /** When it began, before its first part: the answer's start, for the answer's first activity. */
-  startedAt?: string;
 }
 
-/**
- * The steps the assistant took between two texts, folded into one line that counts the time
- * they take ("Working 12s", then "Worked for 1m 32s"), what it is doing under it meanwhile.
- */
-export function AnswerActivity({ parts, active, startedAt }: AnswerActivityProps) {
+/** The steps of an answer, in order: each thought with its text, each tool with what came of it. */
+export function AnswerSteps({ steps, active }: AnswerStepsProps) {
   const messages = useMessages().chat;
   const t = messages.activity;
   const now = useNow(active);
-  const plural = useTypePlurals(reachesEntities(parts), useLocale());
-
-  const start = timeOf(startedAt) ?? timeOf(parts[0] && partTiming(parts[0]).startedAt);
-  const ends = parts.flatMap((part) => {
-    const timing = partTiming(part);
-    return timeOf(timing.endedAt ?? timing.startedAt) ?? [];
-  });
-  const end = active ? now : ends.length > 0 ? Math.max(...ends) : undefined;
-  const duration =
-    start === undefined || end === undefined ? undefined : t.duration(secondsOf(end - start));
-
-  const title = activityTitle(parts, active, duration, now, t);
-  const last = parts.at(-1);
-  const current =
-    last === undefined
-      ? undefined
-      : last.type === 'reasoning'
-        ? thoughtTitle(last, active, now, t)
-        : describeToolStep(last, messages.tools, plural).title;
+  const plural = useTypePlurals(reachesEntities(steps), useLocale());
 
   return (
-    <ChatActivity title={title} active={active} current={current}>
-      {parts.map((part, index) =>
+    <>
+      {steps.map((part, index) =>
         part.type === 'reasoning' ? (
           // Thoughts have no id: their place in the answer is theirs for good.
           <ChatActivityStep
             key={index}
             icon={<LightbulbIcon />}
-            title={thoughtTitle(part, active && index === parts.length - 1, now, t)}
+            title={thoughtTitle(part, active && index === steps.length - 1, now, t)}
           >
             <Markdown>{part.text}</Markdown>
           </ChatActivityStep>
@@ -118,6 +82,28 @@ export function AnswerActivity({ parts, active, startedAt }: AnswerActivityProps
           <ToolStep key={part.toolCallId} part={part} plural={plural} />
         ),
       )}
-    </ChatActivity>
+    </>
+  );
+}
+
+export interface StepsDialogProps extends AnswerStepsProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+/** The steps of an answer, in a dialog ("See steps" in the answer's menu). */
+export function StepsDialog({ open, onOpenChange, steps, active }: StepsDialogProps) {
+  const t = useMessages().chat;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle>{t.stepsTitle}</DialogTitle>
+        </DialogHeader>
+        <Stack gap="md">
+          <AnswerSteps steps={steps} active={active} />
+        </Stack>
+      </DialogContent>
+    </Dialog>
   );
 }

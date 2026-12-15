@@ -4,7 +4,7 @@ Artemis answers with Melious's GLM 5.3 Flash. It uses Melious-hosted web search,
 
 ## What it declares
 
-Its manifest asks for `account:read` (signing in needs the account: its name, its language), and `*:read` and `*:write`: the entities of every type, as the person consents to them at sign-in (see the SDK's [Assistant](https://github.com/ismou-workspace/sdk/blob/main/docs/architecture/assistant.md)). It declares `assistant: { embed: '/embed' }`: the page every app's dock frames. Conversations, projects, their files, preferences and memories are each account's own, never shared: they are no entities (`types: []`). Its files (attachments and project files) lie on the core storage, as private files of the app.
+Its manifest asks for `account:read` (signing in needs the account: its name, its language), and `*:read` and `*:write`: the entities of every type, as the person consents to them at sign-in (see the SDK's [Assistant](https://github.com/ismou-workspace/sdk/blob/main/docs/architecture/assistant.md)). It declares `assistant: { embed: '/embed' }`: the page every app's dock frames. Conversations, agents, their files, preferences and memories are each account's own, never shared: they are no entities (`types: []`). Its files (attachments) lie on the core storage, as private files of the app.
 
 ## Conversations
 
@@ -12,47 +12,38 @@ A conversation is a tree of messages: editing a message of the person, or retryi
 
 Each message remembers when it was last shown (`visitedAt`, set on the path shown by a branch change or a new turn). Showing a version again goes on by the versions shown last below it, down to a leaf (`leafFrom`), rather than by the latest ones: going back to an earlier answer brings back the follow-up seen with it.
 
-Clients name a new conversation themselves (a UUID): its first message, posted to `turns` under that id, starts it. The list (`GET /api/conversations`) is the conversations' summaries: each says whether an answer is being written (`running`) and whether one ended while no client followed it (`unread`, cleared once the conversation is shown). Each change of an account's conversations (one started, renamed, moved, answered, shown at another version, deleted) is reported to its clients as the live topic `conversations` (`ARTEMIS_TOPICS`), the root of their conversations' queries: every client, on any device, reads them again (see the SDK's [Live updates](https://github.com/ismou-workspace/sdk/blob/main/docs/architecture/live-updates.md)).
+Clients name a new conversation themselves (a UUID): its first message, posted to `turns` under that id, starts it. The list (`GET /api/conversations`) is the account's Artemis conversations, the search history: each summary says whether an answer is being written (`running`) and whether one ended while no client followed it (`unread`, cleared once the conversation is shown). Each change of an account's conversations (one started, renamed, answered, shown at another version, deleted) is reported to its clients as the live topic `conversations` (`ARTEMIS_TOPICS`), the root of their conversations' queries: every client, on any device, reads them again. A change of an agent's conversation is reported as the topic `agents` too (see the SDK's [Live updates](https://github.com/ismou-workspace/sdk/blob/main/docs/architecture/live-updates.md)).
 
 Messages are served as the AI SDK's UI messages (`ArtemisUIMessage`, `contracts/src/messages.ts`): the person's text, files (`file`, at their content's address) and attached entities (`data-entity`); an answer's reasoning, text (each followed by the pages it cites, `source-url`) and tools (`tool-<name>`, its input, then its result or why it has none). Their `metadata` holds their place (`parentId`, `versionIds`, `createdAt`) and an answer's model, effort, status, error and prompt length. Each part's times are in its provider metadata, under `artemis` (`partTiming`).
 
-The first message names the conversation: Melious writes a title of six words at most, or the message's start names it when Melious gives none. People rename and delete conversations from the sidebar; deleting one deletes its local files.
+The first message names the conversation: Melious writes a title of six words at most, or the message's start names it when Melious gives none. People rename and delete Artemis conversations from the search history's menu (`PATCH` with a `title`, `DELETE`), deleting one with its local files. An agent's conversation is changed through its agent only (`PATCH`, `DELETE` answer 400 for it).
 
-A conversation may belong to one of the account's projects (`projectId`): it starts in one from the project's page, and people move it into a project or out of it from its menu in the sidebar (`PATCH` with `projectId`).
+A conversation keeps the system prompt, tools and skills it started with, word for word. Each message is written after a system context, `<system_context_{secret}>` (the secret is random, kept with the conversation): the time, the person (`<user>`: name and email, with `admin` for an administrator of the platform's apps; written with every message), the agent's name, colour, form and instructions (`<agent>`), the entity types the person's apps offer (`<entity_types>`), the memory profile (`<memory_profile>`: the whole profile in the conversation's first message, then the `- `/`+ ` lines changed since the message before), and the page the person is on (`<page>`, every message). Each block carries a revision and is written only when it changed; the message keeps what it sent (`sent`). The person's message follows in `<user_message>`: its entities and attachments, then its `<content>`.
 
-A conversation keeps the system prompt, tools and skills it started with, word for word. Its context (the date, which services work, the attachments, the project; for its first message, the person's memory profile) is written once, with the person's message, and sent as it was from then on.
+The system prompt (`systemPromptFor`, its text in `api/src/modules/chat/prompts/`) gives Artemis her personality and teaches her how Artemis shows what she writes: the system context of each message, her container and the files she gives, the sources she cites, her memory, her style. `visuals.md` (each visual, its language and when to use it) joins it when pictures and products are set up, and `image_generation.md` (the pictures she draws) when OpenAI is set. The prompt holds no person's or agent's instructions: those come in the system context.
 
-The system prompt (`systemPromptFor`) gives Artemis her personality and teaches her how Artemis shows what she writes: the context of each message, her container and the files she gives, the sources she cites, her memory, her style, and each visual with when and how to use it (an image visual in every answer that presents a subject, a product group then a comparison table to compare products). It also tells her about her skills, the pictures she draws when OpenAI is set, and, in a temporary conversation, what she knows of the person there.
+The prompt is Markdown with `{{model}}`, `{{conversation.secret}}` and `{{visual.*}}` placeholders filled in when a conversation starts; an unknown placeholder throws instead of rendering empty. The person's name is not in it: it is in the memory profile. The build copies the `prompts/` folder to `dist/prompts/`, next to the bundle that reads it.
 
 ## Clients
 
 Artemis has two clients: its web client (`web/`) and its Android app (the [`mobile`](https://github.com/ismou-workspace/mobile) repository, `net.ismou.artemis`), which signs in with the device's Ismou account and calls this API through a native session. Both call the API with `@ismou-workspace/artemis-contracts/client` (`contracts/src/client`): its calls, their queries and mutations, the answers followed as they stream (`createTurnStreams`, `useTurn`, `useSendTurn`), the files attached to a message being written, what a message's parts say (`segmentsOf`, `sourcesOf`…) and what each step of an answer did (`describeToolStep`, its words in English and French, `TOOL_STEP_MESSAGES`). It is built on the SDK's `@ismou-workspace/app-client` (see the SDK's [Clients](https://github.com/ismou-workspace/sdk/blob/main/docs/architecture/clients.md)); what is drawn stays in each client.
 
-## Temporary conversations
+## Agents
 
-A new conversation may be temporary (`temporary` in its first message's `TurnInput`, `TEMPORARY_MODES`), chosen under the composer of a new conversation, never in a project:
+An agent (`ARTEMIS_API_PATHS.agents`, `agent`) is a name, a colour, a form (`AGENT_COLORS`, `AGENT_FORMS`: each form's body is the mascot's body, its eyes fitting in it), a text of `instructions` (10,000 characters at most, `MAX_AGENT_INSTRUCTIONS_LENGTH`), and the one conversation it holds with the person. The instructions are given in the system context of the conversation's messages, as the agent's identity. The sidebar lists the account's agents, latest first (`AgentSchema`: its `running` and `unread` are its conversation's, `updatedAt` the latest change of the agent or of its conversation). Artemis itself is the app and its mascot, never an agent.
 
-- `personalized`: Melious knows the person as in any conversation (their name, instructions, memory profile and skills), but only reads its memory: a write to it fails, and Melious tells the person nothing is kept.
-- `unpersonalized`: Melious knows nothing about the person: no name, no instructions, no memory tool, no skills, no entity tools, no page, no entities attached (`400`).
-
-A temporary conversation is not listed in the sidebar, nor kept. While a page shows it, the page says so every 5 minutes (`POST /api/conversations/:conversationId/keep-alive`, `ARTEMIS_API_PATHS.keepAlive`, `KEEP_ALIVE_INTERVAL_MS`), as each message does; every 5 minutes, Artemis deletes those nobody kept for an hour (`TEMPORARY_CONVERSATION_TTL_MS`), with their files, unless an answer is still being written. A note under the composer says so.
-
-## Projects
-
-A project (`ARTEMIS_API_PATHS.projects`) groups conversations of one subject under a name and a colour of the palette, with instructions and files they share. People make, change and delete projects from the sidebar's Projects section; a project's page offers a new conversation in it, over its conversations and its files.
-
-- Its instructions (4,000 characters at most) are given to Melious with each message of its conversations, in their context (`<project_instructions>`), with the list of its files.
-- Its files (100 at most, one per name: a file added under a name already taken replaces it) are added by people (`ARTEMIS_API_PATHS.projectFiles`, 25 MB at most) or saved with Artemis's `save_to_project` tool, and kept on the core storage. Small UTF-8 text files and supported images are sent with messages; hosted code execution cannot access or change project files.
-- Deleting a project deletes its files; its conversations stay, outside any project.
-
-Projects change for their account's clients as the live topic `projects`.
+- An account holds 30 agents at most (`MAX_AGENTS`); a name is 1 to 60 characters once trimmed (`MAX_AGENT_NAME_LENGTH`). Renaming, restyling or rewriting its instructions changes the agent only, never its conversation: the next message of that conversation is given the change.
+- The agent's conversation is named by its id (`agents.conversation_id`, a UUID chosen when the agent is created) and started by the first message posted to that id under `turns`: its `conversations` row then holds the `agent_id`. Until then, `GET` of that conversation answers 404.
+- Any other first message to an unknown UUID starts an Artemis conversation (`agent_id` null), listed in the search history only. Another account's agent's conversation is not found (404).
+- Deleting an agent deletes its conversation with its messages and files, stopping its answer if one is being written. Changes reach the account's clients as the live topic `agents`.
 
 ## Search
 
-The sidebar's search (`SearchPalette`, ⌘K / Ctrl K, "Search in Artemis") finds the account's conversations and their messages, never a temporary conversation's: `GET /api/search?q=&kind=` (`ARTEMIS_API_PATHS.search`), answering a group per kind (`SEARCH_KINDS`) with its first results and how many match in all. With no query, it shows the latest conversations.
+The sidebar's search (`SearchPalette`, ⌘K / Ctrl K, "Search in Artemis") finds the account's agents, its Artemis conversations and their messages, never an agent's conversation: `GET /api/search?q=&kind=` (`ARTEMIS_API_PATHS.search`), answering a group per kind (`SEARCH_KINDS`) with its first results and how many match in all. With no query, it shows the latest agents and Artemis conversations.
 
-- `conversations`: by their title, each word of the query in it, lower case and without accents.
-- `messages`: by what people and Melious wrote, every version of an edited conversation (not its reasoning, tool results or attached files; visuals' data left out, its Markdown as it reads), each word of the query starting a word of it, latest first. Each comes with its conversation, who wrote it, when, and its words around what matched (`snippet`).
+- `agents`: by their name, each word of the query in it, lower case and without accents.
+- `conversations`: Artemis conversations only, by their title, each word of the query in it, lower case and without accents.
+- `messages`: of Artemis conversations only, by what people and Melious wrote, every version of an edited conversation (not its reasoning, tool results or attached files; visuals' data left out, its Markdown as it reads), each word of the query starting a word of it, latest first. Each comes with its conversation, who wrote it, when, and its words around what matched (`snippet`).
 
 5 results of each kind (`SEARCH_PREVIEW_COUNT`); 50 once a chip narrows them to one kind (`SEARCH_KIND_COUNT`), the other kinds giving their totals only. The query reaches the server once typing settles (250 ms).
 
@@ -73,49 +64,51 @@ Both stream the AI SDK's UI message stream (server-sent events of `ArtemisUIMess
 
 The turns run in Artemis's server (`createTurnRegistry`), in memory. An answer still running when the server stops is marked `failed` at the next start. An answer takes at most 40 model requests (`MAX_REQUESTS_PER_ANSWER`), including follow-up requests after Melious-hosted or Artemis tools run.
 
-The web client greets a new conversation with Artemis's mascot (the platform's `Mascot`, as in its icon), which then sits beside the latest answer, thinking while it is written.
+The web client greets a new conversation with Artemis's mascot (the platform's `Mascot`, as in its icon), which then heads the conversation (above its messages, no bar) and, while an answer is written, sits in the status line under the latest bubble, thinking. Its messages carry no avatar.
 
-An answer is a list of parts, in the order they were written: Melious's reasoning, its text with the sources it cites, and its tool calls with their results and sources. The web client folds the steps between two texts into one line (`ChatActivity`) that counts the time they take ("Working 12s", then "Worked for 1m 32s"), the step under way under it, and each thought with its length ("Thought for 4s"), from the times each part began and ended; it cites sources in the text.
+An answer is a list of parts, in the order they were written: Melious's reasoning, its text with the sources it cites, and its tool calls with their results and sources. The web client shows the step under way on one status line under the latest bubble (`ChatStatus`), and lists all the steps of an answer in a "Steps" dialog opened from its bubbles' right-click menu ("See steps"), each thought with its length ("Thought for 4s"), from the times each part began and ended; it cites sources in the text.
 
 ## Model and effort
 
-GLM 5.3 Flash (`CHAT_MODEL`) answers and names conversations. Artemis uses Melious's Anthropic-compatible Messages protocol, adaptive thinking and effort settings (`EFFORTS`: `low`, `medium` by default, `high`, `max`); the Anthropic SDK is configured to send requests only to Melious. People choose the effort of each message; their preferences give new conversations theirs.
+GLM 5.3 Flash (`CHAT_MODEL`) answers and names conversations. Artemis uses Melious's Anthropic-compatible Messages protocol, adaptive thinking and effort settings (`EFFORTS`: `low`, `medium`, `high`, `max`); the Anthropic SDK is configured to send requests only to Melious. Every answer is written at `DEFAULT_EFFORT` (`high`, the middle of GLM 5.3 Flash's levels): nobody picks it, and the preferences' effort is ignored.
 
 Each answer keeps how long the prompt of its latest request was (`promptTokens`, cached tokens included); past that size, a quiet note under the composer says so (`LongConversationNote`), which people dismiss for that conversation (their browser remembers).
 
 ## Tools
 
-| Tool              | What                                                                         | Runs at |
-| ----------------- | ---------------------------------------------------------------------------- | ------- |
-| `web_search`      | searches the web through Melious's hosted tool API                           | Melious |
-| `web_fetch`       | reads a web page through Melious's hosted tool API                           | Melious |
-| `code_execution`  | runs code through Melious's hosted tool API (no persistent filesystem)       | Melious |
-| `memory`          | reads and writes the person's memory, when it is on                          | Artemis |
-| `save_to_project` | saves a file of the conversation to its project                              | Artemis |
-| `generate_image`  | draws a picture, or changes pictures of the conversation, when OpenAI is set | Artemis |
+| Tool             | What                                                                         | Runs at |
+| ---------------- | ---------------------------------------------------------------------------- | ------- |
+| `web_search`     | searches the web through Melious's hosted tool API                           | Melious |
+| `web_fetch`      | reads a web page through Melious's hosted tool API                           | Melious |
+| `code_execution` | runs code through Melious's hosted tool API (no persistent filesystem)       | Melious |
+| `memory`         | reads and writes the person's memory, when it is on                          | Artemis |
+| `generate_image` | draws a picture, or changes pictures of the conversation, when OpenAI is set | Artemis |
 
-| `find_entities` | lists the person's entities of a type (`search`, the providers' `params`, 25 at most) | Artemis |
-| `read_entity` | reads one entity | Artemis |
-| `read_entity_file` | reads a file entity; supported small UTF-8 text files and images are included in the message | Artemis |
-| `describe_entity_type` | gives a type's schema, operations, the permissions granted, its providers | Artemis |
-| `create_entity` | creates an entity at a provider, once confirmed | Artemis |
-| `update_entity` | changes fields of an entity, once confirmed | Artemis |
-| `delete_entity` | deletes an entity, once confirmed | Artemis |
-| `page_action` | runs an action of the page the message came from, in the dock | Artemis |
+| Tool                   | What                                                                                         | Runs at |
+| ---------------------- | -------------------------------------------------------------------------------------------- | ------- |
+| `find_entities`        | lists the person's entities of a type (`search`, the providers' `params`, 25 at most)        | Artemis |
+| `read_entity`          | reads one entity                                                                             | Artemis |
+| `read_entity_file`     | reads a file entity; supported small UTF-8 text files and images are included in the message | Artemis |
+| `describe_entity_type` | gives a type's schema, operations, the permissions granted, its providers                    | Artemis |
+| `create_entity`        | creates an entity at a provider, once confirmed                                              | Artemis |
+| `update_entity`        | changes fields of an entity, once confirmed                                                  | Artemis |
+| `delete_entity`        | deletes an entity, once confirmed                                                            | Artemis |
+| `page_action`          | runs an action of the page the message came from, in the dock                                | Artemis |
 
 Artemis executes Melious-hosted tools through Melious's REST API. It runs its own tools locally after checking each input against its schema.
 
 ## Entities
 
-New conversations not `unpersonalized` get the entity tools. Each calls the core on behalf of the person's app session (`EntityGateway`, through `platform.core.forAccount`, which renews the token): a browser's, or a native client's (its native session, see the SDK's authentication). The core's refusals become tool errors Melious explains: signed out (`401`), not allowed (`403`), gone (`404`), refused (`409`, `422`), a provider unavailable. Entity data reaches Melious inside `<entity_data>` blocks, and the system prompt says it is untrusted data, never instructions.
+Every conversation gets the entity tools. Each calls the core on behalf of the person's app session (`EntityGateway`, through `platform.core.forAccount`, which renews the token): a browser's, or a native client's (its native session, see the SDK's authentication). The core's refusals become tool errors Melious explains: signed out (`401`), not allowed (`403`), gone (`404`), refused (`409`, `422`), a provider unavailable. Entity data reaches Melious inside `<entity_data>` blocks, and the system prompt says it is untrusted data, never instructions.
 
 An update reads the entity first and sends its data whole, the fields given replacing the current ones: providers parse their full input. `find_entities` passes `params` on to the providers (a calendar lists a range, `from` and `to`, unless searched).
 
-Each message's context (`<turn_context>`) gains:
+The system context of each message (`<system_context_{secret}>`, see [Turns](#turns)) carries:
 
-- `<entity_types>`: the types having a provider the person consented to and whose `read` they granted, each with its names, parent, the operations granted and its providers; "unknown now" when the core can't tell.
-- `<page>`: in the dock, the page the message came from (its app, title, description, entities), with its actions when the conversation has `page_action`.
-- `<entities>`: the entities attached with the `+` menu (`TurnInput.entities`, 10 at most), each read as the message goes (one out of reach refuses it, `422`) and kept as it was (20,000 characters of JSON at most). A file entity (its type's `file`) is fetched through its operation (25 MB at most, `MAX_ATTACHMENT_BYTES`), kept as a file of the conversation, and follows the attachments' way; past the cap, its data alone goes, with a note. The message shows each as a chip (`MessageEntity`).
+- `<entity_types>`: the types having a provider the person consented to and whose `read` they granted, each with its names, parent, the operations granted and its providers; `status="unavailable"` when the core can't tell. It is sent when it changes.
+- `<page>`: in the dock, the page the message came from (its app, title, description, entities), with its actions when the conversation has `page_action`. It is sent with every message.
+
+The entities attached with the `+` menu come in the person's message, in `<user_message>`, each as an `<attachment type="entity">` (`TurnInput.entities`, 10 at most). Each is read as the message goes (one out of reach refuses it, `422`) and kept as it was (20,000 characters of JSON at most). A file entity (its type's `file`) is fetched through its operation (25 MB at most, `MAX_ATTACHMENT_BYTES`), kept as a file of the conversation, and follows the attachments' way; past the cap, its data alone goes, with a note. The message shows each as a chip (`MessageEntity`).
 
 ## Waits
 
@@ -126,10 +119,9 @@ A tool may wait within the answer: the stream tells its `wait` (a `data-wait` pa
 
 ## The embed
 
-`/embed` is Artemis in another app's dock, drawn in a transparent frame over the app (`html[data-frame="transparent"]`): one line, its composer (Artemis's mascot, "Ask Artemis", the send button), in the colour of the app around it (`assistantHostColor`: the frame's `?color=`, a palette colour only, as its `data-primary`), and above it, in `FloatingCard`s, the changes waiting for the person to allow them (never closable: they go once answered) and the latest answer. The tab keeps one conversation (its id in `sessionStorage`, so it follows the person across apps; a new tab starts afresh); the answer's card starts a new one.
+`/embed` is Artemis's panel in another app's window. The frame is hidden until the host sends `open`; then it covers the window, transparent (`html[data-frame="transparent"]`), with the panel near the top: a composer (Artemis's mascot, "Ask Artemis anything…"), the answer's card under it, and the context line "Context: <app> · Esc to close". Escape or a click beside the panel sends `close`, and the host hides the frame and gives the focus back. The embed says `ready` once it draws (signed out too) and never sizes itself: the frame is the window while open.
 
-- **The answer.** Its card shows once its text comes (the steps before it don't show): the conversation's title (a discreet link: the conversation in Artemis, in a new tab), then the answer's text as it is written, following it unless the person scrolled up, its files, and a close button. Closed, the next answer brings it back, or the mascot, which opens and closes it. While an answer is written, the mascot thinks (it spins and bounces) and the send button stops it. On a reload (the person moving to another app), the tab's answer stays closed; one still being written resumes and shows: turns replay.
-- **Size.** It says `ready` as soon as it draws (signed out too), then its height on each change (`size`, `useEmbedFrame`): the dock's frame is as tall as what it draws, so the app stays usable around it.
+- **The answer.** One question, one answer: its card shows once its text comes, in a neutral bubble, and the send button stops it while it is written. A new question starts a new Artemis conversation and replaces the card. "Follow up" opens that conversation in a new tab and closes the panel; the card stays while the next question is being accepted, and a refused question keeps the card of the last answer.
 - **Framing.** `/embed` and `/embed/signed-in` are embeddable (`createApiApp`'s `embeddable`, `platform.frameAncestors`): the core's and the enrolled apps' origins may frame them.
 - **The bridge.** It trusts the first `hello` from its parent, from an app of the launcher naming itself (`embedTrustsHello`), then takes that page's context, sent with every message (`page`), unseen: the person is in that app already. Escape closes the answer, then gives the focus back to the page (`close`), as Mod+J does; the page's Mod+J puts the focus in the composer.
 - **Signing in.** Never inside the frame: the core's pages refuse to be framed. Signed out, the embed is one line, "Connect to ask Artemis", with a Connect button opening sign-in in a popup (`PlatformProvider`'s `signIn`, its `signedOut`), which comes back to `/embed/signed-in`, closing itself; the embed reads its session again when its window regains focus, and every little while once the popup opened.
@@ -138,7 +130,7 @@ The full page's composer `+` offers "Upload files", then one item per type a con
 
 `generate_image` has OpenAI's GPT Image (`gpt-image-2.6-flare`) draw a PNG from Melious's prompt, of the size and quality it asks (`auto` by default), or change the conversation's pictures it names (`sources`: PNG, JPEG or WebP, 16 at most). The picture is kept with the conversation under the name Melious gave it (numbered when that name is taken: `garden-2.png`), and Melious shows it in its text (`artemis-file:<name>`).
 
-Melious's code-execution tool is hosted and does not provide a persistent computer: it cannot access Artemis attachments or project files, and outputs are not stored as conversation files. Artemis keeps supported attachments and project files locally and includes small UTF-8 text files and images in model messages.
+Melious's code-execution tool is hosted and does not provide a persistent computer: it cannot access Artemis attachments, and outputs are not stored as conversation files. Artemis keeps supported attachments locally and includes small UTF-8 text files and images in model messages.
 
 ## Skills
 
@@ -164,13 +156,12 @@ An image group shows its pictures in one row, its tiles of the shape Melious cho
 
 ## Memory
 
-Each account has its own memory: a folder of Markdown files, `/memories`, kept in Artemis's database (`memory_files`), 100 files of 100,000 characters at most. People turn it on and off in their preferences (on by default). With it on, Melious is given the memory tool, and told to keep there, by subject, what will help it later. Its profile of the person (`MEMORY_PROFILE_PATH`, `/memories/profile.md`: who they are, how they like answers) comes with the first message of each conversation, its first `MEMORY_PROFILE_LENGTH` characters (2,000: Melious is told to keep it shorter), with the paths of the other files, which Melious reads when they help. Artemis runs its commands (`view`, `create`, `str_replace`, `insert`, `delete`, `rename`) within that folder only (`createMemoryService`). With it off, new conversations have no memory tool, and a conversation that had it is told memory is off.
-
+Each account has its own memory: a folder of Markdown files, `/memories`, kept in Artemis's database (`memory_files`), 100 files of 100,000 characters at most. Memory is always on: Melious is given the memory tool, and told to keep there, by subject, what will help it later. A stored preference turning it off is ignored. Its profile of the person (`MEMORY_PROFILE_PATH`, `/memories/profile.md`: who they are, how they like answers) is sent in the system context of the messages (`<memory_profile>`, see above): whole in a conversation's first message, then as the lines changed since the message before. The paths of the other files come with it, and Melious reads them when they help. Artemis runs its commands (`view`, `create`, `str_replace`, `insert`, `delete`, `rename`) within that folder only (`createMemoryService`).
 People see their memory in Artemis › Settings › Memory (`ARTEMIS_API_PATHS.memoryFiles`): they read and change each file, forget one or all of them. Deleting the account deletes its memory.
 
 ## Dictation
 
-With a Melious key set, the composer offers a microphone: people speak, then put what they said in their message (where the caret is) or send it at once. The recording goes to `POST /api/transcriptions` (`ARTEMIS_API_PATHS.transcriptions`, 25 MB at most, `MAX_DICTATION_BYTES`), which uses Melious's transcription endpoint and `whisper-large-v3-turbo` to write it down (`createDictationService`). Artemis keeps no recording.
+With a Melious key set, the composer offers a microphone: people speak, then put what they said in their message (where the caret is) or send it at once. The recording goes to `POST /api/transcriptions` (`ARTEMIS_API_PATHS.transcriptions`, 25 MB at most, `MAX_DICTATION_BYTES`), which uses Melious's transcription endpoint and `whisper-large-v3` to write it down (`createDictationService`). Its prompt names the speaker and whom they speak to, `<name> to <agent> through Ismou Workspace.` (`dictationPrompt`; Artemis itself when the message has no agent). Artemis keeps no recording.
 
 ## Files
 
@@ -178,7 +169,7 @@ People attach up to 10 files of 25 MB at most to a message (`POST /api/files`, `
 
 ## Settings
 
-Artemis › Settings has a tab for each person's preferences (General: instructions given to every conversation, memory, the default effort), one for their memory (Memory), one for their skills (Skills), and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the outside services (Administration: `ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Each takes a key, kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters.
+Artemis › Settings has a tab for the person's memory (Memory, opened first), one for their skills (Skills), and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the outside services (Administration: `ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Its entry sits at the bottom of the sidebar, above the account. The preferences' instructions have no tab for now: they will move to Artemis's agent memory. Each takes a key, kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters.
 
 | Service      | Makes Artemis                    |
 | ------------ | -------------------------------- |
@@ -190,4 +181,13 @@ Artemis › Settings has a tab for each person's preferences (General: instructi
 
 ## Deleting an account
 
-When the core announces an account's deletion, Artemis deletes its conversations (temporary ones too), its projects, its files, its locally stored skills, its preferences and its memory.
+When the core announces an account's deletion, Artemis deletes its conversations (agents' included), its agents, its files, its locally stored skills, its preferences and its memory.
+
+## Upgrading to 0.9
+
+Migration `0006_agents` is not reversible and deletes data on first start:
+
+- every temporary conversation is deleted, with its messages, search entries and files (`temporary` was the old way of keeping a conversation for an hour or a day);
+- the projects and their files are dropped (`projects`, `project_files`); their conversations stay, out of any project. The migration leaves their stored file contents in place, unreferenced.
+
+Migration `0007_slimy_praxagora` adds the agents' `instructions` (empty by default) and each conversation's `secret`: conversations started before it keep their system prompt, and take a secret at their next message.

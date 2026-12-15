@@ -1,11 +1,4 @@
-import {
-  type ArtemisUIMessage,
-  type Conversation,
-  DEFAULT_EFFORT,
-  type Effort,
-  type TemporaryMode,
-  type TurnInput,
-} from '@ismou-workspace/artemis-contracts';
+import type { ArtemisUIMessage, Conversation, TurnInput } from '@ismou-workspace/artemis-contracts';
 import {
   attachedEntitiesOf,
   attachedFilesOf,
@@ -13,26 +6,23 @@ import {
   isRunning,
   useAttachments,
   useEntityAttachments,
-  usePreferences,
   useSelectBranch,
+  useSendTurn,
   useStopTurn,
   useTurn,
 } from '@ismou-workspace/artemis-contracts/client';
-import { ChatThread, ErrorAlert, FileDropZone, Mascot, Stack } from '@ismou-workspace/ui';
-import type * as React from 'react';
-import { useState } from 'react';
+import { ChatThread, ErrorAlert, FileDropZone, Stack } from '@ismou-workspace/ui';
+import * as React from 'react';
 import { useMessages } from '../../translations';
 import { AssistantMessageView } from './assistant-message';
 import { LongConversationNote } from './long-conversation-note';
 import { type ComposedMessage, MessageComposer } from './message-composer';
 import { PersonMessageView } from './person-message';
 import { pickedFile } from './picked-file';
-import { TemporaryChatNote, useKeepAlive } from './temporary-chat';
 import { useMessageFocus } from './use-message-focus';
-import { useSendTurn } from './use-send-turn';
 
 /** A message of the person sent again, its text edited: a new version, with what it carried. */
-function editOf(message: ArtemisUIMessage, text: string, effort: Effort | undefined): TurnInput {
+function editOf(message: ArtemisUIMessage, text: string): TurnInput {
   return {
     kind: 'message',
     parentId: message.metadata?.parentId ?? null,
@@ -45,84 +35,126 @@ function editOf(message: ArtemisUIMessage, text: string, effort: Effort | undefi
       id,
       via,
     })),
-    effort,
   };
 }
 
+/**
+ * The messages in turns: the consecutive ones of one author in a group (a small gap between
+ * them), each group a turn of its own (a larger gap).
+ */
+function turnsOf(messages: readonly ArtemisUIMessage[]): ArtemisUIMessage[][] {
+  const turns: ArtemisUIMessage[][] = [];
+  for (const message of messages) {
+    const current = turns.at(-1);
+    if (current && current[0]?.role === message.role) current.push(message);
+    else turns.push([message]);
+  }
+  return turns;
+}
+
+/**
+ * The kept messages with the answer being written: in its place once kept, after them until then
+ * (the answer keeps its id from its first text to its last).
+ */
+function withAnswer(
+  kept: readonly ArtemisUIMessage[],
+  answer: ArtemisUIMessage | undefined,
+): ArtemisUIMessage[] {
+  if (!answer) return [...kept];
+  return kept.some((message) => message.id === answer.id)
+    ? kept.map((message) => (message.id === answer.id ? answer : message))
+    : [...kept, answer];
+}
+
+/** The answer not begun yet, to a message: no parts, running, so it shows as a typing bubble. */
+function pendingReplyTo(parentId: string | null): ArtemisUIMessage {
+  const id = `pending-${parentId ?? 'start'}`;
+  return {
+    id,
+    role: 'assistant',
+    parts: [],
+    metadata: {
+      parentId,
+      versionIds: [id],
+      createdAt: new Date().toISOString(),
+      status: 'running',
+    },
+  };
+}
+
+/**
+ * A message's key on screen. An answer is keyed by the message it answers, so its pending reply
+ * and its written answer are the same element: the typing bubble becomes the text in place.
+ */
+function keyOf(message: ArtemisUIMessage): string {
+  return message.role === 'user' ? message.id : `reply-${message.metadata?.parentId ?? message.id}`;
+}
+
+const nothing = () => undefined;
+
 export interface ConversationChatProps {
-  /** The conversation; none for a new one, which its first message starts. */
+  /** The conversation: an agent's (held from its creation) or an Artemis one. */
+  conversationId: string;
+  /** The conversation as the server keeps it; none before its first message. */
   conversation?: Conversation;
-  /** Shown before the first message. */
+  /** At the top of the messages, scrolling with them: who answers. */
+  /** The top of the thread, drawn with whether the answer is being written (the mascot thinks). */
+  header?: (running: boolean) => React.ReactNode;
+  /** Shown before the first message, in place of the messages. */
   intro?: React.ReactNode;
-  /** Shown under the composer before the first message. */
-  introFooter?: React.ReactNode;
-  /** A new conversation: the project it starts in. */
-  projectId?: string;
-  /** A new conversation: how it is temporary, if it is. */
-  temporary?: TemporaryMode;
+  /** What the composer invites to write. */
+  placeholder: string;
   /** Melious is set up: messages can be sent. */
   canSend: boolean;
-  /** A new conversation started: by default, the page moves to it. */
-  onStarted?: (conversationId: string) => void;
 }
 
 /**
  * A conversation and its composer: the version shown, the answer being written as it is
- * written, and what can be done with each message (copy, edit, write again, other versions).
+ * written, and what can be done with each message (its right-click menu: copy, edit, write again,
+ * other versions).
  */
 export function ConversationChat({
+  conversationId,
   conversation,
+  header,
   intro,
-  introFooter,
-  projectId,
-  temporary,
+  placeholder,
   canSend,
-  onStarted,
 }: ConversationChatProps) {
-  const t = useMessages().chat;
-  const conversationId = conversation?.id;
+  const messages = useMessages();
+  const t = messages.chat;
   const kept = conversation?.messages ?? [];
-  // The answer being written shows as it is written, in its place.
+  // The answer being written shows as it is written. Sent, and not begun yet, a pending reply
+  // stands in for it: the same element once the text comes.
   const { running, answer } = useTurn(conversationId, isRunning(kept.at(-1)));
-  const messages = answer
-    ? kept.map((message) => (message.id === answer.id ? answer : message))
-    : kept;
-  const last = messages.at(-1);
-
-  const preferences = usePreferences();
-  const [pickedEffort, setPickedEffort] = useState<Effort>();
-  // The effort of the latest answer, then the account's; the one the person picks from then on.
-  const lastEffort = messages.findLast((message) => message.role === 'assistant')?.metadata?.effort;
-  const effort = pickedEffort ?? lastEffort ?? preferences.data?.effort ?? DEFAULT_EFFORT;
+  const written = withAnswer(kept, answer);
+  const awaiting = running && written.at(-1)?.role !== 'assistant';
+  const shown = awaiting ? [...written, pendingReplyTo(written.at(-1)?.id ?? null)] : written;
+  const last = shown.at(-1);
 
   const attachments = useAttachments();
   const entities = useEntityAttachments();
-  // A temporary chat that knows nothing of the person reaches none of their entities.
-  const personal = (conversation?.temporary ?? temporary) !== 'unpersonalized';
-  const send = useSendTurn(conversationId, onStarted);
+  const send = useSendTurn(conversationId, nothing);
   const stop = useStopTurn();
   const selectBranch = useSelectBranch();
   const busy = running || send.isPending;
-  useKeepAlive(conversationId, conversation?.temporary != null);
   const focused = useMessageFocus(conversation, running);
 
   const start = (input: TurnInput) => send.mutate(input);
-  const showVersion = (messageId: string) => {
-    if (conversationId) selectBranch.mutate({ conversationId, messageId });
-  };
-  const fresh = conversationId === undefined;
-  const sendMessage = ({ text, fileIds, entities: attached }: ComposedMessage) =>
+  const showVersion = (messageId: string) => selectBranch.mutate({ conversationId, messageId });
+  // Only a message sent from this view rises out of the composer; the thread's own stay still.
+  const [sentHere, setSentHere] = React.useState(false);
+  const lastPerson = shown.filter((message) => message.role === 'user').at(-1)?.id;
+  const sendMessage = ({ text, fileIds, entities: attached }: ComposedMessage) => {
+    setSentHere(true);
     start({
       kind: 'message',
       parentId: last?.id ?? null,
       text,
       fileIds,
-      entities: personal ? attached : [],
-      effort: pickedEffort,
-      projectId: fresh ? projectId : undefined,
-      temporary: fresh ? temporary : undefined,
+      entities: attached,
     });
-
+  };
   return (
     <FileDropZone
       label={t.dropFiles}
@@ -130,7 +162,10 @@ export function ConversationChat({
       onDrop={(picked) => attachments.add(picked.map(({ file }) => pickedFile(file)))}
     >
       <ChatThread
-        followKey={last?.id}
+        // A new message (sent, or the answer's first) scrolls to the end; the same messages, the
+        // answer completing included, do not move the thread.
+        followKey={`${conversationId}:${shown.length}`}
+        header={header?.(running)}
         composer={
           <Stack gap="sm">
             <ErrorAlert
@@ -140,56 +175,49 @@ export function ConversationChat({
             <MessageComposer
               attachments={attachments}
               entities={entities}
-              entitiesAllowed={personal}
-              effort={effort}
-              onEffortChange={setPickedEffort}
+              agentId={conversation?.agentId ?? undefined}
               running={running}
               onSend={sendMessage}
-              onStop={() => {
-                if (conversationId) stop.mutate(conversationId);
-              }}
+              onStop={() => stop.mutate(conversationId)}
+              placeholder={placeholder}
               disabled={!canSend || send.isPending}
               autoFocus
             />
           </Stack>
         }
-        intro={messages.length === 0 ? intro : undefined}
-        introFooter={introFooter}
+        intro={shown.length === 0 ? intro : undefined}
         note={
-          conversation && (
-            <>
-              {conversation.temporary && <TemporaryChatNote mode={conversation.temporary} />}
-              <LongConversationNote key={conversation.id} conversation={conversation} />
-            </>
-          )
+          conversation && <LongConversationNote key={conversation.id} conversation={conversation} />
         }
       >
-        {messages.map((message, index) => {
-          const latest = index === messages.length - 1;
-          return message.role === 'user' ? (
-            <PersonMessageView
-              key={message.id}
-              message={message}
-              latest={latest}
-              focused={message.id === focused}
-              busy={busy || !canSend}
-              onSelectVersion={showVersion}
-              onEdit={(text) => start(editOf(message, text, pickedEffort))}
-            />
-          ) : (
-            <AssistantMessageView
-              key={message.id}
-              conversationId={conversationId ?? ''}
-              message={message}
-              latest={latest}
-              focused={message.id === focused}
-              busy={busy || !canSend}
-              avatar={latest ? <Mascot size={28} thinking={running} /> : null}
-              onSelectVersion={showVersion}
-              onRetry={() => start({ kind: 'retry', messageId: message.id, effort: pickedEffort })}
-            />
-          );
-        })}
+        {turnsOf(shown).map((turn) => (
+          <Stack key={turn[0] ? keyOf(turn[0]) : ''} gap="xs">
+            {turn.map((message) =>
+              message.role === 'user' ? (
+                <PersonMessageView
+                  key={keyOf(message)}
+                  message={message}
+                  focused={message.id === focused}
+                  arriving={sentHere && message.id === lastPerson}
+                  busy={busy || !canSend}
+                  onSelectVersion={showVersion}
+                  onEdit={(text) => start(editOf(message, text))}
+                />
+              ) : (
+                <AssistantMessageView
+                  key={keyOf(message)}
+                  conversationId={conversationId}
+                  message={message}
+                  focused={message.id === focused}
+                  continues={turn[0] !== message}
+                  busy={busy || !canSend}
+                  onSelectVersion={showVersion}
+                  onRetry={() => start({ kind: 'retry', messageId: message.id })}
+                />
+              ),
+            )}
+          </Stack>
+        ))}
       </ChatThread>
     </FileDropZone>
   );

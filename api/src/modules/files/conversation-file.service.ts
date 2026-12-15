@@ -15,7 +15,7 @@ import type {
 } from './conversation-file.repository';
 
 /** How long an attachment waits for its message before it goes. */
-export const UNLINKED_FILE_TTL_MS = 24 * 60 * 60 * 1000;
+const UNLINKED_FILE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const FALLBACK_NAME = 'file';
 const MAX_NAME_LENGTH = 255;
@@ -43,7 +43,7 @@ export function toConversationFile(record: ConversationFileRecord): Conversation
 }
 
 /** A file the assistant made (with its code execution tool, or drawn), kept with its conversation. */
-export interface MadeFile {
+interface MadeFile {
   accountId: string;
   conversationId: string;
   name: string;
@@ -203,6 +203,12 @@ export function createConversationFileService({
 
     async deleteByConversation(conversationId: string): Promise<void> {
       await discard(files.deleteByConversation(conversationId));
+    },
+
+    /** Removes files by id, with their content: the files a refused turn had kept. */
+    async deleteByIds(fileIds: readonly string[]): Promise<void> {
+      if (fileIds.length === 0) return;
+      await discard(files.deleteByIds(fileIds));
     },
 
     async deleteOwnedBy(accountId: string): Promise<void> {

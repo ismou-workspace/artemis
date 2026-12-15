@@ -20,7 +20,6 @@ import type { ConversationFileService } from '../files/conversation-file.service
 import type { MeliousGateway } from '../melious/melious.gateway';
 import type { MemoryService } from '../memory/memory.service';
 import type { OpenAiGateway } from '../openai/openai.gateway';
-import type { ProjectService } from '../projects/project.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
 import {
@@ -34,12 +33,13 @@ import {
   timedBlocks,
   untilAborted,
 } from './answer-blocks';
-import { historyFor, type LocalMessageFile } from './conversation-history';
+import { historyFor } from './conversation-history';
 import type { ConversationNaming } from './conversation-naming';
 import type { EntityToolsOptions } from './entity-tool-runner';
+import type { LocalMessageFile } from './file-content';
 import type { MeliousClient } from './melious.client';
 import { createToolRunner, type ToolRunner } from './tool-runner';
-import { hasEntityTools, type Job, type JobProject, letsMeliousConfirm } from './turn-job';
+import { hasEntityTools, type Job, letsMeliousConfirm } from './turn-job';
 import type { TurnPreparation } from './turn-preparation';
 import type { TurnHandle } from './turn-registry';
 
@@ -57,7 +57,7 @@ function systemPromptWithSkills(
  * The most requests one answer takes: Melious calling Artemis's tools again and again, or
  * pausing its own, stops there.
  */
-export const MAX_REQUESTS_PER_ANSWER = 40;
+const MAX_REQUESTS_PER_ANSWER = 40;
 
 type AnswerEnd = { status: 'complete' | 'stopped' | 'failed'; error: string | null };
 
@@ -78,11 +78,10 @@ export interface AnswerWriterOptions {
   messages: Pick<MessageRepository, 'listByConversation' | 'updateAnswer'>;
   files: Pick<ConversationFileService, 'content' | 'findByName' | 'findMany' | 'freeName' | 'keep'>;
   settings: Pick<ServiceSettingsService, 'get' | 'find' | 'capabilities'>;
-  memory: Pick<MemoryService, 'enabledFor' | 'run'>;
+  memory: Pick<MemoryService, 'run'>;
   skills: Pick<SkillService, 'usable'>;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   melious: Pick<MeliousGateway, 'executeTool'>;
-  projects: Pick<ProjectService, 'find' | 'filesOf' | 'content' | 'save'>;
   meliousClient: MeliousClient;
   entities: EntityGateway;
   preparation: TurnPreparation;
@@ -102,7 +101,6 @@ export function createAnswerWriter({
   skills,
   openai,
   melious,
-  projects,
   meliousClient,
   entities,
   preparation,
@@ -129,13 +127,6 @@ export function createAnswerWriter({
           : [],
       ),
     );
-    const projectFileIds = new Set(
-      path.flatMap((message) =>
-        message.author === 'person'
-          ? message.content.projectFiles.map(({ projectFileId }) => projectFileId)
-          : [],
-      ),
-    );
     for (const fileId of steps.flatMap((step) => step.fileIds ?? [])) {
       conversationFileIds.add(fileId);
     }
@@ -147,17 +138,6 @@ export function createAnswerWriter({
         contentType: file.contentType,
         content: await files.content(file),
       });
-    }
-    if (conversation.projectId && projectFileIds.size > 0) {
-      const selected = new Set(projectFileIds);
-      for (const file of projects.filesOf(conversation.projectId)) {
-        if (!selected.has(file.id)) continue;
-        localFiles.set(file.id, {
-          name: file.name,
-          contentType: file.contentType,
-          content: await projects.content(file),
-        });
-      }
     }
     const stream = meliousClient.stream(
       job.apiKey,
@@ -298,17 +278,10 @@ export function createAnswerWriter({
       let end: AnswerEnd = { status: 'complete', error: null };
       let streaming: Streaming | undefined;
       let running: AnswerStep | undefined;
-      const projectRecord = conversation.projectId
-        ? projects.find(conversation.projectId)
-        : undefined;
-      const project: JobProject | undefined = projectRecord && {
-        record: projectRecord,
-        files: projects.filesOf(projectRecord.id),
-      };
 
       try {
         if (!job.person.content.context) {
-          await untilAborted(preparation.prepare(job, project, handle.signal), handle.signal);
+          await untilAborted(preparation.prepare(job, handle.signal), handle.signal);
         }
         // The version answered, read again: the person's message has its context now.
         const path = createMessageTree(messages.listByConversation(conversation.id)).pathTo(
@@ -317,14 +290,11 @@ export function createAnswerWriter({
         const tools = createToolRunner({
           memory,
           files,
-          projects,
           settings,
           openai,
           melious,
           meliousApiKey: job.apiKey,
           tools: conversation.tools,
-          project: project && { id: project.record.id, name: project.record.name },
-          temporary: conversation.temporary !== null,
           accountId: conversation.accountId,
           conversationId: conversation.id,
           entities: entityToolsFor(job, parts, handle),

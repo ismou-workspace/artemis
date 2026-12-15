@@ -1,33 +1,47 @@
-import type { MessageRepository } from '../conversations/message.repository';
-import type { Attachment, GivenProjectFile, PersonContent } from '../conversations/message-content';
+import type { AgentRepository } from '../agents/agent.repository';
+import type {
+  ConversationRecord,
+  ConversationRepository,
+} from '../conversations/conversation.repository';
+import type { MessageRepository, PersonMessageRecord } from '../conversations/message.repository';
+import type { Attachment, PersonContent } from '../conversations/message-content';
+import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
-import type { ServiceSettingsService } from '../settings/service-settings.service';
-import { asText, attachmentModeOf } from './conversation-history';
-import {
-  ENTITY_TYPES_UNAVAILABLE,
-  entitiesBlock,
-  entityTypesBlock,
-  pageBlock,
-} from './entity-context';
-import { turnContext } from './turn-context';
-import { hasEntityTools, hasPageActions, type Job, type JobProject } from './turn-job';
+import type { PreferencesService } from '../preferences/preferences.service';
+import { type EntityTypeEntry, entityTypeEntries, pageEntry } from './entity-context';
+import { asText, attachmentModeOf, type LocalMessageFile } from './file-content';
+import { agentIdentity, artemisIdentity, type Identity } from './identity';
+import { newSecret, systemContextFor } from './system-context';
+import { hasEntityTools, hasPageActions, type Job } from './turn-job';
 
 /** A file read from Artemis storage. */
-interface GivenFile {
-  name: string;
-  contentType: string;
+interface GivenFile extends LocalMessageFile {
   size: number;
-  content: Uint8Array;
 }
 
 export interface TurnPreparationOptions {
-  messages: Pick<MessageRepository, 'updatePerson'>;
+  messages: Pick<MessageRepository, 'updatePerson' | 'listByConversation'>;
+  conversations: Pick<ConversationRepository, 'update'>;
+  agents: Pick<AgentRepository, 'find'>;
+  preferences: Pick<PreferencesService, 'get'>;
   files: Pick<ConversationFileService, 'findMany' | 'content' | 'keep' | 'freeName'>;
-  settings: Pick<ServiceSettingsService, 'capabilities'>;
-  memory: Pick<MemoryService, 'enabledFor' | 'atStart'>;
+  memory: Pick<MemoryService, 'current'>;
   entities: EntityGateway;
+}
+
+/** The person's messages before this one on its path, the nearest first. */
+function earlierPersons(
+  messages: TurnPreparationOptions['messages'],
+  conversation: ConversationRecord,
+  person: PersonMessageRecord,
+): PersonMessageRecord[] {
+  const path = createMessageTree(messages.listByConversation(conversation.id)).pathTo(person.id);
+  return path
+    .slice(0, -1)
+    .flatMap((message) => (message.author === 'person' ? [message] : []))
+    .reverse();
 }
 
 /**
@@ -36,20 +50,43 @@ export interface TurnPreparationOptions {
  */
 export function createTurnPreparation({
   messages,
+  conversations,
+  agents,
+  preferences,
   files,
-  settings,
   memory,
   entities,
 }: TurnPreparationOptions) {
+  /** Who Melious speaks as in the conversation: Artemis, or the agent it holds. */
+  function identityOf(conversation: ConversationRecord): Identity {
+    if (conversation.agentId === null) {
+      return artemisIdentity(preferences.get(conversation.accountId).instructions);
+    }
+    const agent = agents.find(conversation.accountId, conversation.agentId);
+    if (!agent) throw new Error(`The agent of conversation ${conversation.id} is not found.`);
+    return agentIdentity(agent);
+  }
+
+  /**
+   * The entity types the person reaches, as the conversation has them: `undefined` without entity
+   * tools, `'unavailable'` when the core does not answer.
+   */
+  async function entityTypesOf(job: Job): Promise<EntityTypeEntry[] | 'unavailable' | undefined> {
+    if (!hasEntityTools(job.conversation)) return undefined;
+    const { session, granted } = job.asker;
+    return Promise.all([entities.types(session), entities.providers(session)])
+      .then(([types, providers]) => entityTypeEntries(types, providers, granted))
+      .catch((error: unknown): 'unavailable' => {
+        if (!(error instanceof EntityCallError)) throw error;
+        return 'unavailable';
+      });
+  }
+
   return {
     /**
      * Writes the file descriptors and context once. Attachments remain in Artemis's own storage.
      */
-    async prepare(
-      job: Job,
-      project: JobProject | undefined,
-      _signal: AbortSignal,
-    ): Promise<PersonContent> {
+    async prepare(job: Job, _signal: AbortSignal): Promise<PersonContent> {
       const { person, conversation } = job;
       const found = new Map(
         files
@@ -69,51 +106,35 @@ export function createTurnPreparation({
         });
       }
 
-      const projectFiles: GivenProjectFile[] =
-        project?.files.map((file) => ({ name: file.name, projectFileId: file.id })) ?? [];
+      // Legacy conversations have no secret yet: the first message after the change gives one.
+      const secret = conversation.secret ?? newSecret();
+      if (!conversation.secret) conversations.update(conversation.id, { secret });
 
-      // A temporary conversation not personalized knows nothing of the person's memory.
-      const personal = conversation.temporary !== 'unpersonalized';
-      const remembers = personal && memory.enabledFor(conversation.accountId);
-      const blocks: string[] = [];
-      const { session, granted } = job.asker;
-      if (personal && hasEntityTools(conversation)) {
-        const [types, providers] = await Promise.all([
-          entities.types(session),
-          entities.providers(session),
-        ]).catch((error: unknown) => {
-          if (!(error instanceof EntityCallError)) throw error;
-          return [undefined, undefined];
-        });
-        blocks.push(
-          types && providers
-            ? entityTypesBlock(types, providers, granted)
-            : ENTITY_TYPES_UNAVAILABLE,
-        );
-      }
-      if (personal && job.page) blocks.push(pageBlock(job.page, hasPageActions(conversation)));
-      if (person.content.entities?.length) blocks.push(entitiesBlock(person.content.entities));
+      const earlier = earlierPersons(messages, conversation, person);
+      const { context, sent } = systemContextFor({
+        secret,
+        now: new Date(),
+        user: {
+          name: job.asker.name,
+          email: job.asker.email,
+          administrator: job.asker.administrator,
+        },
+        identity: identityOf(conversation),
+        memory: memory.current(conversation.accountId),
+        entityTypes: await entityTypesOf(job),
+        page: job.page && pageEntry(job.page, hasPageActions(conversation)),
+        previous: {
+          sent: earlier[0]?.content.sent,
+          memoryText: earlier
+            .map((message) => message.content.sent?.memory?.text)
+            .find((text) => text !== undefined),
+        },
+      });
       const content: PersonContent = {
         ...person.content,
         attachments: entries.map((entry) => entry.attachment),
-        projectFiles,
-        context: turnContext({
-          now: new Date(),
-          capabilities: settings.capabilities(),
-          memory: remembers,
-          // A conversation starts with the person's memory as it is then: it stays its context.
-          remembered:
-            remembers && person.parentId === null
-              ? memory.atStart(conversation.accountId)
-              : undefined,
-          attachments: entries,
-          project: project && {
-            name: project.record.name,
-            instructions: project.record.instructions,
-            files: project.files,
-          },
-          blocks,
-        }),
+        context,
+        sent,
       };
       messages.updatePerson(person.id, content);
       return content;

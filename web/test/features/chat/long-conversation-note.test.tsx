@@ -32,8 +32,7 @@ function conversationOf(promptTokens: number | null, id = 'conversation'): Conve
   return {
     id,
     title: 'Engines',
-    projectId: null,
-    temporary: null,
+    agentId: null,
     updatedAt: new Date(0).toISOString(),
     running: false,
     unread: false,

@@ -14,8 +14,8 @@ import {
   Button,
   ChatBubble,
   ChatMessage,
-  ChatMessageAction,
-  ChatMessageActions,
+  ContextMenu,
+  type ContextMenuAction,
   Inline,
   Stack,
   Textarea,
@@ -25,7 +25,7 @@ import { appPath } from '@ismou-workspace/web-kit';
 import { CheckIcon, CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useMessages } from '../../translations';
-import { MessageVersions } from './message-versions';
+import { versionsAction } from './message-versions';
 
 /** Its files' small pictures: an image's own. */
 function thumbnailOf(file: FilePart): string | undefined {
@@ -80,21 +80,25 @@ function MessageEditor({ text: initialText, onCancel, onSend }: MessageEditorPro
 
 export interface PersonMessageViewProps {
   message: ArtemisUIMessage;
-  latest: boolean;
   /** Opened from the search: marked for a moment. */
   focused?: boolean;
   /** An answer is being written in the conversation: nothing may change meanwhile. */
   busy: boolean;
+  /** The message just sent: its bubble rises out of the composer. */
+  arriving?: boolean;
   onEdit: (text: string) => void;
   onSelectVersion: (messageId: string) => void;
 }
 
-/** What the person wrote, with their files, copied, edited or seen in its other versions. */
+/**
+ * What the person wrote, with their files. Its bubble's right-click menu copies it, edits it, and
+ * shows its other versions.
+ */
 export function PersonMessageView({
   message,
-  latest,
   focused = false,
   busy,
+  arriving = false,
   onEdit,
   onSelectVersion,
 }: PersonMessageViewProps) {
@@ -105,22 +109,31 @@ export function PersonMessageView({
   const files = attachedFilesOf(message.parts);
   const entities = attachedEntitiesOf(message.parts);
 
-  const footer = !editing && (
-    <ChatMessageActions revealOnHover={!latest}>
-      {text && (
-        <ChatMessageAction label={copied ? t.copied : t.copy} onClick={() => copy(text)}>
-          {copied ? <CheckIcon /> : <CopyIcon />}
-        </ChatMessageAction>
-      )}
-      <ChatMessageAction label={t.edit} disabled={busy} onClick={() => setEditing(true)}>
-        <PencilSimpleIcon />
-      </ChatMessageAction>
-      <MessageVersions message={message} disabled={busy} onSelect={onSelectVersion} />
-    </ChatMessageActions>
-  );
+  const versions = versionsAction(message, {
+    title: t.versions,
+    version: t.version,
+    disabled: busy,
+    onSelect: onSelectVersion,
+  });
+  const actions: ContextMenuAction[] = [
+    {
+      id: 'copy',
+      label: copied ? t.copied : t.copy,
+      icon: copied ? <CheckIcon /> : <CopyIcon />,
+      onSelect: () => copy(text),
+    },
+    {
+      id: 'edit',
+      label: t.edit,
+      icon: <PencilSimpleIcon />,
+      disabled: busy,
+      onSelect: () => setEditing(true),
+    },
+    ...(versions ? [versions] : []),
+  ];
 
   return (
-    <ChatMessage author="person" footer={footer} data-message-id={message.id} highlighted={focused}>
+    <ChatMessage author="person" data-message-id={message.id} highlighted={focused}>
       {(files.length > 0 || entities.length > 0) && (
         <Inline gap="xs" wrap justify="end">
           {entities.map((entity) => (
@@ -150,7 +163,13 @@ export function PersonMessageView({
           }}
         />
       ) : (
-        text && <ChatBubble>{text}</ChatBubble>
+        text && (
+          <ContextMenu label={t.messageActions} actions={actions}>
+            <ChatBubble tabIndex={0} arriving={arriving}>
+              {text}
+            </ChatBubble>
+          </ContextMenu>
+        )
       )}
     </ChatMessage>
   );

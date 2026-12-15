@@ -1,9 +1,5 @@
-import type {
-  ConversationSummary,
-  Effort,
-  TemporaryMode,
-} from '@ismou-workspace/artemis-contracts';
-import { and, desc, eq, isNotNull, isNull, lt } from 'drizzle-orm';
+import type { ConversationSummary, Effort } from '@ismou-workspace/artemis-contracts';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import type { ChatTool } from '../chat/chat-tools';
 import { conversations } from './conversation.entity';
@@ -13,13 +9,14 @@ export interface ConversationRecord {
   id: string;
   accountId: string;
   title: string | null;
-  projectId: string | null;
+  /** The agent whose conversation it is; `null` for an Artemis conversation. */
+  agentId: string | null;
   effort: Effort;
   systemPrompt: string;
+  /** The secret the system context is tagged with; `null` for a conversation started before it. */
+  secret: string | null;
   tools: ChatTool[];
   skills: string[];
-  temporary: TemporaryMode | null;
-  keptAliveAt: Date | null;
   activeLeafId: string | null;
   unread: boolean;
   createdAt: Date;
@@ -28,7 +25,7 @@ export interface ConversationRecord {
 
 export type NewConversation = Pick<
   ConversationRecord,
-  'id' | 'accountId' | 'projectId' | 'effort' | 'systemPrompt' | 'tools' | 'skills' | 'temporary'
+  'id' | 'accountId' | 'agentId' | 'effort' | 'systemPrompt' | 'secret' | 'tools' | 'skills'
 >;
 
 /** A conversation as listed: what its summary needs, its answer's state aside. */
@@ -39,23 +36,27 @@ export type ConversationChanges = Partial<
     ConversationRecord,
     | 'title'
     | 'systemPrompt'
+    | 'secret'
     | 'tools'
-    | 'projectId'
     | 'effort'
     | 'activeLeafId'
     | 'unread'
     | 'skills'
-    | 'keptAliveAt'
     | 'updatedAt'
   >
 >;
+
+/** Whose conversation changed, and whether it is an agent's (the agent's state changes with it). */
+export interface ConversationChange {
+  accountId: string;
+  agentId: string | null;
+}
 
 export function toConversationListing(record: ConversationRecord): ConversationListing {
   return {
     id: record.id,
     title: record.title,
-    projectId: record.projectId,
-    temporary: record.temporary,
+    agentId: record.agentId,
     updatedAt: record.updatedAt.toISOString(),
     unread: record.unread,
   };
@@ -64,17 +65,17 @@ export function toConversationListing(record: ConversationRecord): ConversationL
 /** What only Artemis reads of a conversation: its clients show none of it. */
 const UNSHOWN_CHANGES: ReadonlySet<keyof ConversationChanges> = new Set([
   'systemPrompt',
+  'secret',
   'tools',
   'skills',
-  'keptAliveAt',
 ]);
 
 export interface ConversationRepositoryOptions {
   /**
-   * Told each time an account's conversations change as its clients show them (a conversation
-   * started, renamed, moved, answered, deleted): they read them again.
+   * Told each time a conversation changes as its clients show it (started, renamed, answered,
+   * deleted): they read the account's conversations again, and its agents when it is an agent's.
    */
-  changed?: (accountId: string) => void;
+  changed?: (change: ConversationChange) => void;
 }
 
 export function createConversationRepository(
@@ -86,15 +87,10 @@ export function createConversationRepository(
       const now = new Date();
       const record = database
         .insert(conversations)
-        .values({
-          ...conversation,
-          keptAliveAt: conversation.temporary ? now : null,
-          createdAt: now,
-          updatedAt: now,
-        })
+        .values({ ...conversation, createdAt: now, updatedAt: now })
         .returning()
         .get();
-      changed(record.accountId);
+      changed({ accountId: record.accountId, agentId: record.agentId });
       return record;
     },
 
@@ -106,41 +102,39 @@ export function createConversationRepository(
         .get();
     },
 
-    /** The account's conversations, latest first: the temporary ones too. */
+    findMany(conversationIds: readonly string[]): ConversationRecord[] {
+      if (conversationIds.length === 0) return [];
+      return database
+        .select()
+        .from(conversations)
+        .where(inArray(conversations.id, [...conversationIds]))
+        .all();
+    },
+
+    /** Every conversation of the account, agents' included. */
     listByAccount(accountId: string): ConversationRecord[] {
       return database
         .select()
         .from(conversations)
         .where(eq(conversations.accountId, accountId))
-        .orderBy(desc(conversations.updatedAt))
         .all();
     },
 
-    /** The account's conversations kept (not the temporary ones), latest first. */
-    listKept(accountId: string): ConversationListing[] {
+    /** The account's Artemis conversations (not an agent's), latest first. */
+    listArtemis(accountId: string): ConversationListing[] {
       return database
         .select({
           id: conversations.id,
           title: conversations.title,
-          projectId: conversations.projectId,
-          temporary: conversations.temporary,
+          agentId: conversations.agentId,
           updatedAt: conversations.updatedAt,
           unread: conversations.unread,
         })
         .from(conversations)
-        .where(and(eq(conversations.accountId, accountId), isNull(conversations.temporary)))
+        .where(and(eq(conversations.accountId, accountId), isNull(conversations.agentId)))
         .orderBy(desc(conversations.updatedAt))
         .all()
         .map((row) => ({ ...row, updatedAt: row.updatedAt.toISOString() }));
-    },
-
-    /** The temporary conversations no page showed since `before`. */
-    listLeftTemporary(before: Date): ConversationRecord[] {
-      return database
-        .select()
-        .from(conversations)
-        .where(and(isNotNull(conversations.temporary), lt(conversations.keptAliveAt, before)))
-        .all();
     },
 
     update(conversationId: string, changes: ConversationChanges): void {
@@ -148,32 +142,21 @@ export function createConversationRepository(
         .update(conversations)
         .set(changes)
         .where(eq(conversations.id, conversationId))
-        .returning({ accountId: conversations.accountId })
+        .returning({ accountId: conversations.accountId, agentId: conversations.agentId })
         .get();
       const shown = Object.keys(changes).some(
         (key) => !UNSHOWN_CHANGES.has(key as keyof ConversationChanges),
       );
-      if (updated && shown) changed(updated.accountId);
-    },
-
-    /** Takes the project's conversations out of it: the project is deleted. */
-    clearProject(projectId: string): void {
-      const cleared = database
-        .update(conversations)
-        .set({ projectId: null })
-        .where(eq(conversations.projectId, projectId))
-        .returning({ accountId: conversations.accountId })
-        .all();
-      for (const accountId of new Set(cleared.map((row) => row.accountId))) changed(accountId);
+      if (updated && shown) changed(updated);
     },
 
     delete(conversationId: string): void {
       const deleted = database
         .delete(conversations)
         .where(eq(conversations.id, conversationId))
-        .returning({ accountId: conversations.accountId })
+        .returning({ accountId: conversations.accountId, agentId: conversations.agentId })
         .get();
-      if (deleted) changed(deleted.accountId);
+      if (deleted) changed(deleted);
     },
   };
 }

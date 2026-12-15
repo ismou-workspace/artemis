@@ -27,7 +27,6 @@ export type ToolStepIcon =
   | 'terminal'
   | 'write'
   | 'memory'
-  | 'save-to-project'
   | 'draw'
   | 'tool';
 
@@ -171,11 +170,6 @@ export function describeToolStep(
     }
     case TOOL_NAMES.memory:
       return { icon: 'memory', title: memoryTitle(part, t) };
-    case TOOL_NAMES.saveToProject:
-      return {
-        icon: 'save-to-project',
-        title: t.savedToProject(inputText(part, 'name') || inputText(part, 'file')),
-      };
     case TOOL_NAMES.generateImage:
       // The file's name once kept (a name taken gets a number), the one asked for until then.
       return {

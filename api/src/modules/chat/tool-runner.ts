@@ -7,15 +7,8 @@ import {
   type MemoryService,
 } from '../memory/memory.service';
 import { IMAGE_SOURCE_TYPES, type ImageSource, type OpenAiGateway } from '../openai/openai.gateway';
-import type { ProjectService } from '../projects/project.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
-import {
-  type ChatTool,
-  type GenerateImageInput,
-  GenerateImageInputSchema,
-  type SaveToProjectInput,
-  SaveToProjectInputSchema,
-} from './chat-tools';
+import { type ChatTool, type GenerateImageInput, GenerateImageInputSchema } from './chat-tools';
 import { createEntityTools, type EntityToolsOptions } from './entity-tool-runner';
 import { type ToolHandler, withInput } from './tool-input';
 import { failed, succeeded, type ToolOutcome } from './tool-outcome';
@@ -42,18 +35,13 @@ function pngNameOf(name: string): string {
 }
 
 export interface ToolRunnerOptions {
-  memory: Pick<MemoryService, 'enabledFor' | 'run'>;
+  memory: Pick<MemoryService, 'run'>;
   files: Pick<ConversationFileService, 'findByName' | 'content' | 'keep' | 'freeName'>;
-  projects: Pick<ProjectService, 'save'>;
   settings: Pick<ServiceSettingsService, 'find'>;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   melious: Pick<MeliousGateway, 'executeTool'>;
   meliousApiKey: string;
   tools: readonly ChatTool[];
-  /** The conversation's project, if it is in one. */
-  project: { id: string; name: string } | undefined;
-  /** A temporary conversation: memory is read, never written. */
-  temporary: boolean;
   accountId: string;
   conversationId: string;
   /** The tools reaching the person's entities and page, when the conversation has them. */
@@ -66,49 +54,18 @@ export interface ToolRunnerOptions {
 export function createToolRunner({
   memory,
   files,
-  projects,
   settings,
   openai,
   melious,
   meliousApiKey,
   tools,
-  project,
-  temporary,
   accountId,
   conversationId,
   entities,
 }: ToolRunnerOptions) {
   function remember(input: MemoryCommand): ToolOutcome {
-    if (!memory.enabledFor(accountId)) {
-      return failed(
-        'Memory is off: the person turned it off in their settings. Answer without it, and remember nothing.',
-      );
-    }
-    if (temporary && input.command !== 'view') {
-      return failed(
-        'This is a temporary chat: nothing of it is saved to memory. Tell the person if they asked you to remember something.',
-      );
-    }
     const { text, isError } = memory.run(accountId, input);
     return isError ? failed(text) : succeeded(text);
-  }
-
-  async function saveToProject(input: SaveToProjectInput): Promise<ToolOutcome> {
-    if (!project) return failed('This conversation is not in a project.');
-    const file = files.findByName(conversationId, input.file);
-    if (!file) {
-      return failed(
-        `This conversation has no file named “${input.file}”: write it at the top of $OUTPUT_DIR first.`,
-      );
-    }
-    const saved = await projects.save(project.id, {
-      name: input.name ?? file.name,
-      contentType: file.contentType,
-      content: await files.content(file),
-    });
-    return succeeded(
-      `Saved “${saved.name}” to the project “${project.name}”: its conversations are given it from their next message.`,
-    );
   }
 
   async function generateImage(
@@ -182,7 +139,6 @@ export function createToolRunner({
 
   const handlers: Readonly<Record<string, ToolHandler>> = {
     [TOOL_NAMES.memory]: withInput(MemoryCommandSchema, remember),
-    [TOOL_NAMES.saveToProject]: withInput(SaveToProjectInputSchema, saveToProject),
     [TOOL_NAMES.generateImage]: withInput(GenerateImageInputSchema, generateImage),
     ...(entities && createEntityTools(entities)),
   };

@@ -1,10 +1,9 @@
-import {
-  type ArtemisUIMessage,
-  type Conversation,
-  type ConversationFile,
-  type ConversationSummary,
-  type ConversationUpdate,
-  TEMPORARY_CONVERSATION_TTL_MS,
+import type {
+  ArtemisUIMessage,
+  Conversation,
+  ConversationFile,
+  ConversationSummary,
+  ConversationUpdate,
 } from '@ismou-workspace/artemis-contracts';
 import { HTTPException } from 'hono/http-exception';
 import type { TurnRegistry } from '../chat/turn-registry';
@@ -12,7 +11,6 @@ import {
   type ConversationFileService,
   toConversationFile,
 } from '../files/conversation-file.service';
-import type { ProjectService } from '../projects/project.service';
 import {
   type ConversationListing,
   type ConversationRecord,
@@ -29,25 +27,29 @@ export const conversationNotFound = () =>
 export const turnRunning = () =>
   new HTTPException(409, { message: 'An answer is being written: wait for it, or stop it.' });
 
+/** An agent's conversation is changed through its agent only. */
+const agentConversation = () =>
+  new HTTPException(400, {
+    message: 'This conversation belongs to an agent: change the agent instead.',
+  });
+
 export interface ConversationServiceOptions {
   conversations: ConversationRepository;
   messages: MessageRepository;
   files: Pick<ConversationFileService, 'findMany' | 'deleteByConversation'>;
   turns: Pick<TurnRegistry, 'isRunning' | 'stop'>;
-  projects: Pick<ProjectService, 'getOwned'>;
 }
 
 /**
- * The conversations of each account, read and arranged by their owner only: the version
- * shown, renamed, moved into a project or out of it, deleted with their files; temporary ones
- * deleted once no page showed them for an hour.
+ * The conversations of each account, read and arranged by their owner only: the Artemis
+ * conversations renamed and deleted with their files, the version shown of any of them shown,
+ * renamed or deleted as the account's own. An agent's conversation is its agent's (`agents`).
  */
 export function createConversationService({
   conversations,
   messages,
   files,
   turns,
-  projects,
 }: ConversationServiceOptions) {
   const summaryOf = (listing: ConversationListing): ConversationSummary => ({
     ...listing,
@@ -104,7 +106,7 @@ export function createConversationService({
     };
   }
 
-  /** Deletes a conversation once its answer stopped, with its files. */
+  /** Deletes a conversation once its answer stopped, with its messages and files. */
   async function remove(record: ConversationRecord): Promise<void> {
     await turns.stop(record.id);
     messages.deleteByConversation(record.id);
@@ -116,48 +118,22 @@ export function createConversationService({
     getRecord,
     view,
 
-    /** The account's conversations, latest first: temporary ones are never listed. */
+    /** The account's Artemis conversations, latest first: the search history. */
     list(accountId: string): ConversationSummary[] {
-      return conversations.listKept(accountId).map(summaryOf);
+      return conversations.listArtemis(accountId).map(summaryOf);
     },
 
+    /** Any of the account's conversations, an agent's included. */
     get(accountId: string, conversationId: string): Conversation {
       return view(getRecord(accountId, conversationId));
     },
 
-    /** A page still shows this temporary conversation: it stays an hour more. */
-    keepAlive(accountId: string, conversationId: string): void {
-      const record = getRecord(accountId, conversationId);
-      if (record.temporary === null) {
-        throw new HTTPException(400, { message: 'This conversation is not temporary.' });
-      }
-      conversations.update(record.id, { keptAliveAt: new Date() });
-    },
-
-    /**
-     * Deletes the temporary conversations no page showed for an hour, unless an answer is
-     * being written.
-     */
-    async sweepTemporary(now = Date.now()): Promise<void> {
-      const left = conversations.listLeftTemporary(new Date(now - TEMPORARY_CONVERSATION_TTL_MS));
-      for (const record of left) {
-        if (!turns.isRunning(record.id)) await remove(record);
-      }
-    },
-
-    /** Renames the conversation, or moves it into one of the account's projects, or out. */
+    /** Renames an Artemis conversation. */
     update(accountId: string, conversationId: string, update: ConversationUpdate) {
       const record = getRecord(accountId, conversationId);
-      if (update.projectId && record.temporary !== null) {
-        throw new HTTPException(400, { message: 'A temporary conversation is in no project.' });
-      }
-      if (update.projectId) projects.getOwned(accountId, update.projectId);
-      const changes = {
-        ...(update.title !== undefined && { title: update.title }),
-        ...(update.projectId !== undefined && { projectId: update.projectId }),
-      };
-      conversations.update(record.id, changes);
-      return summaryOf(toConversationListing({ ...record, ...changes }));
+      if (record.agentId !== null) throw agentConversation();
+      conversations.update(record.id, { title: update.title });
+      return summaryOf(toConversationListing({ ...record, title: update.title }));
     },
 
     /** Shows another version of a message, and the conversation from it by its latest answers. */
@@ -172,11 +148,20 @@ export function createConversationService({
       return view({ ...record, activeLeafId: leaf.id });
     },
 
+    /** Deletes an Artemis conversation with its files. */
     async delete(accountId: string, conversationId: string): Promise<void> {
-      await remove(getRecord(accountId, conversationId));
+      const record = getRecord(accountId, conversationId);
+      if (record.agentId !== null) throw agentConversation();
+      await remove(record);
     },
 
-    /** The account is gone: so are its conversations. */
+    /** Deletes the conversation of an agent being deleted, if it was started. */
+    async deleteAgentConversation(conversationId: string): Promise<void> {
+      const record = conversations.find(conversationId);
+      if (record) await remove(record);
+    },
+
+    /** The account is gone: so are its conversations, agents' included. */
     async deleteOwnedBy(accountId: string): Promise<void> {
       for (const record of conversations.listByAccount(accountId)) await remove(record);
     },

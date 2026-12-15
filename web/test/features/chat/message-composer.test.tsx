@@ -13,13 +13,10 @@ import { createQueryClient } from '@ismou-workspace/web-kit';
 import { stubFetch } from '@ismou-workspace/web-kit/testing';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import {
-  type ComposedMessage,
-  type ComposerBar,
-  MessageComposer,
-} from '../../../src/features/chat/message-composer';
+import { type ComposedMessage, MessageComposer } from '../../../src/features/chat/message-composer';
 
 const ADA = '1f0c6a52-8a39-4c43-9d55-0f6c1b0e2a11';
 
@@ -85,12 +82,14 @@ const dentist: Entity = {
 
 function Composer({
   onSend,
-  entitiesAllowed = true,
-  bar,
+  layout,
+  icon,
+  placeholder,
 }: {
   onSend: (message: ComposedMessage) => void;
-  entitiesAllowed?: boolean;
-  bar?: ComposerBar;
+  layout?: 'stacked' | 'bar';
+  icon?: React.ReactNode;
+  placeholder?: string;
 }) {
   const attachments = useAttachments();
   const entities = useEntityAttachments();
@@ -98,10 +97,9 @@ function Composer({
     <MessageComposer
       attachments={attachments}
       entities={entities}
-      entitiesAllowed={entitiesAllowed}
-      bar={bar}
-      effort="medium"
-      onEffortChange={() => {}}
+      layout={layout}
+      icon={icon}
+      placeholder={placeholder}
       running={false}
       onSend={onSend}
       onStop={() => {}}
@@ -186,20 +184,15 @@ describe('the composer’s + menu', () => {
     expect(screen.queryByText('Dentist')).toBeNull();
   });
 
-  it('offers files only in a chat that knows nothing of the person', async () => {
-    renderComposer({ entitiesAllowed: false });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const items = await openMenu();
-    expect(items.map((item) => item.textContent)).toEqual(['Upload files']);
-  });
-
-  it('is one line in the dock: its icon, no tools', async () => {
+  it('is one line in the panel: its icon, the attach button, the text', async () => {
     renderComposer({
-      bar: { icon: <svg data-testid="mascot" />, placeholder: 'Ask Artemis' },
+      layout: 'bar',
+      icon: <svg data-testid="mascot" />,
+      placeholder: 'Ask Artemis',
     });
 
     expect(await screen.findByPlaceholderText('Ask Artemis')).toBeTruthy();
     expect(screen.getByTestId('mascot')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Attach/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Attach' })).toBeTruthy();
   });
 });

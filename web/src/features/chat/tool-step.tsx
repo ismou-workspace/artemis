@@ -21,7 +21,6 @@ import {
   CodeIcon,
   CursorClickIcon,
   FileTextIcon,
-  FolderPlusIcon,
   GlobeIcon,
   ListMagnifyingGlassIcon,
   MagnifyingGlassIcon,
@@ -52,7 +51,6 @@ const STEP_ICONS: Record<ToolStepIcon, React.ReactNode> = {
   terminal: <TerminalWindowIcon />,
   write: <PencilSimpleLineIcon />,
   memory: <BrainIcon />,
-  'save-to-project': <FolderPlusIcon />,
   draw: <PaintBrushIcon />,
   tool: <WrenchIcon />,
 };

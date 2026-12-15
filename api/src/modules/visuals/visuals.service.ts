@@ -15,10 +15,10 @@ import type { WebLookupRepository } from './web-lookup.repository';
 import type { WebPictureRepository } from './web-picture.repository';
 
 /** How long an image search is kept. */
-export const IMAGE_SEARCH_TTL_MS = 24 * 60 * 60 * 1000;
+const IMAGE_SEARCH_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** How long a product lookup is kept. */
-export const PRODUCT_LOOKUP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const PRODUCT_LOOKUP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** The largest picture Artemis serves. */
 const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
@@ -37,6 +37,9 @@ const PICTURE_TYPES: readonly string[] = [
 
 /** A site's icon is small: a larger file isn't one. */
 const MAX_FAVICON_BYTES = 256 * 1024;
+
+/** DuckDuckGo's icon for a site, by its name: the fallback for a site that refuses its own icon. */
+const DUCKDUCKGO_ICONS = 'https://icons.duckduckgo.com/ip3';
 
 /** The icons Artemis serves: pictures, and the `.ico` format sites' icons come in. */
 const FAVICON_TYPES: readonly string[] = [
@@ -102,6 +105,21 @@ export function createVisualsService({
       return named ? publicUrl(new URL(named, page.url).href).href : undefined;
     } catch (error) {
       logger.debug({ err: error }, 'A product page could not be read.');
+      return undefined;
+    }
+  }
+
+  /** An icon at `url` as Artemis serves it, or none when it is not one (or cannot be read). */
+  async function iconAt(url: string, host: string): Promise<Picture | undefined> {
+    try {
+      const found = await web.get(url, { accept: 'image/*', maxBytes: MAX_FAVICON_BYTES });
+      const contentType = found.contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+      if (!FAVICON_TYPES.includes(contentType)) {
+        throw new PublicWebError(`Not an icon Artemis serves (${contentType || 'no type'}).`);
+      }
+      return { contentType, body: found.body };
+    } catch (error) {
+      logger.debug({ err: error, host }, 'A site icon could not be read.');
       return undefined;
     }
   }
@@ -180,24 +198,19 @@ export function createVisualsService({
       }
     },
 
-    /** A site's icon, its `/favicon.ico`: public sites only, small pictures only. */
+    /**
+     * A site's icon: its `/favicon.ico`, read by Artemis (public sites only, small pictures only).
+     * A site that refuses it (or has none) gets DuckDuckGo's icon for its name instead: that is the
+     * one place a site's name is sent to a third party, so it is asked only for those sites.
+     */
     async favicon(host: string): Promise<Picture> {
       const name = host.toLowerCase();
       if (!HOST_NAME.test(name)) throw new HTTPException(400, { message: 'Not a host name.' });
-      try {
-        const found = await web.get(`https://${name}/favicon.ico`, {
-          accept: 'image/*',
-          maxBytes: MAX_FAVICON_BYTES,
-        });
-        const contentType = found.contentType.split(';')[0]?.trim().toLowerCase() ?? '';
-        if (!FAVICON_TYPES.includes(contentType)) {
-          throw new PublicWebError(`Not an icon Artemis serves (${contentType || 'no type'}).`);
-        }
-        return { contentType, body: found.body };
-      } catch (error) {
-        logger.debug({ err: error, host: name }, 'A site icon could not be served.');
-        throw new HTTPException(404, { message: 'The site has no icon Artemis serves.' });
-      }
+      const icon =
+        (await iconAt(`https://${name}/favicon.ico`, name)) ??
+        (await iconAt(`${DUCKDUCKGO_ICONS}/${name}.ico`, name));
+      if (!icon) throw new HTTPException(404, { message: 'The site has no icon Artemis serves.' });
+      return icon;
     },
 
     /** Forgets searches and lookups past their time. */

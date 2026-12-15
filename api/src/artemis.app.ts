@@ -3,7 +3,7 @@ import {
   createPlatform,
   type PlatformConfig,
 } from '@ismou-workspace/app-server';
-import { ARTEMIS_TOPICS, KEEP_ALIVE_INTERVAL_MS } from '@ismou-workspace/artemis-contracts';
+import { ARTEMIS_TOPICS } from '@ismou-workspace/artemis-contracts';
 import {
   createApiApp,
   createSilentLogger,
@@ -14,6 +14,9 @@ import { appFaviconSvg } from '@ismou-workspace/ui/brand';
 import type { ArtemisConfig } from './artemis.config';
 import { artemisManifest, EMBED_PATHS } from './artemis.manifest';
 import type { ArtemisDatabase } from './database/artemis-database';
+import { createAgentRepository } from './modules/agents/agent.repository';
+import { createAgentRoutes } from './modules/agents/agent.routes';
+import { createAgentService } from './modules/agents/agent.service';
 import { createMeliousClient } from './modules/chat/melious.client';
 import { createTurnRoutes } from './modules/chat/turn.routes';
 import { createTurnService, INTERRUPTED_ANSWER_ERROR } from './modules/chat/turn.service';
@@ -36,10 +39,6 @@ import { createOpenAiGateway } from './modules/openai/openai.gateway';
 import { createAccountPreferenceRepository } from './modules/preferences/account-preference.repository';
 import { createPreferencesRoutes } from './modules/preferences/preferences.routes';
 import { createPreferencesService } from './modules/preferences/preferences.service';
-import { createProjectRepository } from './modules/projects/project.repository';
-import { createProjectRoutes } from './modules/projects/project.routes';
-import { createProjectService } from './modules/projects/project.service';
-import { createProjectFileRepository } from './modules/projects/project-file.repository';
 import { createMessageSearchRepository } from './modules/search/message-search.repository';
 import { createSearchRoutes } from './modules/search/search.routes';
 import { createSearchService } from './modules/search/search.service';
@@ -98,11 +97,11 @@ export function artemisPlatformConfig(
 }
 
 /**
- * Composition root of Artemis: an assistant each account talks with. Melious answers and runs
- * hosted tools, Artemis runs its own tools (memory, saving files to projects, and pictures OpenAI
- * draws), Brave Search finds pictures and products, and Melious transcribes dictation.
- * Conversations, their files and skills are each account's own, the files on the core storage;
- * temporary conversations go once no page showed them for an hour.
+ * Composition root of Artemis: an assistant each account talks with, in agents (each with a
+ * conversation of its own) and in Artemis conversations. Melious answers and runs hosted tools,
+ * Artemis runs its own tools (memory, and pictures OpenAI draws), Brave Search finds pictures and
+ * products, and Melious transcribes dictation. Conversations, their files, agents and skills are
+ * each account's own, the files on the core storage.
  *
  * `stop` ends the answers being written (each saves what it wrote) and the background work.
  */
@@ -127,7 +126,13 @@ export function createArtemisApp({
 
   const conversations = createConversationRepository(database, {
     // The platform is made below: no conversation changes before a request comes.
-    changed: (accountId) => void platform.changes.topic(accountId, ARTEMIS_TOPICS.conversations),
+    changed: ({ accountId, agentId }) => {
+      void platform.changes.topic(accountId, ARTEMIS_TOPICS.conversations);
+      if (agentId) void platform.changes.topic(accountId, ARTEMIS_TOPICS.agents);
+    },
+  });
+  const agents = createAgentRepository(database, {
+    changed: (accountId) => void platform.changes.topic(accountId, ARTEMIS_TOPICS.agents),
   });
   const messages = createMessageRepository(database);
   const interrupted = messages.failRunning(INTERRUPTED_ANSWER_ERROR);
@@ -144,7 +149,7 @@ export function createArtemisApp({
     onAccountDeleted: async (accountId) => {
       await conversationService.deleteOwnedBy(accountId);
       await fileService.deleteOwnedBy(accountId);
-      await projectService.deleteOwnedBy(accountId);
+      agentService.deleteOwnedBy(accountId);
       preferencesService.forget(accountId);
       memoryService.forgetAll(accountId);
       await skillService.deleteOwnedBy(accountId);
@@ -168,19 +173,10 @@ export function createArtemisApp({
   });
   const memoryService = createMemoryService({
     files: createMemoryFileRepository(database),
-    preferences: preferencesService,
   });
   const fileService = createConversationFileService({
     files: createConversationFileRepository(database),
     storage: storage ?? platform.storage,
-    logger: log,
-  });
-  const projectService = createProjectService({
-    projects: createProjectRepository(database),
-    files: createProjectFileRepository(database),
-    conversations,
-    storage: storage ?? platform.storage,
-    changes: platform.changes,
     logger: log,
   });
   const conversationService = createConversationService({
@@ -188,12 +184,17 @@ export function createArtemisApp({
     messages,
     files: fileService,
     turns,
-    projects: projectService,
+  });
+  const agentService = createAgentService({
+    agents,
+    conversations,
+    conversationService,
+    turns,
   });
   const turnService = createTurnService({
     conversations,
     messages,
-    projects: projectService,
+    agents,
     files: fileService,
     preferences: preferencesService,
     settings: settingsService,
@@ -216,6 +217,7 @@ export function createArtemisApp({
   });
 
   const searchService = createSearchService({
+    agents: agentService,
     conversations: conversationService,
     messages: createMessageSearchRepository(database),
   });
@@ -223,6 +225,7 @@ export function createArtemisApp({
   const dictationService = createDictationService({
     melious: meliousGateway,
     settings: settingsService,
+    agents,
   });
 
   const timers: NodeJS.Timeout[] = [];
@@ -238,11 +241,6 @@ export function createArtemisApp({
     };
     every(CLEANUP_INTERVAL_MS, () => fileService.sweepUnlinked(), 'Dropping unused attachments');
     every(CLEANUP_INTERVAL_MS, () => visualsService.sweep(), 'Dropping stale web lookups');
-    every(
-      KEEP_ALIVE_INTERVAL_MS,
-      () => conversationService.sweepTemporary(),
-      'Deleting temporary conversations left',
-    );
   }
 
   const app = createApiApp({
@@ -262,10 +260,7 @@ export function createArtemisApp({
         conversationService,
         requirePermissions: platform.requirePermissions,
       }),
-      createProjectRoutes({
-        projectService,
-        requirePermissions: platform.requirePermissions,
-      }),
+      createAgentRoutes({ agentService, requirePermissions: platform.requirePermissions }),
       createSearchRoutes({ searchService, requirePermissions: platform.requirePermissions }),
       createTurnRoutes({
         turnService,
@@ -295,8 +290,6 @@ export function createArtemisApp({
 
   return {
     app,
-    /** Deletes the temporary conversations left now: the background work does it every 5 minutes. */
-    sweepTemporary: (now?: number) => conversationService.sweepTemporary(now),
     /** Ends the answers being written and the background work. */
     stop(): Promise<void> {
       for (const timer of timers) clearInterval(timer);

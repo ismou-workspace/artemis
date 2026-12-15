@@ -72,12 +72,14 @@ const WaitParamsSchema = ConversationParamsSchema.extend({ waitId: z.string().mi
 
 /** Who asks: the account, its app session and what it granted. */
 function askerOf(
-  current: { account: Account; permissions: readonly string[] },
+  current: { account: Account; permissions: readonly string[]; administrator: boolean },
   session: AppSession,
 ): Asker {
   return {
     accountId: current.account.id,
     name: current.account.name || current.account.email,
+    email: current.account.email,
+    administrator: current.administrator,
     session,
     granted: current.permissions,
   };

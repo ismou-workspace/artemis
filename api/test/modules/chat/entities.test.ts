@@ -161,8 +161,10 @@ describe('the assistant’s entities', () => {
     });
 
     const context = firstTextOf(test.melious.requests[0]);
-    expect(context).toContain('<entity_types>');
-    expect(context).toContain('- calendar.event: Event / Events; you may: list, read;');
+    expect(context).toContain('<entity_types revision="1">');
+    expect(context).toContain(
+      '<type id="calendar.event" name="Event" plural="Events" operations="list, read"',
+    );
     // Drive's items are not granted: Melious isn't told of them.
     expect(context).not.toContain('drive.item');
     const [result] = toolResultsOf(test.melious.requests[1]);
@@ -203,9 +205,7 @@ describe('the assistant’s entities', () => {
     test.entities.state.refuse = { status: 401, message: 'Sign in again.' };
     scriptCall(test, TOOL_NAMES.findEntities, { type: 'calendar.event' });
     await test.send(ada, { kind: 'message', parentId: null, text: 'Find them.' });
-    expect(firstTextOf(test.melious.requests[2])).toContain(
-      'Unknown now: the core did not answer.',
-    );
+    expect(firstTextOf(test.melious.requests[2])).toContain('<entity_types status="unavailable"/>');
     expect(toolResultsOf(test.melious.requests[3])[0]).toMatchObject({
       is_error: true,
       content: expect.stringContaining('signed out'),
@@ -477,8 +477,7 @@ describe('the assistant’s entities', () => {
     await test.follow(ada, started.conversationId);
 
     const context = firstTextOf(test.melious.requests[0]);
-    expect(context).toContain('<page>');
-    expect(context).toContain('"app": "Calendar"');
+    expect(context).toContain('<page app="Calendar"');
     expect(context).toContain('"name": "show_date"');
     expect(toolResultsOf(test.melious.requests[1])[0]?.content).toContain('"shown": "2026-12-24"');
 
@@ -518,8 +517,8 @@ describe('the assistant’s entities', () => {
     expect(entitiesOf(personOf(conversation))).toEqual([
       { ...ref(event), via: null, title: 'Dentist', providerName: 'Calendar', file: false },
     ]);
-    expect(firstTextOf(test.melious.requests[0])).toContain('<entities>');
-    expect(firstTextOf(test.melious.requests[0])).toContain('"title": "Dentist"');
+    expect(firstTextOf(test.melious.requests[0])).toContain('<attachment type="entity"');
+    expect(firstTextOf(test.melious.requests[0])).toContain('"title":"Dentist"');
 
     // Changed since, the entity is still given as it was when the message was sent.
     event.data = { ...(event.data as object), title: 'Orthodontist' };
@@ -577,7 +576,9 @@ describe('the assistant’s entities', () => {
         content: expect.arrayContaining([
           {
             type: 'text',
-            text: JSON.stringify({ attached_file: 'notes.md', content: '# Shopping\n' }),
+            text: expect.stringContaining(
+              '<attachment type="file" name="notes.md" mime="text/markdown" size="11 B" entity="item-1">\n# Shopping\n\n</attachment>',
+            ),
           },
         ]),
       }),
@@ -656,33 +657,5 @@ describe('the assistant’s entities', () => {
     const [result] = toolResultsOf(test.melious.requests[1]);
     expect(result?.is_error).toBe(true);
     expect(result?.content).toContain('has no files');
-  });
-
-  it('keeps temporary chats that know nothing of the person away from entities', async () => {
-    const test = createArtemisTest();
-    const ada = await test.signedIn(ADA, false, [...READ_EVENTS]);
-    const event = dentist(test);
-
-    await test.send(ada, {
-      kind: 'message',
-      parentId: null,
-      text: 'Hello.',
-      temporary: 'unpersonalized',
-      page: PAGE,
-    });
-    const tools = (test.melious.requests[0]?.tools ?? []) as { name: string }[];
-    expect(tools.map(({ name }) => name)).not.toContain(TOOL_NAMES.findEntities);
-    const context = firstTextOf(test.melious.requests[0]);
-    expect(context).not.toContain('<entity_types>');
-    expect(context).not.toContain('<page>');
-
-    const { response: refused } = await test.post(ada, {
-      kind: 'message',
-      parentId: null,
-      text: 'This one.',
-      temporary: 'unpersonalized',
-      entities: [{ ...ref(event), via: null }],
-    });
-    expect(refused.status).toBe(400);
   });
 });

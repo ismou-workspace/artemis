@@ -16,17 +16,22 @@ import { z } from 'zod';
 export const ARTEMIS_API_PATHS = {
   /** GET → `Capabilities`: what Artemis can do, as its administrators set it up. */
   capabilities: '/api/capabilities',
-  /** GET → `ConversationSummary[]`, the account's conversations, latest first. */
+  /**
+   * GET → `ConversationSummary[]`, the account's Artemis conversations (not an agent's), latest
+   * first: the search history.
+   */
   conversations: '/api/conversations',
   /**
-   * GET → `Conversation`, with the messages of the version shown; PATCH `ConversationUpdate` →
-   * `ConversationSummary`; DELETE → 204, with its files.
+   * GET → `Conversation`, with the messages of the version shown, of any of the account's
+   * conversations; PATCH `ConversationUpdate` → `ConversationSummary` and DELETE → 204, with its
+   * files, for an Artemis conversation only.
    */
   conversation: '/api/conversations/:conversationId',
   /**
    * POST `TurnInput` → the answer, streamed as the AI SDK's UI message chunks (server-sent
-   * events): to a message (new, or an edited one), or an answer again. A first message to an
-   * unknown id (a UUID the client chose) starts the conversation.
+   * events): to a message (new, or an edited one), or an answer again. A first message to the
+   * conversation of one of the account's agents starts it; any other unknown id (a UUID the client
+   * chose) starts an Artemis conversation.
    */
   turns: '/api/conversations/:conversationId/turns',
   /**
@@ -42,17 +47,13 @@ export const ARTEMIS_API_PATHS = {
   turnWait: '/api/conversations/:conversationId/turn/waits/:waitId',
   /** PUT `BranchSelection` → `Conversation`: shows another version of a message. */
   branch: '/api/conversations/:conversationId/branch',
-  /**
-   * POST → 204: a page still shows this temporary conversation, which stays an hour more
-   * (`TEMPORARY_CONVERSATION_TTL_MS`).
-   */
-  keepAlive: '/api/conversations/:conversationId/keep-alive',
   /** POST multipart (`file`) → `ConversationFile`: a file to attach to the next message. */
   files: '/api/files',
   /** GET → the file's content: an attachment, or a file the assistant made. */
   fileContent: '/api/files/:fileId/content',
   /**
-   * POST multipart (`audio`, a recording; `locale`, the language of the page) → `Transcription`:
+   * POST multipart (`audio`, a recording; `locale`, the language of the page; `agentId`, the agent
+   * it is for, optional) → `Transcription`:
    * what the person dictated, as text.
    */
   transcriptions: '/api/transcriptions',
@@ -84,31 +85,21 @@ export const ARTEMIS_API_PATHS = {
   productLookup: '/api/visuals/products',
   /** GET → a site's small icon (`/favicon.ico`), served by Artemis: a source's badge shows it. */
   favicon: '/api/visuals/favicons/:host',
-  /** GET → `Project[]`, the account's projects by name; POST `ProjectInput` → `Project`. */
-  projects: '/api/projects',
+  /** GET → `Agent[]`, the account's agents, latest first; POST `AgentInput` → `Agent`. */
+  agents: '/api/agents',
   /**
-   * PATCH `ProjectInput` → `Project`; DELETE → 204: the project and its files go, its
-   * conversations stay, outside any project.
+   * PATCH `AgentInput` → `Agent`: its name, colour and form (never its conversation); DELETE →
+   * 204: the agent, its conversation and their files go.
    */
-  project: '/api/projects/:projectId',
+  agent: '/api/agents/:agentId',
   /**
-   * GET → `ProjectFile[]`, by name; POST multipart (`file`) → `ProjectFile`, in place of the
-   * project's file of the same name.
-   */
-  projectFiles: '/api/projects/:projectId/files',
-  /** DELETE → 204: one file of the project. */
-  projectFile: '/api/projects/:projectId/files/:fileId',
-  /** GET → the content of one file of the project. */
-  projectFileContent: '/api/projects/:projectId/files/:fileId/content',
-  /**
-   * GET `SearchQuery` (`?q=&kind=`) → `SearchResults`: the account's conversations (by title)
-   * and messages matching the query, temporary conversations left out; with none, the latest
-   * conversations.
+   * GET `SearchQuery` (`?q=&kind=`) → `SearchResults`: the account's agents (by name), its Artemis
+   * conversations (by title) and the messages of those conversations matching the query; with
+   * none, the latest Artemis conversations and the agents.
    */
   search: '/api/search',
 } as const;
 
-/** How much Melious thinks before it answers, from the quickest to the most thorough. */
 /**
  * The live-update topics of Artemis's own data (see the SDK's live updates): each is the root of
  * its query keys in the clients, reported by the server when that data changes for the account.
@@ -116,17 +107,19 @@ export const ARTEMIS_API_PATHS = {
 export const ARTEMIS_TOPICS = {
   /** The account's conversations: the list, each one, its messages. */
   conversations: 'conversations',
-  /** The account's projects and their files. */
-  projects: 'projects',
+  /** The account's agents: the list, and each one's state (its conversation running or unread). */
+  agents: 'agents',
 } as const satisfies Record<string, LiveTopic>;
 
+/** How much Melious thinks before it answers, from the quickest to the most thorough. */
 export const EFFORTS = ['low', 'medium', 'high', 'max'] as const;
 
 export const EffortSchema = z.enum(EFFORTS);
 
 export type Effort = z.infer<typeof EffortSchema>;
 
-export const DEFAULT_EFFORT: Effort = 'medium';
+/** The middle of GLM 5.3 Flash's levels: every answer is written at it. */
+export const DEFAULT_EFFORT: Effort = 'high';
 
 /** What Artemis can do, as administrators set it up: each outside service it reaches. */
 export const CapabilitiesSchema = z.object({
@@ -234,7 +227,6 @@ export const TOOL_NAMES = {
   /** Legacy provider tool retained for displaying historical answers. */
   textEditor: 'text_editor_code_execution',
   memory: 'memory',
-  saveToProject: 'save_to_project',
   /** A picture drawn, or edited, by OpenAI's GPT Image. */
   generateImage: 'generate_image',
   /** The person's entities of a type, through the core (`search` narrows them). */
@@ -343,32 +335,12 @@ export const ANSWER_STATUSES = ['running', 'complete', 'stopped', 'failed'] as c
 
 export type AnswerStatus = (typeof ANSWER_STATUSES)[number];
 
-/**
- * A temporary conversation: kept out of the conversations listed and of the assistant's memory,
- * deleted once no page showed it for an hour. `personalized`, the assistant knows the person
- * (their name, instructions, memory, skills) without remembering anything new; `unpersonalized`,
- * it knows nothing of them.
- */
-export const TEMPORARY_MODES = ['personalized', 'unpersonalized'] as const;
-
-export const TemporaryModeSchema = z.enum(TEMPORARY_MODES);
-
-export type TemporaryMode = z.infer<typeof TemporaryModeSchema>;
-
-/** How long a temporary conversation stays once no page shows it. */
-export const TEMPORARY_CONVERSATION_TTL_MS = 60 * 60 * 1000;
-
-/** How often a page showing a temporary conversation keeps it (`keepAlive`). */
-export const KEEP_ALIVE_INTERVAL_MS = 5 * 60 * 1000;
-
 export const ConversationSummarySchema = z.object({
   id: z.string(),
   /** Named after its first message once answered; `null` until then. */
   title: z.string().nullable(),
-  /** The project it belongs to, if any. */
-  projectId: z.string().nullable(),
-  /** How it is temporary; `null` for a conversation kept. */
-  temporary: TemporaryModeSchema.nullable(),
+  /** The agent whose conversation it is; `null` for an Artemis conversation. */
+  agentId: z.string().nullable(),
   updatedAt: z.iso.datetime(),
   /** An answer is being written. */
   running: z.boolean(),
@@ -378,15 +350,10 @@ export const ConversationSummarySchema = z.object({
 
 export type ConversationSummary = z.infer<typeof ConversationSummarySchema>;
 
-/** A conversation renamed, or moved into a project (`null`: out of its project). */
-export const ConversationUpdateSchema = z
-  .object({
-    title: z.string().trim().min(1).max(200).optional(),
-    projectId: z.string().nullable().optional(),
-  })
-  .refine((update) => update.title !== undefined || update.projectId !== undefined, {
-    message: 'Give a title, or a project.',
-  });
+/** An Artemis conversation renamed. */
+export const ConversationUpdateSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+});
 
 export type ConversationUpdate = z.infer<typeof ConversationUpdateSchema>;
 
@@ -410,22 +377,10 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
       page: TurnPageSchema.optional(),
       /** Left out, the conversation's latest effort (or the account's) goes on. */
       effort: EffortSchema.optional(),
-      /** The project a new conversation starts in. */
-      projectId: z.string().optional(),
-      /** A new conversation that is temporary, and how (never in a project). */
-      temporary: TemporaryModeSchema.optional(),
     })
     .refine((input) => input.text !== '' || input.fileIds.length > 0 || input.entities.length > 0, {
       message: 'Write something, or attach a file.',
       path: ['text'],
-    })
-    .refine((input) => input.entities.length === 0 || input.temporary !== 'unpersonalized', {
-      message: 'A temporary chat that knows nothing of you takes no entities.',
-      path: ['entities'],
-    })
-    .refine((input) => !(input.temporary && input.projectId), {
-      message: 'A temporary conversation is in no project.',
-      path: ['temporary'],
     }),
   z.object({
     kind: z.literal('retry'),
@@ -470,13 +425,10 @@ export const MAX_MEMORY_FILE_LENGTH = 100_000;
 
 /**
  * The file of memory that says who the person is and how they like answers: Melious is given it
- * as each conversation starts (its first `MEMORY_PROFILE_LENGTH` characters), the others when
- * it reads them.
+ * whole in the system context, and sent again as its diff when it changes; the others are read
+ * when they help.
  */
 export const MEMORY_PROFILE_PATH = '/memories/profile.md';
-
-/** How much of the profile a conversation starts with, in characters. */
-export const MEMORY_PROFILE_LENGTH = 2_000;
 
 /**
  * A file of the assistant's memory of an account: Melious writes there what it learns of the

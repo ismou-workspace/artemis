@@ -2,12 +2,12 @@ import { fillPath } from '@ismou-workspace/contracts';
 
 /** Pages of Artemis's web client. */
 export const ARTEMIS_WEB_PATHS = {
-  /** A new conversation: its first message starts it. */
+  /** The first agent's chat, or the way to create one when there is none. */
   home: '/',
-  /** One conversation, the version shown. */
+  /** One agent: its chat, with the conversation it holds with the person. */
+  agent: '/agents/:agentId',
+  /** One Artemis conversation (not an agent's), the version shown: a follow-up of the assistant. */
   conversation: '/conversations/:conversationId',
-  /** A new conversation in a project, over the project's conversations and files. */
-  project: '/projects/:projectId',
   /** The settings: the account's preferences. */
   settings: '/settings',
   /** The settings: what Artemis remembers about the account. */
@@ -22,11 +22,10 @@ export const ARTEMIS_WEB_PATHS = {
   embedSignedIn: '/embed/signed-in',
 } as const;
 
+export const agentPath = (agentId: string) => fillPath(ARTEMIS_WEB_PATHS.agent, { agentId });
+
 export const conversationPath = (conversationId: string) =>
   fillPath(ARTEMIS_WEB_PATHS.conversation, { conversationId });
-
-export const projectPath = (projectId: string) =>
-  fillPath(ARTEMIS_WEB_PATHS.project, { projectId });
 
 /** The search parameter of a conversation's page naming the message to show, scrolled to. */
 export const MESSAGE_SEARCH_PARAM = 'message';

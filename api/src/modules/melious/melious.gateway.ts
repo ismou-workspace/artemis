@@ -5,7 +5,7 @@ import { z } from 'zod';
 export const MELIOUS_API_URL = 'https://api.melious.ai';
 
 /** Melious's default transcription model, used when no model is specified. */
-export const TRANSCRIPTION_MODEL = 'whisper-large-v3-turbo';
+const TRANSCRIPTION_MODEL = 'whisper-large-v3';
 
 const TRANSCRIPTION_TIMEOUT_MS = 60_000;
 
@@ -118,12 +118,18 @@ export function createMeliousGateway({ fetch = globalThis.fetch }: MeliousGatewa
       };
     },
 
-    /** Speech converted to text by Melious, transcribed in the browser's selected language. */
-    async transcribe(apiKey: string, audio: File, language: Locale): Promise<string> {
+    /** Speech converted to text by Melious, in the browser's selected language, `prompt` naming what it says. */
+    async transcribe(
+      apiKey: string,
+      audio: File,
+      language: Locale,
+      prompt: string,
+    ): Promise<string> {
       const body = new FormData();
       body.set('file', audio, audio.name);
       body.set('model', TRANSCRIPTION_MODEL);
       body.set('language', language);
+      body.set('prompt', prompt);
       const response = await fetch(`${MELIOUS_API_URL}/v1/audio/transcriptions`, {
         method: 'POST',
         headers: { authorization: `Bearer ${apiKey}` },

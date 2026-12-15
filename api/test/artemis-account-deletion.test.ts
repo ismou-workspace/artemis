@@ -1,4 +1,5 @@
 import {
+  type Agent,
   ARTEMIS_API_PATHS,
   type ConversationFile,
   type ConversationSummary,
@@ -37,12 +38,18 @@ describe('account deletion', () => {
       { blocks: [{ type: 'text', text: 'Noted.' }] },
     );
     await test.send(ada, { kind: 'message', parentId: null, text: 'Hello', fileIds: [file.id] });
-    const { started: temporary } = await test.send(ada, {
-      kind: 'message',
-      parentId: null,
-      text: 'Between us',
-      temporary: 'unpersonalized',
-    });
+    const agent = (await (
+      await test.call('POST', ARTEMIS_API_PATHS.agents, ada, {
+        name: 'Engineer',
+        color: 'violet',
+        form: 'star',
+      })
+    ).json()) as Agent;
+    const { started: agentChat } = await test.send(
+      ada,
+      { kind: 'message', parentId: null, text: 'Between us' },
+      agent.conversationId,
+    );
     await test.upload(ada, new File(['draft'], 'draft.txt', { type: 'text/plain' }));
     const skill = new FormData();
     skill.set(
@@ -95,7 +102,8 @@ describe('account deletion', () => {
       ).json()) as Preferences,
     ).toMatchObject({ instructions: '', effort: DEFAULT_EFFORT });
     expect(await (await test.call('GET', ARTEMIS_API_PATHS.skills, adaAgain)).json()).toEqual([]);
-    const conversationPath = `${ARTEMIS_API_PATHS.conversations}/${temporary.conversationId}`;
+    expect(await (await test.call('GET', ARTEMIS_API_PATHS.agents, adaAgain)).json()).toEqual([]);
+    const conversationPath = `${ARTEMIS_API_PATHS.conversations}/${agentChat.conversationId}`;
     expect((await test.call('GET', conversationPath, adaAgain)).status).toBe(404);
     const gracesList = (await (
       await test.call('GET', ARTEMIS_API_PATHS.conversations, grace)

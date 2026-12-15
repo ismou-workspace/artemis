@@ -33,7 +33,7 @@ export function fetchConversation(conversationId: string, signal?: AbortSignal) 
   });
 }
 
-/** Renames a conversation, or moves it into a project or out of it. */
+/** Renames an Artemis conversation (an agent's is changed through its agent). */
 export function updateConversation(conversationId: string, update: ConversationUpdate) {
   return fetchJson(
     withId(ARTEMIS_API_PATHS.conversation, conversationId),
@@ -46,11 +46,6 @@ export function deleteConversation(conversationId: string) {
   return fetchNoContent(withId(ARTEMIS_API_PATHS.conversation, conversationId), {
     method: 'DELETE',
   });
-}
-
-/** Says a page still shows this temporary conversation: it stays an hour more. */
-export function keepConversationAlive(conversationId: string) {
-  return fetchNoContent(withId(ARTEMIS_API_PATHS.keepAlive, conversationId), { method: 'POST' });
 }
 
 export function selectBranch(conversationId: string, messageId: string) {

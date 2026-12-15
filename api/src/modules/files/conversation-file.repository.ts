@@ -101,6 +101,10 @@ export function createConversationFileRepository(database: ArtemisDatabase) {
       return deleteWhere(eq(conversationFiles.conversationId, conversationId));
     },
 
+    deleteByIds(fileIds: readonly string[]): DeletedFile[] {
+      return deleteWhere(inArray(conversationFiles.id, [...fileIds]));
+    },
+
     deleteOwnedBy(accountId: string): DeletedFile[] {
       return deleteWhere(eq(conversationFiles.accountId, accountId));
     },

@@ -3,11 +3,12 @@ import {
   FILE_LINK_SCHEME,
   type Source,
 } from '@ismou-workspace/artemis-contracts';
-import { fileContentUrl } from '@ismou-workspace/artemis-contracts/client';
+import { faviconUrl, fileContentUrl } from '@ismou-workspace/artemis-contracts/client';
 import { SourceBadge } from '@ismou-workspace/ui';
 import { Markdown, type MarkdownLink } from '@ismou-workspace/ui/markdown';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { VISUAL_BLOCKS } from '../visuals/visual-blocks';
+import { unwrapCitations } from './answer-citations';
 
 /** The name a link of the answer gives a file it made (`artemis-file:report.pdf`). */
 function fileNameOf(url: string): string {
@@ -34,11 +35,19 @@ export function AnswerMarkdown({ text, sources, files, streaming = false }: Answ
     ({ href }: MarkdownLink) => {
       const source = sources.get(href);
       return source ? (
-        <SourceBadge href={source.url} title={source.title ?? undefined} />
+        <SourceBadge
+          href={source.url}
+          title={source.title ?? undefined}
+          iconUrl={faviconUrl(source.url)}
+          // Outlined, not filled: it reads on the muted bubble and on the panel's white card alike.
+          className="border bg-transparent"
+        />
       ) : undefined;
     },
     [sources],
   );
+  // The citations show as badges alone: the parentheses and commas the model wrote around them go.
+  const shown = useMemo(() => unwrapCitations(text, sources.keys()), [text, sources]);
   /*
    * A file the answer made is linked by its name, and becomes the file's address (none while it
    * isn't kept yet). Pictures of other sites are dropped (they would tell those sites who reads
@@ -61,7 +70,7 @@ export function AnswerMarkdown({ text, sources, files, streaming = false }: Answ
       transformUrl={transformUrl}
       streaming={streaming}
     >
-      {text}
+      {shown}
     </Markdown>
   );
 }

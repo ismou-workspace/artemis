@@ -1,5 +1,4 @@
 import {
-  type ConversationSummary,
   SEARCH_KIND_COUNT,
   SEARCH_KINDS,
   SEARCH_PREVIEW_COUNT,
@@ -7,6 +6,7 @@ import {
   type SearchResultGroup,
   type SearchResults,
 } from '@ismou-workspace/artemis-contracts';
+import type { AgentService } from '../agents/agent.service';
 import type { ConversationService } from '../conversations/conversation.service';
 import type { MessageSearchRepository } from './message-search.repository';
 
@@ -14,12 +14,12 @@ import type { MessageSearchRepository } from './message-search.repository';
 const MAX_QUERY_WORDS = 12;
 
 /** A text compared the way people type it: lower case, without accents. */
-export function fold(text: string): string {
+function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
 /** The words of a query, folded: what lies between them (spaces, punctuation) is no word. */
-export function searchWords(query: string): string[] {
+function searchWords(query: string): string[] {
   return fold(query)
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
@@ -31,30 +31,41 @@ function fullTextQuery(words: readonly string[]): string {
   return words.map((word) => `"${word}"*`).join(' ');
 }
 
+/** Whether a text holds every word of a query (none: any text does). */
+function holdsWords(text: string, words: readonly string[]): boolean {
+  const folded = fold(text);
+  return words.every((word) => folded.includes(word));
+}
+
 export interface SearchServiceOptions {
-  /** The account's conversations kept, latest first. */
+  agents: Pick<AgentService, 'list'>;
+  /** The account's Artemis conversations, latest first. */
   conversations: Pick<ConversationService, 'list'>;
   messages: Pick<MessageSearchRepository, 'list' | 'count'>;
 }
 
 /**
- * Search across the account's conversations kept (never the temporary ones): their titles, and
- * what people and the assistant wrote in them, lower case and without accents.
+ * Search across the account's agents (by their name), its Artemis conversations (by their title)
+ * and what people and the assistant wrote in those conversations, lower case and without accents.
  */
-export function createSearchService({ conversations, messages }: SearchServiceOptions) {
+export function createSearchService({ agents, conversations, messages }: SearchServiceOptions) {
+  function agentGroup(
+    accountId: string,
+    words: readonly string[],
+    limit: number,
+  ): SearchResultGroup {
+    const found = agents.list(accountId).filter((agent) => holdsWords(agent.name, words));
+    return { kind: 'agents', total: found.length, items: found.slice(0, limit) };
+  }
+
   function conversationGroup(
     accountId: string,
     words: readonly string[],
     limit: number,
   ): SearchResultGroup {
-    const kept = conversations.list(accountId);
-    const found: ConversationSummary[] =
-      words.length === 0
-        ? kept
-        : kept.filter((conversation) => {
-            const title = conversation.title === null ? '' : fold(conversation.title);
-            return words.every((word) => title.includes(word));
-          });
+    const found = conversations
+      .list(accountId)
+      .filter((conversation) => holdsWords(conversation.title ?? '', words));
     return { kind: 'conversations', total: found.length, items: found.slice(0, limit) };
   }
 
@@ -81,22 +92,27 @@ export function createSearchService({ conversations, messages }: SearchServiceOp
   return {
     /**
      * A group per kind, its first results (all kinds) or up to `SEARCH_KIND_COUNT` (the kind
-     * asked for, the others giving their totals only). With no query, the latest conversations.
+     * asked for, the others giving their totals only). With no query, the latest agents and
+     * Artemis conversations.
      */
     search(accountId: string, query: string, kind?: SearchKind): SearchResults {
-      const trimmed = query.trim();
       const limitOf = (of: SearchKind) =>
         kind === undefined ? SEARCH_PREVIEW_COUNT : kind === of ? SEARCH_KIND_COUNT : 0;
-      if (trimmed === '') {
-        return { groups: [conversationGroup(accountId, [], limitOf('conversations'))] };
+      if (query.trim() === '') {
+        return {
+          groups: [
+            agentGroup(accountId, [], limitOf('agents')),
+            conversationGroup(accountId, [], limitOf('conversations')),
+          ],
+        };
       }
-      const words = searchWords(trimmed);
+      const words = searchWords(query);
       return {
-        groups: SEARCH_KINDS.map((of) => {
+        groups: SEARCH_KINDS.map((of): SearchResultGroup => {
           if (words.length === 0) return { kind: of, total: 0, items: [] };
-          return of === 'conversations'
-            ? conversationGroup(accountId, words, limitOf(of))
-            : messageGroup(accountId, words, limitOf(of));
+          if (of === 'agents') return agentGroup(accountId, words, limitOf(of));
+          if (of === 'conversations') return conversationGroup(accountId, words, limitOf(of));
+          return messageGroup(accountId, words, limitOf(of));
         }),
       };
     },

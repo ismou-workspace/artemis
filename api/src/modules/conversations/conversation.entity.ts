@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Effort, TemporaryMode } from '@ismou-workspace/artemis-contracts';
+import type { Effort } from '@ismou-workspace/artemis-contracts';
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { ChatTool } from '../chat/chat-tools';
 
@@ -18,20 +18,21 @@ export const conversations = sqliteTable(
     accountId: text().notNull(),
     /** Named after its first message; `null` until then. */
     title: text(),
-    /** The project it belongs to (`projects.id`), if any. */
-    projectId: text(),
+    /** The agent whose conversation it is (`agents.id`); `null` for an Artemis conversation. */
+    agentId: text(),
     /** The effort of its latest answer, which the next one keeps unless told otherwise. */
     effort: text().$type<Effort>().notNull(),
     /** What Melious is told before every message, written once when the conversation starts. */
     systemPrompt: text().notNull(),
+    /**
+     * The random name of the tag its system context is written under (`<system_context_…>`), given
+     * when it starts; `null` for a conversation started before there was one.
+     */
+    secret: text(),
     /** The tools given to Melious, exactly as at the conversation's start. */
     tools: text({ mode: 'json' }).$type<ChatTool[]>().notNull(),
     /** The account's skills selected when the conversation started. */
     skills: text({ mode: 'json' }).$type<string[]>().notNull().default([]),
-    /** How it is temporary: kept out of the list and of memory; `null` for one kept. */
-    temporary: text().$type<TemporaryMode>(),
-    /** When a page last showed it, temporary: an hour later without one, it is deleted. */
-    keptAliveAt: integer({ mode: 'timestamp_ms' }),
     /** The last message of the version shown (`messages.id`). */
     activeLeafId: text(),
     /** An answer ended while no page followed it, and no page showed it since. */
@@ -41,7 +42,6 @@ export const conversations = sqliteTable(
   },
   (table) => [
     index('conversations_account_updated_index').on(table.accountId, table.updatedAt),
-    index('conversations_project_index').on(table.projectId),
-    index('conversations_temporary_index').on(table.temporary, table.keptAliveAt),
+    index('conversations_agent_index').on(table.agentId),
   ],
 );

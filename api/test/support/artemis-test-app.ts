@@ -432,7 +432,7 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
   };
   const web = { pages, requested, fetch: webFetch };
 
-  const { app, stop, sweepTemporary } = createArtemisApp({
+  const { app, stop } = createArtemisApp({
     database,
     config,
     secrets,
@@ -545,7 +545,6 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
   return {
     app,
     stop,
-    sweepTemporary,
     core,
     /** The core's entities: types, providers, entities, and the calls Artemis made. */
     entities,

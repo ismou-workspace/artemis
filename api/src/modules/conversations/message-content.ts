@@ -6,7 +6,7 @@ import type { MessageEntity, ToolResult } from '@ismou-workspace/artemis-contrac
  * decided once when the message is sent: Melious is given every earlier message again, exactly
  * as before, with each new one.
  */
-export const ATTACHMENT_MODES = [
+const ATTACHMENT_MODES = [
   /** A picture Melious looks at. */
   'image',
   /** A PDF Melious reads, pages and pictures included. */
@@ -27,6 +27,8 @@ export interface Attachment {
   mode: AttachmentMode;
   /** The content of an attached entity (a drive's document): the conversation shows the entity. */
   fromEntity?: boolean;
+  /** For such a file: the id of the entity it comes from (`EntitySnapshot.id`). */
+  entityId?: string;
 }
 
 /**
@@ -43,28 +45,36 @@ export interface EntitySnapshot extends MessageEntity {
 }
 
 /** The page a message was written from: the actions offered then, run by that page only. */
-export interface MessagePage {
+interface MessagePage {
   pageId: string;
   actions: string[];
 }
 
-/** A file of the conversation's project, given to Melious's container with a message. */
-export interface GivenProjectFile {
-  name: string;
-  projectFileId: string;
+/**
+ * The blocks of the system context as a message left them: the revision each block is at, and
+ * what tells when it changes. A block is sent again only when it changed; one that didn't keeps
+ * its entry from the message before.
+ */
+export interface SentContext {
+  /** The agent's block: `fingerprint` tells when its text changed. */
+  agent?: { revision: number; fingerprint: string };
+  /** The entity types' block, as its children were rendered. */
+  entityTypes?: { revision: number; fingerprint: string };
+  /**
+   * The memory block: `text` (the profile as it was sent) is stored only by a message that sent
+   * the block, so the next diff can be made against it.
+   */
+  memory?: { revision: number; paths: string[]; text?: string };
 }
 
 /** A person's message, as stored. */
 export interface PersonContent {
   text: string;
   attachments: Attachment[];
-  /**
-   * The project's files given to Melious's container with this message: those new, or changed,
-   * since the earlier messages.
-   */
-  projectFiles: GivenProjectFile[];
-  /** What Melious was told along with the message (the date, its files, its project), word for word. */
+  /** The system context Melious was given with the message, word for word (`<system_context_…>`). */
   context: string;
+  /** Which blocks of the system context the message sent, and at which revision. */
+  sent?: SentContext;
   /** The entities attached (none before Artemis took any). */
   entities?: EntitySnapshot[];
   /** The page it was written from, in the assistant's dock (what it showed is in `context`). */

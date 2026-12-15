@@ -1,6 +1,7 @@
 import { ARTEMIS_API_PATHS, type ConversationFile } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
+import { sizeOf } from '../../../src/modules/chat/xml';
 import { createArtemisTest, GRACE } from '../../support/artemis-test-app';
 import { personOf } from '../../support/ui-messages';
 
@@ -43,16 +44,23 @@ describe('attachments', () => {
       { type: 'file', mediaType: 'image/png', filename: 'pixel.png', url: contentPath(pixel.id) },
     ]);
     const [message] = (test.melious.requests[0]?.messages ?? []) as { content: unknown[] }[];
-    expect(message?.content.slice(0, 3)).toEqual([
+    expect(message?.content).toEqual([
+      { type: 'text', text: expect.stringMatching(/^<system_context_/) },
       {
         type: 'text',
-        text: JSON.stringify({ attached_file: 'notes.md', content: 'Babbage, 1837.' }),
+        text: [
+          '<user_message>',
+          '<attachment type="file" name="notes.md" mime="text/markdown" size="14 B">',
+          'Babbage, 1837.',
+          '</attachment>',
+          `<attachment type="file" name="pixel.png" mime="image/png" size="${sizeOf(PIXEL.byteLength)}"/>`,
+        ].join('\n'),
       },
       {
         type: 'image',
         source: { type: 'base64', media_type: 'image/png', data: PIXEL.toString('base64') },
       },
-      { type: 'text', text: 'What is this?' },
+      { type: 'text', text: '<content>\nWhat is this?\n</content>\n</user_message>' },
     ]);
 
     // A retry reads the same locally stored attachments.

@@ -28,9 +28,15 @@ describe('preferences', () => {
       instructions: `  ${CHANGED.instructions}  `,
     });
     expect(saved.status).toBe(200);
-    expect(await saved.json()).toEqual(CHANGED);
-    expect(await read(ada)).toEqual(CHANGED);
-    expect((await read(test.signedIn(GRACE))).effort).toBe(DEFAULT_EFFORT);
+    // Memory is always on and the effort always high: only the instructions are kept.
+    const kept: Preferences = {
+      instructions: CHANGED.instructions,
+      memory: true,
+      effort: DEFAULT_EFFORT,
+    };
+    expect(await saved.json()).toEqual(kept);
+    expect(await read(ada)).toEqual(kept);
+    expect((await read(test.signedIn(GRACE))).instructions).toBe('');
   });
 
   it('refuses instructions too long, or an effort Artemis has not', async () => {
@@ -58,7 +64,9 @@ describe('preferences', () => {
 
     const [request] = test.melious.requests;
     expect(request?.output_config).toEqual({ effort: 'high' });
-    expect(String(request?.system)).toContain(CHANGED.instructions);
+    // The instructions are the Artemis agent's text, in the system context of the message.
+    expect(String(request?.system)).not.toContain(CHANGED.instructions);
+    expect(JSON.stringify(request?.messages)).toContain(CHANGED.instructions);
     expect(metadataOf(answerOf(conversation)).effort).toBe('high');
   });
 });

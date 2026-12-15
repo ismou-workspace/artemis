@@ -101,7 +101,7 @@ describe('the embed’s bridge', () => {
     expect(result.current.host?.context.title).toBe('Week of 7 December');
   });
 
-  it('runs the page’s actions, takes the focus, and gives it back', async () => {
+  it('runs the page’s actions, opens the panel when asked, and tells when it closes', async () => {
     const { result } = renderBridge();
     await waitFor(() => expect(parent.postMessage).toHaveBeenCalled());
     receive(HELLO);
@@ -124,25 +124,36 @@ describe('the embed’s bridge', () => {
     );
     await waitFor(() => expect(outcome).toEqual({ ok: true, output: 'shown' }));
 
-    receive(assistantMessage({ type: 'focus' }));
+    // The host opens the panel: it is open, and its composer is asked for the focus.
+    expect(result.current.open).toBe(false);
+    receive(assistantMessage({ type: 'open' }));
+    expect(result.current.open).toBe(true);
     expect(result.current.focusRequest).toBe(1);
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    // The panel closes (Escape, a click beside it): its exit plays first, and only then is the host
+    // told, so that the frame stays up for the exit.
+    act(() => result.current.close());
+    expect(result.current.open).toBe(false);
+    expect(parent.postMessage).not.toHaveBeenCalledWith(
+      assistantMessage({ type: 'close' }),
+      CALENDAR_ORIGIN,
+    );
+    act(() => result.current.exited());
     expect(parent.postMessage).toHaveBeenLastCalledWith(
       assistantMessage({ type: 'close' }),
       CALENDAR_ORIGIN,
     );
+
+    // The assistant's shortcut, pressed in the frame, closes it too, the same way.
+    receive(assistantMessage({ type: 'open' }));
     parent.postMessage.mockClear();
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(result.current.open).toBe(false);
+    expect(parent.postMessage).not.toHaveBeenCalled();
+    act(() => result.current.exited());
     expect(parent.postMessage).toHaveBeenLastCalledWith(
       assistantMessage({ type: 'close' }),
       CALENDAR_ORIGIN,
     );
-    // An Escape the embed took (an answer closing) stays inside.
-    parent.postMessage.mockClear();
-    const taken = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
-    taken.preventDefault();
-    window.dispatchEvent(taken);
-    expect(parent.postMessage).not.toHaveBeenCalled();
   });
 });

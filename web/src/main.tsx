@@ -1,5 +1,5 @@
 import './styles.css';
-import { assistantHostColor, PlatformProvider } from '@ismou-workspace/app-react';
+import { PlatformProvider } from '@ismou-workspace/app-react';
 import { appBasePath, createQueryClient } from '@ismou-workspace/web-kit';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
@@ -25,12 +25,9 @@ const signIn = embedded
       signedOut: (connect: () => void) => <EmbedSignedOut connect={connect} />,
     }
   : undefined;
-// Framed, only what the embed draws shows: the app around it is seen through, in its colour.
-if (embedded) {
-  document.documentElement.dataset.frame = 'transparent';
-  const color = assistantHostColor();
-  if (color) document.documentElement.dataset.primary = color;
-}
+// Framed, only what the embed draws shows: the app around it is seen through. The assistant is
+// always Artemis, in its own pink (the document's `data-primary`).
+if (embedded) document.documentElement.dataset.frame = 'transparent';
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Missing #root element.');
 
