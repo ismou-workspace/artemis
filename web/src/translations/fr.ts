@@ -135,6 +135,15 @@ export const fr: Translation<ArtemisMessages> = {
       duration: (seconds: number) =>
         seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`,
     },
+    status: {
+      searching: 'Recherche sur le web…',
+      code: 'Exécution de code…',
+      memory: 'Consultation de sa mémoire…',
+      drawing: 'Création d’une image…',
+      thinking: 'Réflexion…',
+      working: 'Travail en cours…',
+    },
+    steerPending: 'Envoyé à Artemis, pris en compte à sa prochaine étape',
     tools: TOOL_STEP_MESSAGES.fr,
     confirmation: {
       titles: {

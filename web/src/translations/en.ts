@@ -140,6 +140,17 @@ export const en = {
       duration: (seconds: number) =>
         seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
     },
+    /** The status line under the header while an answer runs: the step it is on. */
+    status: {
+      searching: 'Searching the web…',
+      code: 'Running code…',
+      memory: 'Consulting its memory…',
+      drawing: 'Drawing a picture…',
+      thinking: 'Thinking…',
+      working: 'Working…',
+    },
+    /** A message sent while an answer is written: shown until the answer takes it in. */
+    steerPending: 'Sent to Artemis, taken into account at its next step',
     tools: TOOL_STEP_MESSAGES.en,
     /** A change the person confirms before it is made. */
     confirmation: {

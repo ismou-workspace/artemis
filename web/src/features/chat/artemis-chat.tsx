@@ -1,9 +1,10 @@
 import type { Conversation } from '@ismou-workspace/artemis-contracts';
-import { Stack } from '@ismou-workspace/ui';
+import { ChatStatus, Stack } from '@ismou-workspace/ui';
 import { useMessages } from '../../translations';
 import { ArtemisMascot } from '../assistant/artemis-mascot';
 import { ChatIntro } from './chat-intro';
 import { ConversationChat } from './conversation-chat';
+import { currentStepLabel } from './current-step';
 
 export interface ArtemisChatProps {
   conversationId: string;
@@ -27,10 +28,15 @@ export function ArtemisChat({ conversationId, conversation, title, canSend }: Ar
       <ConversationChat
         conversationId={conversationId}
         conversation={conversation}
-        header={(running) => (
+        header={({ running, answer }) => (
           <Stack gap="xs" align="center" className="text-center">
             <ArtemisMascot size={56} thinking={running} />
             <span className="font-semibold text-base">{title}</span>
+            {running && (
+              <ChatStatus className="text-muted-foreground">
+                {currentStepLabel(answer?.parts ?? [], t.chat.status)}
+              </ChatStatus>
+            )}
           </Stack>
         )}
         intro={<ChatIntro canSend={canSend} mascot={<ArtemisMascot size={96} />} />}

@@ -9,6 +9,7 @@ import {
   useEntityAttachments,
   useSelectBranch,
   useSendTurn,
+  type Turn,
   useStopTurn,
   useTurn,
 } from '@ismou-workspace/artemis-contracts/client';
@@ -101,8 +102,8 @@ export interface ConversationChatProps {
   conversationId: string;
   /** The conversation as the server keeps it; none before its first message. */
   conversation?: Conversation;
-  /** The top of the thread, drawn with whether the answer is being written (the mascot thinks). */
-  header?: (running: boolean) => React.ReactNode;
+  /** The top of the thread, drawn with the answer being written (the mascot thinks, its status shows). */
+  header?: (turn: Turn) => React.ReactNode;
   /** Shown before the first message, in place of the messages. */
   intro?: React.ReactNode;
   /** What the composer invites to write. */
@@ -180,7 +181,7 @@ export function ConversationChat({
         // A new message (sent, or the answer's first) scrolls to the end; the same messages, the
         // answer completing included, do not move the thread.
         followKey={`${conversationId}:${shown.length}`}
-        header={header?.(running)}
+        header={header?.({ running, answer })}
         composer={
           <Stack gap="sm">
             <ErrorAlert
