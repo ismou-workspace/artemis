@@ -1,10 +1,8 @@
-import type { Preferences, PreferencesInputSchema } from '@ismou-workspace/artemis-contracts';
-import type { z } from 'zod';
+import type { Preferences } from '@ismou-workspace/artemis-contracts';
 import type { AccountPreferenceRepository } from './account-preference.repository';
 
 /** How Artemis behaves for an account that changed nothing. */
 const DEFAULT_PREFERENCES: Preferences = {
-  instructions: '',
   memory: true,
   developerMode: false,
 };
@@ -14,7 +12,7 @@ export interface PreferencesServiceOptions {
 }
 
 /**
- * How each account likes Artemis. Its memory is always on: only its instructions are the account's
+ * How each account likes Artemis. Its memory is always on: only developer mode is the account's
  * to set.
  */
 export function createPreferencesService({ preferences }: PreferencesServiceOptions) {
@@ -22,14 +20,13 @@ export function createPreferencesService({ preferences }: PreferencesServiceOpti
     const stored = preferences.find(accountId);
     return {
       ...DEFAULT_PREFERENCES,
-      instructions: stored?.instructions ?? '',
       developerMode: stored?.developerMode ?? DEFAULT_PREFERENCES.developerMode,
     };
   };
   return {
     get,
 
-    update(accountId: string, input: z.output<typeof PreferencesInputSchema>): Preferences {
+    update(accountId: string, input: Preferences): Preferences {
       preferences.replace(accountId, input);
       return get(accountId);
     },

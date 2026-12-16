@@ -1,6 +1,7 @@
 import {
   ARTEMIS_API_PATHS,
   MAX_MEMORY_FILE_LENGTH,
+  MEMORY_PERSONA_PATH,
   MEMORY_PROFILE_PATH,
   type MemoryFile,
   type MemoryFileContent,
@@ -13,6 +14,7 @@ import {
   type MemoryCommand,
 } from '../../../src/modules/memory/memory.service';
 import { createMemoryFileRepository } from '../../../src/modules/memory/memory-file.repository';
+import { DEFAULT_PERSONA } from '../../../src/modules/memory/persona';
 import { createArtemisTest, GRACE } from '../../support/artemis-test-app';
 import { answerOf } from '../../support/ui-messages';
 
@@ -284,7 +286,26 @@ describe('memory', () => {
     const profile = 'a'.repeat(5_000);
     run({ command: 'create', path: MEMORY_PROFILE_PATH, file_text: profile });
 
-    expect(memory.current(ACCOUNT)).toEqual({ profile, paths: [] });
+    expect(memory.current(ACCOUNT)).toEqual({ persona: DEFAULT_PERSONA, profile, paths: [] });
+  });
+
+  it('reads the persona the account wrote, the default one until it writes one or when it is empty', () => {
+    const { memory, run } = setup();
+    expect(memory.current(ACCOUNT)).toEqual({
+      persona: DEFAULT_PERSONA,
+      profile: undefined,
+      paths: [],
+    });
+
+    run({ command: 'create', path: MEMORY_PERSONA_PATH, file_text: 'Be a pirate.\n' });
+    expect(memory.current(ACCOUNT)).toEqual({
+      persona: 'Be a pirate.',
+      profile: undefined,
+      paths: [],
+    });
+
+    run({ command: 'create', path: MEMORY_PERSONA_PATH, file_text: '  \n' });
+    expect(memory.current(ACCOUNT).persona).toBe(DEFAULT_PERSONA);
   });
 
   it('is read, changed and erased by its owner only', async () => {

@@ -30,7 +30,7 @@ describe('systemPromptFor', () => {
     expect(systemPromptFor({ ...options, images: false })).not.toContain('# Image Generation');
   });
 
-  it('never puts the instructions of the person or the agent in the system prompt', () => {
-    expect(systemPromptFor(options)).not.toContain('instructions>');
+  it('leaves the persona out of the system prompt: it is written in the system context', () => {
+    expect(systemPromptFor(options)).not.toContain('<persona');
   });
 });

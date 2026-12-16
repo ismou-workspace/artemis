@@ -6,7 +6,6 @@ import {
 import { type EntityTypeDefinition, entityFileOf, entityTitleOf } from '@ismou-workspace/contracts';
 import { HTTPException } from 'hono/http-exception';
 import type { z } from 'zod';
-import type { AgentRepository } from '../agents/agent.repository';
 import type {
   ConversationRecord,
   ConversationRepository,
@@ -22,22 +21,15 @@ import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
-import type { ServiceSettingsService } from '../settings/service-settings.service';
-import type { SkillService } from '../skills/skill.service';
-import { chatTools } from './chat-tools';
+import type { ConversationStarter, HostedTools } from './conversation-starter';
 import { attachmentModeOf } from './file-content';
 import { CHAT_MODEL } from './melious.client';
-import { newSecret } from './system-context';
-import { systemPromptFor } from './system-prompt';
 import { type Asker, hasPageActions } from './turn-job';
 
 /** The longest snapshot of an attached entity's data, as JSON characters. */
 export const MAX_SNAPSHOT_LENGTH = 20_000;
 
 export type TurnInput = z.output<typeof TurnInputSchema>;
-
-/** The tools Melious hosts, given to a new conversation. */
-type HostedTools = Parameters<typeof chatTools>[1];
 
 /** An entity attached to a message, read as it is sent: its snapshot and a file's content. */
 export interface ReadEntity {
@@ -68,11 +60,9 @@ function unreachable(error: unknown, what: string): HTTPException {
 export interface TurnMessagesOptions {
   conversations: ConversationRepository;
   messages: MessageRepository;
-  agents: Pick<AgentRepository, 'findByConversation'>;
   files: Pick<ConversationFileService, 'attachable' | 'link' | 'keep' | 'freeName' | 'deleteByIds'>;
-  settings: Pick<ServiceSettingsService, 'capabilities'>;
   melious: Pick<MeliousGateway, 'tools'>;
-  skills: Pick<SkillService, 'forConversation'>;
+  starter: ConversationStarter;
   /** The core's entities, for the person asking. */
   entities: EntityGateway;
 }
@@ -80,8 +70,6 @@ export interface TurnMessagesOptions {
 /** Where a turn's messages go: the conversation they are saved in, new when `record` is none. */
 export interface TurnTarget {
   conversationId: string;
-  /** The agent the new conversation belongs to; `null` for an Artemis conversation. */
-  agentId: string | null;
   record: ConversationRecord | undefined;
 }
 
@@ -93,30 +81,24 @@ export interface TurnTarget {
 export function createTurnMessages({
   conversations,
   messages,
-  agents,
   files,
-  settings,
   melious,
-  skills,
+  starter,
   entities,
 }: TurnMessagesOptions) {
-  /** A new conversation, under the id its client chose, with what Melious is given in all of it. */
+  /** A side conversation, under the id its client chose, started by this first message. */
   function createConversation(
     target: TurnTarget,
     asker: Asker,
     hosted: HostedTools,
   ): ConversationRecord {
-    const { visuals, imageGeneration: images } = settings.capabilities();
-    const secret = newSecret();
-    return conversations.create({
-      id: target.conversationId,
-      accountId: asker.accountId,
-      agentId: target.agentId,
-      systemPrompt: systemPromptFor({ secret, visuals, images }),
-      secret,
-      tools: chatTools({ images }, hosted),
-      skills: skills.forConversation(asker.accountId),
-    });
+    return conversations.create(
+      starter.newConversationFor(
+        asker.accountId,
+        { id: target.conversationId, isMain: false },
+        hosted,
+      ),
+    );
   }
 
   /**
@@ -144,8 +126,7 @@ export function createTurnMessages({
 
   /**
    * The conversation a turn writes to, as it stands when the turn is about to be written: the
-   * awaits before it may have seen it gone, taken by a first message of its own, or its agent
-   * deleted.
+   * awaits before it may have seen it gone, or taken by a first message of its own.
    */
   function claim(target: TurnTarget): ConversationRecord | undefined {
     const record = conversations.find(target.conversationId);
@@ -154,9 +135,6 @@ export function createTurnMessages({
       return record;
     }
     if (record) throw turnRunning();
-    if ((agents.findByConversation(target.conversationId)?.id ?? null) !== target.agentId) {
-      throw conversationNotFound();
-    }
     return undefined;
   }
 

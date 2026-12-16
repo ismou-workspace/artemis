@@ -1,4 +1,3 @@
-import type { AgentRepository } from '../agents/agent.repository';
 import type {
   ConversationRecord,
   ConversationRepository,
@@ -9,10 +8,8 @@ import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
-import type { PreferencesService } from '../preferences/preferences.service';
 import { type EntityTypeEntry, entityTypeEntries, pageEntry } from './entity-context';
 import { asText, attachmentModeOf, type LocalMessageFile } from './file-content';
-import { agentIdentity, artemisIdentity, type Identity } from './identity';
 import { newSecret, systemContextFor } from './system-context';
 import { hasEntityTools, hasPageActions, type Job } from './turn-job';
 
@@ -24,8 +21,6 @@ interface GivenFile extends LocalMessageFile {
 export interface TurnPreparationOptions {
   messages: Pick<MessageRepository, 'updatePerson' | 'listByConversation'>;
   conversations: Pick<ConversationRepository, 'update'>;
-  agents: Pick<AgentRepository, 'find'>;
-  preferences: Pick<PreferencesService, 'get'>;
   files: Pick<ConversationFileService, 'findMany' | 'content' | 'keep' | 'freeName'>;
   memory: Pick<MemoryService, 'current'>;
   entities: EntityGateway;
@@ -51,22 +46,10 @@ function earlierPersons(
 export function createTurnPreparation({
   messages,
   conversations,
-  agents,
-  preferences,
   files,
   memory,
   entities,
 }: TurnPreparationOptions) {
-  /** Who Melious speaks as in the conversation: Artemis, or the agent it holds. */
-  function identityOf(conversation: ConversationRecord): Identity {
-    if (conversation.agentId === null) {
-      return artemisIdentity(preferences.get(conversation.accountId).instructions);
-    }
-    const agent = agents.find(conversation.accountId, conversation.agentId);
-    if (!agent) throw new Error(`The agent of conversation ${conversation.id} is not found.`);
-    return agentIdentity(agent);
-  }
-
   /**
    * The entity types the person reaches, as the conversation has them: `undefined` without entity
    * tools, `'unavailable'` when the core does not answer.
@@ -119,7 +102,6 @@ export function createTurnPreparation({
           email: job.asker.email,
           administrator: job.asker.administrator,
         },
-        identity: identityOf(conversation),
         memory: memory.current(conversation.accountId),
         entityTypes: await entityTypesOf(job),
         page: job.page && pageEntry(job.page, hasPageActions(conversation)),
@@ -155,7 +137,6 @@ export function createTurnPreparation({
           email: job.asker.email,
           administrator: job.asker.administrator,
         },
-        identity: identityOf(conversation),
         memory: memory.current(conversation.accountId),
         entityTypes: await entityTypesOf(job),
         page: undefined,

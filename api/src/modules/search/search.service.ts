@@ -6,7 +6,6 @@ import {
   type SearchResultGroup,
   type SearchResults,
 } from '@ismou-workspace/artemis-contracts';
-import type { AgentService } from '../agents/agent.service';
 import type { ConversationService } from '../conversations/conversation.service';
 import type { MessageSearchRepository } from './message-search.repository';
 
@@ -38,26 +37,16 @@ function holdsWords(text: string, words: readonly string[]): boolean {
 }
 
 export interface SearchServiceOptions {
-  agents: Pick<AgentService, 'list'>;
-  /** The account's Artemis conversations, latest first. */
+  /** The account's conversations, latest first. */
   conversations: Pick<ConversationService, 'list'>;
   messages: Pick<MessageSearchRepository, 'list' | 'count'>;
 }
 
 /**
- * Search across the account's agents (by their name), its Artemis conversations (by their title)
- * and what people and the assistant wrote in those conversations, lower case and without accents.
+ * Search across the account's conversations (by their title) and what people and the assistant
+ * wrote in them, lower case and without accents.
  */
-export function createSearchService({ agents, conversations, messages }: SearchServiceOptions) {
-  function agentGroup(
-    accountId: string,
-    words: readonly string[],
-    limit: number,
-  ): SearchResultGroup {
-    const found = agents.list(accountId).filter((agent) => holdsWords(agent.name, words));
-    return { kind: 'agents', total: found.length, items: found.slice(0, limit) };
-  }
-
+export function createSearchService({ conversations, messages }: SearchServiceOptions) {
   function conversationGroup(
     accountId: string,
     words: readonly string[],
@@ -92,25 +81,20 @@ export function createSearchService({ agents, conversations, messages }: SearchS
   return {
     /**
      * A group per kind, its first results (all kinds) or up to `SEARCH_KIND_COUNT` (the kind
-     * asked for, the others giving their totals only). With no query, the latest agents and
-     * Artemis conversations.
+     * asked for, the others giving their totals only). With no query, the latest conversations.
      */
     search(accountId: string, query: string, kind?: SearchKind): SearchResults {
       const limitOf = (of: SearchKind) =>
         kind === undefined ? SEARCH_PREVIEW_COUNT : kind === of ? SEARCH_KIND_COUNT : 0;
       if (query.trim() === '') {
         return {
-          groups: [
-            agentGroup(accountId, [], limitOf('agents')),
-            conversationGroup(accountId, [], limitOf('conversations')),
-          ],
+          groups: [conversationGroup(accountId, [], limitOf('conversations'))],
         };
       }
       const words = searchWords(query);
       return {
         groups: SEARCH_KINDS.map((of): SearchResultGroup => {
           if (words.length === 0) return { kind: of, total: 0, items: [] };
-          if (of === 'agents') return agentGroup(accountId, words, limitOf(of));
           if (of === 'conversations') return conversationGroup(accountId, words, limitOf(of));
           return messageGroup(accountId, words, limitOf(of));
         }),

@@ -2,7 +2,7 @@ import type { Platform } from '@ismou-workspace/app-server';
 import {
   ARTEMIS_API_PATHS,
   type Preferences,
-  PreferencesInputSchema,
+  PreferencesSchema,
 } from '@ismou-workspace/artemis-contracts';
 import { validate } from '@ismou-workspace/server-kit';
 import { Hono } from 'hono';
@@ -25,7 +25,7 @@ export function createPreferencesRoutes({
     .put(
       ARTEMIS_API_PATHS.preferences,
       requirePermissions(),
-      validate('json', PreferencesInputSchema),
+      validate('json', PreferencesSchema),
       (context) => {
         const preferences = preferencesService.update(
           context.get('current').account.id,

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { ChatTool } from '../chat/chat-tools';
 
 /**
@@ -17,8 +18,8 @@ export const conversations = sqliteTable(
     accountId: text().notNull(),
     /** Named after its first message; `null` until then. */
     title: text(),
-    /** The agent whose conversation it is (`agents.id`); `null` for an Artemis conversation. */
-    agentId: text(),
+    /** The account's main conversation, the one the assistant's page shows: one per account. */
+    isMain: integer({ mode: 'boolean' }).notNull().default(false),
     /** What Melious is told before every message, written once when the conversation starts. */
     systemPrompt: text().notNull(),
     /**
@@ -39,6 +40,6 @@ export const conversations = sqliteTable(
   },
   (table) => [
     index('conversations_account_updated_index').on(table.accountId, table.updatedAt),
-    index('conversations_agent_index').on(table.agentId),
+    uniqueIndex('conversations_main_per_account').on(table.accountId).where(sql`is_main = 1`),
   ],
 );

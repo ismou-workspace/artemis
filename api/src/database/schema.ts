@@ -3,7 +3,6 @@ import { platformTables } from '@ismou-workspace/app-server';
 /* Every table of Artemis. Import as a namespace: `import * as schema`. */
 
 export const { appKeys, appSessions, appSignInAttempts } = platformTables;
-export { agents } from '../modules/agents/agent.entity';
 export { conversationChunks } from '../modules/compaction/conversation-chunk.entity';
 export { conversations } from '../modules/conversations/conversation.entity';
 export { messages } from '../modules/conversations/message.entity';

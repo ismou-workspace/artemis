@@ -14,9 +14,7 @@ import { appFaviconSvg } from '@ismou-workspace/ui/brand';
 import type { ArtemisConfig } from './artemis.config';
 import { artemisManifest, EMBED_PATHS } from './artemis.manifest';
 import type { ArtemisDatabase } from './database/artemis-database';
-import { createAgentRepository } from './modules/agents/agent.repository';
-import { createAgentRoutes } from './modules/agents/agent.routes';
-import { createAgentService } from './modules/agents/agent.service';
+import { createConversationStarter } from './modules/chat/conversation-starter';
 import { createMeliousClient } from './modules/chat/melious.client';
 import { createTurnRoutes } from './modules/chat/turn.routes';
 import { createTurnService, INTERRUPTED_ANSWER_ERROR } from './modules/chat/turn.service';
@@ -100,11 +98,11 @@ export function artemisPlatformConfig(
 }
 
 /**
- * Composition root of Artemis: an assistant each account talks with, in agents (each with a
- * conversation of its own) and in Artemis conversations. Melious answers and runs hosted tools,
- * Artemis runs its own tools (memory, and pictures OpenAI draws), Brave Search finds pictures and
- * products, and Melious transcribes dictation. Conversations, their files, agents and skills are
- * each account's own, the files on the core storage.
+ * Composition root of Artemis: one assistant each account talks with, in its main conversation and in
+ * side conversations. Melious answers and runs hosted tools, Artemis runs its own tools (memory,
+ * and pictures OpenAI draws), Brave Search finds pictures and products, and Melious transcribes
+ * dictation. Conversations, their files and skills are each account's own, the files on the core
+ * storage.
  *
  * `stop` ends the answers being written (each saves what it wrote) and the background work.
  */
@@ -129,13 +127,7 @@ export function createArtemisApp({
 
   const conversations = createConversationRepository(database, {
     // The platform is made below: no conversation changes before a request comes.
-    changed: ({ accountId, agentId }) => {
-      void platform.changes.topic(accountId, ARTEMIS_TOPICS.conversations);
-      if (agentId) void platform.changes.topic(accountId, ARTEMIS_TOPICS.agents);
-    },
-  });
-  const agents = createAgentRepository(database, {
-    changed: (accountId) => void platform.changes.topic(accountId, ARTEMIS_TOPICS.agents),
+    changed: (accountId) => void platform.changes.topic(accountId, ARTEMIS_TOPICS.conversations),
   });
   const messages = createMessageRepository(database);
   const interrupted = messages.failRunning(INTERRUPTED_ANSWER_ERROR);
@@ -152,7 +144,6 @@ export function createArtemisApp({
     onAccountDeleted: async (accountId) => {
       await conversationService.deleteOwnedBy(accountId);
       await fileService.deleteOwnedBy(accountId);
-      agentService.deleteOwnedBy(accountId);
       preferencesService.forget(accountId);
       memoryService.forgetAll(accountId);
       await skillService.deleteOwnedBy(accountId);
@@ -164,6 +155,12 @@ export function createArtemisApp({
   const openai = createOpenAiGateway({ fetch: openaiFetch });
   const skillService = createSkillService({
     skills: createSkillRepository(database),
+  });
+  const conversationStarter = createConversationStarter({
+    conversations,
+    settings: settingsService,
+    skills: skillService,
+    melious: meliousGateway,
   });
   const turns = createTurnRegistry({
     // An answer no page saw end is unread, until a page shows its conversation.
@@ -195,17 +192,10 @@ export function createArtemisApp({
     turns,
     compaction,
   });
-  const agentService = createAgentService({
-    agents,
-    conversations,
-    conversationService,
-    turns,
-  });
   const turnService = createTurnService({
     conversations,
     messages,
     compaction,
-    agents,
     files: fileService,
     preferences: preferencesService,
     settings: settingsService,
@@ -214,6 +204,7 @@ export function createArtemisApp({
     openai,
     melious,
     meliousGateway,
+    starter: conversationStarter,
     turns,
     entities: createEntityGateway({ core: platform.core }),
     logger: log,
@@ -228,7 +219,6 @@ export function createArtemisApp({
   });
 
   const searchService = createSearchService({
-    agents: agentService,
     conversations: conversationService,
     messages: createMessageSearchRepository(database),
   });
@@ -236,7 +226,6 @@ export function createArtemisApp({
   const dictationService = createDictationService({
     melious: meliousGateway,
     settings: settingsService,
-    agents,
   });
 
   const timers: NodeJS.Timeout[] = [];
@@ -269,6 +258,7 @@ export function createArtemisApp({
       }),
       createConversationRoutes({
         conversationService,
+        conversationStarter,
         requirePermissions: platform.requirePermissions,
       }),
       createCompactionRoutes({
@@ -278,7 +268,6 @@ export function createArtemisApp({
         requirePermissions: platform.requirePermissions,
         requireAdministrator: platform.requireAdministrator,
       }),
-      createAgentRoutes({ agentService, requirePermissions: platform.requirePermissions }),
       createSearchRoutes({ searchService, requirePermissions: platform.requirePermissions }),
       createTurnRoutes({
         turnService,

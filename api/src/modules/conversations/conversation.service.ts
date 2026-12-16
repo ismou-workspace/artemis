@@ -7,6 +7,7 @@ import type {
 } from '@ismou-workspace/artemis-contracts';
 import { HTTPException } from 'hono/http-exception';
 import type { TurnRegistry } from '../chat/turn-registry';
+import type { CompactionService } from '../compaction/compaction.service';
 import {
   type ConversationFileService,
   toConversationFile,
@@ -27,14 +28,6 @@ export const conversationNotFound = () =>
 export const turnRunning = () =>
   new HTTPException(409, { message: 'An answer is being written: wait for it, or stop it.' });
 
-import type { CompactionService } from '../compaction/compaction.service';
-
-/** An agent's conversation is changed through its agent only. */
-const agentConversation = () =>
-  new HTTPException(400, {
-    message: 'This conversation belongs to an agent: change the agent instead.',
-  });
-
 export interface ConversationServiceOptions {
   conversations: ConversationRepository;
   messages: MessageRepository;
@@ -44,9 +37,8 @@ export interface ConversationServiceOptions {
 }
 
 /**
- * The conversations of each account, read and arranged by their owner only: the Artemis
- * conversations renamed and deleted with their files, the version shown of any of them shown,
- * renamed or deleted as the account's own. An agent's conversation is its agent's (`agents`).
+ * The conversations of each account, read and arranged by their owner only: listed, shown, renamed
+ * and deleted with their files, the version shown of any of them shown in another one.
  */
 export function createConversationService({
   conversations,
@@ -123,20 +115,19 @@ export function createConversationService({
     getRecord,
     view,
 
-    /** The account's Artemis conversations, latest first: the search history. */
+    /** The account's conversations, the main one included, latest first. */
     list(accountId: string): ConversationSummary[] {
-      return conversations.listArtemis(accountId).map(summaryOf);
+      return conversations.list(accountId).map(summaryOf);
     },
 
-    /** Any of the account's conversations, an agent's included. */
+    /** One of the account's conversations. */
     get(accountId: string, conversationId: string): Conversation {
       return view(getRecord(accountId, conversationId));
     },
 
-    /** Renames an Artemis conversation. */
+    /** Renames a conversation. */
     update(accountId: string, conversationId: string, update: ConversationUpdate) {
       const record = getRecord(accountId, conversationId);
-      if (record.agentId !== null) throw agentConversation();
       conversations.update(record.id, { title: update.title });
       return summaryOf(toConversationListing({ ...record, title: update.title }));
     },
@@ -153,20 +144,12 @@ export function createConversationService({
       return view({ ...record, activeLeafId: leaf.id });
     },
 
-    /** Deletes an Artemis conversation with its files. */
+    /** Deletes a conversation with its files. */
     async delete(accountId: string, conversationId: string): Promise<void> {
-      const record = getRecord(accountId, conversationId);
-      if (record.agentId !== null) throw agentConversation();
-      await remove(record);
+      await remove(getRecord(accountId, conversationId));
     },
 
-    /** Deletes the conversation of an agent being deleted, if it was started. */
-    async deleteAgentConversation(conversationId: string): Promise<void> {
-      const record = conversations.find(conversationId);
-      if (record) await remove(record);
-    },
-
-    /** The account is gone: so are its conversations, agents' included. */
+    /** The account is gone, or it clears its conversations: so are all of them, with their files. */
     async deleteOwnedBy(accountId: string): Promise<void> {
       for (const record of conversations.listByAccount(accountId)) await remove(record);
     },

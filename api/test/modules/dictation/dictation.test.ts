@@ -12,10 +12,9 @@ const recording = (bytes = 'voice') => new File([bytes], 'dictation.webm', { typ
 function setup(melious = true) {
   const test = createArtemisTest({ services: { melious } });
   const ada = test.signedIn();
-  const dictate = (audio: File | undefined, agentId?: string) => {
+  const dictate = (audio: File | undefined) => {
     const form = new FormData();
     if (audio) form.set('audio', audio);
-    if (agentId) form.set('agentId', agentId);
     return test.app.request(ARTEMIS_API_PATHS.transcriptions, {
       method: 'POST',
       headers: { cookie: ada, origin: PUBLIC_URL },
@@ -39,38 +38,6 @@ describe('dictation', () => {
     expect(sent?.form.has('language')).toBe(false);
     expect(sent?.form.get('prompt')).toBe('Ada Lovelace to Artemis through Ismou Workspace.');
     expect((sent?.form.get('file') as File | undefined)?.name).toBe('dictation.webm');
-  });
-
-  it('names the agent the message is for in the prompt', async () => {
-    const { test, dictate } = setup();
-    const ada = test.signedIn();
-    const agent = (await (
-      await test.call('POST', ARTEMIS_API_PATHS.agents, ada, {
-        name: 'Planner',
-        color: 'blue',
-        form: 'round',
-      })
-    ).json()) as { id: string };
-
-    expect((await dictate(recording(), agent.id)).status).toBe(200);
-    expect(test.melious.transcriptions[0]?.form.get('prompt')).toBe(
-      'Ada Lovelace to Planner through Ismou Workspace.',
-    );
-  });
-
-  it("refuses an agent of another account: its name is nobody else's to send", async () => {
-    const { test, dictate } = setup();
-    const bob = test.signedIn({ id: '5b1e8f0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b', name: 'Bob Martin' });
-    const agent = (await (
-      await test.call('POST', ARTEMIS_API_PATHS.agents, bob, {
-        name: 'Private',
-        color: 'blue',
-        form: 'round',
-      })
-    ).json()) as { id: string };
-
-    expect((await dictate(recording(), agent.id)).status).toBe(404);
-    expect(test.melious.transcriptions).toHaveLength(0);
   });
 
   it('rejects missing or oversized recordings', async () => {

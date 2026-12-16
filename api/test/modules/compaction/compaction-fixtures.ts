@@ -8,7 +8,7 @@ import type { AnswerStep } from '../../../src/modules/conversations/message-cont
 
 export const CONVERSATION = 'conversation';
 
-/** A person's message, after `parentId`; `context` is what the agent was given with it. */
+/** A person's message, after `parentId`; `context` is what the assistant was given with it. */
 export function personRecord(
   id: string,
   parentId: string | null,

@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import {
   MAX_MEMORY_FILE_LENGTH,
+  MEMORY_PERSONA_PATH,
   MEMORY_PROFILE_PATH,
   type MemoryFile,
   type MemoryFileContent,
@@ -8,6 +9,7 @@ import {
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import type { MemoryFileRecord, MemoryFileRepository } from './memory-file.repository';
+import { DEFAULT_PERSONA } from './persona';
 
 /** The folder of the assistant's memory: every path it uses lies there. */
 const MEMORY_ROOT = '/memories';
@@ -103,6 +105,8 @@ const tooLong = (path: string) =>
 
 /** What the person's memory holds now, as the system context tells it. */
 export interface MemoryState {
+  /** The persona (`MEMORY_PERSONA_PATH`), whole: the default one until the account writes its own. */
+  persona: string;
   /** The profile (`MEMORY_PROFILE_PATH`), whole; none until Melious writes it. */
   profile: string | undefined;
   /** The paths of the other files, by path. */
@@ -289,12 +293,16 @@ export function createMemoryService({ files }: MemoryServiceOptions) {
       }
     },
 
-    /** What the person's memory holds now: its profile, and where the rest lies. */
+    /** What the person's memory holds now: its persona and profile, and where the rest lies. */
     current(accountId: string): MemoryState {
       const all = files.listByAccount(accountId);
+      const persona = all.find((file) => file.path === MEMORY_PERSONA_PATH)?.content.trim();
+      const reserved = [MEMORY_PERSONA_PATH, MEMORY_PROFILE_PATH];
       return {
+        // An empty persona file is no persona: the default one stands.
+        persona: persona || DEFAULT_PERSONA,
         profile: all.find((file) => file.path === MEMORY_PROFILE_PATH)?.content,
-        paths: all.map((file) => file.path).filter((path) => path !== MEMORY_PROFILE_PATH),
+        paths: all.map((file) => file.path).filter((path) => !reserved.includes(path)),
       };
     },
 

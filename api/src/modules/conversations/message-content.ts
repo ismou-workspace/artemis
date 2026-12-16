@@ -56,8 +56,8 @@ interface MessagePage {
  * its entry from the message before.
  */
 export interface SentContext {
-  /** The agent's block: `fingerprint` tells when its text changed. */
-  agent?: { revision: number; fingerprint: string };
+  /** The persona's block: `fingerprint` tells when its text changed. */
+  persona?: { revision: number; fingerprint: string };
   /** The entity types' block, as its children were rendered. */
   entityTypes?: { revision: number; fingerprint: string };
   /**

@@ -1,6 +1,6 @@
 import {
-  type Agent,
   ARTEMIS_API_PATHS,
+  type Conversation,
   type ConversationFile,
   type ConversationSummary,
   type MemoryFile,
@@ -37,17 +37,13 @@ describe('account deletion', () => {
       { blocks: [{ type: 'text', text: 'Noted.' }] },
     );
     await test.send(ada, { kind: 'message', parentId: null, text: 'Hello', fileIds: [file.id] });
-    const agent = (await (
-      await test.call('POST', ARTEMIS_API_PATHS.agents, ada, {
-        name: 'Engineer',
-        color: 'violet',
-        form: 'star',
-      })
-    ).json()) as Agent;
-    const { started: agentChat } = await test.send(
+    const main = (await (
+      await test.call('GET', ARTEMIS_API_PATHS.mainConversation, ada)
+    ).json()) as Conversation;
+    const { started: mainChat } = await test.send(
       ada,
       { kind: 'message', parentId: null, text: 'Between us' },
-      agent.conversationId,
+      main.id,
     );
     await test.upload(ada, new File(['draft'], 'draft.txt', { type: 'text/plain' }));
     const skill = new FormData();
@@ -62,8 +58,8 @@ describe('account deletion', () => {
     });
     expect(await (await test.call('GET', ARTEMIS_API_PATHS.skills, ada)).json()).toHaveLength(1);
     await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
-      instructions: 'Be brief.',
       memory: false,
+      developerMode: true,
     });
     const { started: graces } = await test.send(grace, {
       kind: 'message',
@@ -98,10 +94,9 @@ describe('account deletion', () => {
       (await (
         await test.call('GET', ARTEMIS_API_PATHS.preferences, adaAgain)
       ).json()) as Preferences,
-    ).toMatchObject({ instructions: '', memory: true });
+    ).toMatchObject({ developerMode: false, memory: true });
     expect(await (await test.call('GET', ARTEMIS_API_PATHS.skills, adaAgain)).json()).toEqual([]);
-    expect(await (await test.call('GET', ARTEMIS_API_PATHS.agents, adaAgain)).json()).toEqual([]);
-    const conversationPath = `${ARTEMIS_API_PATHS.conversations}/${agentChat.conversationId}`;
+    const conversationPath = `${ARTEMIS_API_PATHS.conversations}/${mainChat.conversationId}`;
     expect((await test.call('GET', conversationPath, adaAgain)).status).toBe(404);
     const gracesList = (await (
       await test.call('GET', ARTEMIS_API_PATHS.conversations, grace)

@@ -13,7 +13,7 @@ describe('XML written to Melious', () => {
   });
 
   it('keeps a body from closing its element', () => {
-    expect(escapeBody('x </agent> y')).toBe('x <\\/agent> y');
+    expect(escapeBody('x </persona> y')).toBe('x <\\/persona> y');
     expect(escapeBody('a < b & c')).toBe('a < b & c');
   });
 

@@ -1,16 +1,11 @@
-import {
-  ARTEMIS_API_PATHS,
-  MAX_INSTRUCTIONS_LENGTH,
-  type Preferences,
-} from '@ismou-workspace/artemis-contracts';
+import { ARTEMIS_API_PATHS, type Preferences } from '@ismou-workspace/artemis-contracts';
 import { describe, expect, it } from 'vitest';
 import { createArtemisTest, GRACE } from '../../support/artemis-test-app';
 import { answerOf, metadataOf } from '../../support/ui-messages';
 
 const CHANGED: Preferences = {
-  instructions: 'Answer in short sentences.',
   memory: false,
-  developerMode: false,
+  developerMode: true,
 };
 
 describe('preferences', () => {
@@ -20,36 +15,27 @@ describe('preferences', () => {
     const read = async (cookie: string) =>
       (await (await test.call('GET', ARTEMIS_API_PATHS.preferences, cookie)).json()) as Preferences;
 
-    expect(await read(ada)).toEqual({ instructions: '', memory: true, developerMode: false });
+    expect(await read(ada)).toEqual({ memory: true, developerMode: false });
 
-    const saved = await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, {
-      ...CHANGED,
-      instructions: `  ${CHANGED.instructions}  `,
-    });
+    const saved = await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, CHANGED);
     expect(saved.status).toBe(200);
-    // Memory is always on: only the instructions are kept.
-    const kept: Preferences = {
-      instructions: CHANGED.instructions,
-      memory: true,
-      developerMode: false,
-    };
+    // Memory is always on: only developer mode is kept.
+    const kept: Preferences = { memory: true, developerMode: true };
     expect(await saved.json()).toEqual(kept);
     expect(await read(ada)).toEqual(kept);
-    expect((await read(test.signedIn(GRACE))).instructions).toBe('');
+    expect(await read(test.signedIn(GRACE))).toEqual({ memory: true, developerMode: false });
   });
 
-  it('refuses instructions too long', async () => {
+  it('refuses a change that leaves a preference out', async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
     const status = async (body: unknown) =>
       (await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, body)).status;
 
-    expect(
-      await status({ ...CHANGED, instructions: 'a'.repeat(MAX_INSTRUCTIONS_LENGTH + 1) }),
-    ).toBe(400);
+    expect(await status({ memory: true })).toBe(400);
   });
 
-  it('shape the answers: the instructions, in every message, and the answer at the fixed effort', async () => {
+  it('write the answer at the fixed effort, whatever they are set to', async () => {
     const test = createArtemisTest();
     const ada = test.signedIn();
     await test.call('PUT', ARTEMIS_API_PATHS.preferences, ada, CHANGED);
@@ -62,9 +48,6 @@ describe('preferences', () => {
 
     const [request] = test.melious.requests;
     expect(request?.output_config).toEqual({ effort: 'high' });
-    // The instructions are the Artemis agent's text, in the system context of the message.
-    expect(String(request?.system)).not.toContain(CHANGED.instructions);
-    expect(JSON.stringify(request?.messages)).toContain(CHANGED.instructions);
     expect(metadataOf(answerOf(conversation)).status).toBe('complete');
   });
 });

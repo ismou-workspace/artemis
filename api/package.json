@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --env-file=.env.development --env-file-if-exists=.env.local --watch --import tsx src/main.ts | pino-pretty",
-    "build": "ismou-bundle-server src/main.ts dist/server.mjs --external better-sqlite3 && node -e \"require('node:fs').cpSync('src/modules/chat/prompts', 'dist/prompts', { recursive: true })\"",
+    "build": "ismou-bundle-server src/main.ts dist/server.mjs --external better-sqlite3 && node -e \"const { cpSync } = require('node:fs'); cpSync('src/modules/chat/prompts', 'dist/prompts', { recursive: true }); cpSync('src/modules/memory/persona.md', 'dist/persona.md')\"",
     "package": "ismou-pack-app .. ../dist",
     "start": "node --enable-source-maps dist/server.mjs",
     "db:generate": "drizzle-kit generate",

@@ -1,7 +1,6 @@
 import type { Logger } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
-import type { AgentRepository } from '../agents/agent.repository';
 import type { CompactionService } from '../compaction/compaction.service';
 import type { ConversationRepository } from '../conversations/conversation.repository';
 import { conversationNotFound, turnRunning } from '../conversations/conversation.service';
@@ -18,6 +17,7 @@ import type { ServiceSettingsService } from '../settings/service-settings.servic
 import type { SkillService } from '../skills/skill.service';
 import { createAnswerWriter } from './answer-writer';
 import { createConversationNaming } from './conversation-naming';
+import type { ConversationStarter } from './conversation-starter';
 import type { MeliousClient } from './melious.client';
 import type { Asker, Job } from './turn-job';
 import { createTurnMessages, type TurnInput, type TurnTarget } from './turn-messages';
@@ -36,7 +36,6 @@ export interface TurnServiceOptions {
   conversations: ConversationRepository;
   messages: MessageRepository;
   compaction: CompactionService;
-  agents: Pick<AgentRepository, 'find' | 'findByConversation'>;
   files: Pick<
     ConversationFileService,
     | 'attachable'
@@ -52,6 +51,7 @@ export interface TurnServiceOptions {
   settings: Pick<ServiceSettingsService, 'get' | 'find' | 'capabilities'>;
   memory: Pick<MemoryService, 'current' | 'run'>;
   skills: Pick<SkillService, 'forConversation' | 'usable'>;
+  starter: ConversationStarter;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   melious: MeliousClient;
   meliousGateway: Pick<MeliousGateway, 'tools' | 'executeTool'>;
@@ -68,7 +68,7 @@ export interface TurnServiceOptions {
  * turn registry.
  */
 export function createTurnService(options: TurnServiceOptions) {
-  const { conversations, messages, agents, turns, settings } = options;
+  const { conversations, messages, turns, settings } = options;
   const turnMessages = createTurnMessages({ ...options, melious: options.meliousGateway });
   const preparation = createTurnPreparation(options);
   const naming = createConversationNaming({ ...options, melious: options.melious });
@@ -82,23 +82,19 @@ export function createTurnService(options: TurnServiceOptions) {
 
   /**
    * Where a turn's messages go: the conversation the id names when it exists (the account's
-   * own). Unknown, a first message starts it under that id: an agent's conversation when the id
-   * is one of an agent of the account, an Artemis conversation otherwise. Another account's
-   * agent's conversation is not found.
+   * own). Unknown, a first message starts a side conversation under that id.
    */
   function targetOf(asker: Asker, conversationId: string, input: TurnInput): TurnTarget {
     const record = conversations.find(conversationId);
     if (record) {
       if (record.accountId !== asker.accountId) throw conversationNotFound();
-      return { conversationId, agentId: record.agentId, record };
+      return { conversationId, record };
     }
     if (input.kind !== 'message' || input.parentId !== null) throw conversationNotFound();
     if (!NewConversationIdSchema.safeParse(conversationId).success) {
       throw new HTTPException(400, { message: 'A new conversation is named by a UUID.' });
     }
-    const agent = agents.findByConversation(conversationId);
-    if (agent && agent.accountId !== asker.accountId) throw conversationNotFound();
-    return { conversationId, agentId: agent?.id ?? null, record: undefined };
+    return { conversationId, record: undefined };
   }
 
   return {

@@ -1,13 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { MEMORY_PROFILE_PATH } from '@ismou-workspace/artemis-contracts';
+import { MEMORY_PERSONA_PATH, MEMORY_PROFILE_PATH } from '@ismou-workspace/artemis-contracts';
 import { diffLines } from 'diff';
 import type { SentContext } from '../conversations/message-content';
 import type { EntityTypeEntry, PageEntry } from './entity-context';
-import type { Identity } from './identity';
 import { attributesOf, escapeBody } from './xml';
 
-/** What the person's memory holds now: the profile (none until Melious writes it), the other files. */
+/** What the person's memory holds now: the persona, the profile (none until Melious writes it), the other files. */
 export interface MemoryState {
+  /** The assistant's persona: the account's own file, or the default one. */
+  persona: string;
   profile: string | undefined;
   /** The other files' paths, all but the profile's. */
   paths: string[];
@@ -33,7 +34,6 @@ export interface SystemContextOptions {
   secret: string;
   now: Date;
   user: UserEntry;
-  identity: Identity;
   memory: MemoryState;
   /** The entity types the person reaches; `'unavailable'` when the core did not answer; `undefined` without entity tools. */
   entityTypes: EntityTypeEntry[] | 'unavailable' | undefined;
@@ -105,7 +105,6 @@ export function systemContextFor({
   secret,
   now,
   user,
-  identity,
   memory,
   entityTypes,
   page,
@@ -119,20 +118,15 @@ export function systemContextFor({
   const administrator = user.administrator ? ' admin' : '';
   blocks.push(`<user${attributesOf({ name: user.name, email: user.email })}${administrator}/>`);
 
-  // The agent's text is written whole when it changes: there is no diff of an instruction.
-  const agentPrint = fingerprint([identity.name, identity.color, identity.form, identity.body]);
-  if (base?.agent?.fingerprint === agentPrint) {
-    sent.agent = base.agent;
+  // The persona is written whole when it changes: there is no diff of an instruction.
+  const personaPrint = fingerprint(memory.persona);
+  if (base?.persona?.fingerprint === personaPrint) {
+    sent.persona = base.persona;
   } else {
-    const revision = (base?.agent?.revision ?? 0) + 1;
-    sent.agent = { revision, fingerprint: agentPrint };
-    const attributes = attributesOf({
-      name: identity.name,
-      color: identity.color,
-      form: identity.form,
-      revision: String(revision),
-    });
-    blocks.push(`<agent${attributes}>\n${escapeBody(identity.body)}\n</agent>`);
+    const revision = (base?.persona?.revision ?? 0) + 1;
+    sent.persona = { revision, fingerprint: personaPrint };
+    const attributes = attributesOf({ path: MEMORY_PERSONA_PATH, revision: String(revision) });
+    blocks.push(`<persona${attributes}>\n${escapeBody(memory.persona)}\n</persona>`);
   }
 
   // Unknown now (the core did not answer): what was known stays, and nothing is known yet otherwise.
