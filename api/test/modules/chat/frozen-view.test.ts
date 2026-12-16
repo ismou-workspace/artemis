@@ -77,11 +77,15 @@ describe('the view of an answer', () => {
       }),
     });
     test.melious.script.push({ blocks: [{ type: 'text', text: 'Found it.' }] });
-    const following = test.start(administrator, {
-      kind: 'message',
-      parentId,
-      text: 'echo question',
-    } satisfies TurnInput, conversationId);
+    const following = test.start(
+      administrator,
+      {
+        kind: 'message',
+        parentId,
+        text: 'echo question',
+      } satisfies TurnInput,
+      conversationId,
+    );
     const started = await following;
     const ended = test.follow(administrator, started.conversationId);
     for (let tries = 0; test.melious.requests.length < before + 1; tries++) {
@@ -115,7 +119,11 @@ describe('the view of an answer', () => {
     expect(answerOf(after).metadata).toMatchObject({ status: 'complete' });
     await test.send(
       administrator,
-      { kind: 'message', parentId: answerOf(after).id, text: 'foxtrot question' } satisfies TurnInput,
+      {
+        kind: 'message',
+        parentId: answerOf(after).id,
+        text: 'foxtrot question',
+      } satisfies TurnInput,
       conversationId,
     );
     const next = sentTo(test.melious.requests.at(-1));

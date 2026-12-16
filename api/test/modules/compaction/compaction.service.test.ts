@@ -43,11 +43,7 @@ function fakeSummarizer(text = summary) {
   };
 }
 
-function setup(
-  messages: MessageRecord[],
-  summarizer = fakeSummarizer(),
-  running = false,
-) {
+function setup(messages: MessageRecord[], summarizer = fakeSummarizer(), running = false) {
   const chunks = fakeChunks();
   const options: CompactionServiceOptions = {
     chunks,
