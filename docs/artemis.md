@@ -60,9 +60,9 @@ Both stream the AI SDK's UI message stream (server-sent events of `ArtemisUIMess
 
 The turns run in Artemis's server (`createTurnRegistry`), in memory. An answer still running when the server stops is marked `failed` at the next start. An answer takes at most 40 model requests (`MAX_REQUESTS_PER_ANSWER`), including follow-up requests after Melious-hosted or Artemis tools run.
 
-The web client greets a new conversation with Artemis's mascot (the platform's `Mascot`, as in its icon), which then heads the conversation (above its messages, no bar) and, while an answer is written, sits in the status line under the latest bubble, thinking. Its messages carry no avatar.
+The web client greets a new conversation with Artemis's mascot (the platform's `Mascot`, as in its icon), which then heads the conversation (above its messages, no bar) and, while an answer is written, sits in the header thinking, with the step under way on one status line under the title (`ChatStatus`, named by `currentStepLabel`). Its messages carry no avatar.
 
-An answer is a list of parts, in the order they were written: Melious's reasoning, its text with the sources it cites, and its tool calls with their results and sources. The web client shows the step under way on one status line under the latest bubble (`ChatStatus`), and lists all the steps of an answer in a "Steps" dialog opened from its bubbles' right-click menu ("See steps"), each thought with its length ("Thought for 4s"), from the times each part began and ended; it cites sources in the text.
+An answer is a list of parts, in the order they were written: Melious's reasoning, its text with the sources it cites, and its tool calls with their results and sources. The web client lists the steps of an answer in a "Steps" dialog opened from its bubbles' right-click menu ("See steps"), each thought with its length ("Thought for 4s"), from the times each part began and ended, with its texts and what the person sent meanwhile between them, in order; it cites sources in the text. A text followed by a step or a steer is complete; only the final text of a running answer waits for its blank line.
 
 ## Compaction
 
