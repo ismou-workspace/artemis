@@ -164,8 +164,17 @@ export function createArtemisApp({
   });
   const turns = createTurnRegistry({
     // An answer no page saw end is unread, until a page shows its conversation.
-    onEnd: ({ conversationId }, followed) => {
+    onEnd: ({ conversationId, messageId }, { followed, status }) => {
       if (!followed) conversations.update(conversationId, { unread: true });
+      // Only a complete turn is compacted, once it is no longer running: a stopped or failed one
+      // waits for the next full turn.
+      const apiKey = settingsService.find('melious')?.key;
+      if (status !== 'complete' || !apiKey) return;
+      try {
+        compaction.schedule({ conversationId, leafId: messageId, apiKey });
+      } catch (error) {
+        log.error({ err: error, conversationId }, 'Compaction could not be scheduled.');
+      }
     },
   });
   const preferencesService = createPreferencesService({
@@ -183,6 +192,7 @@ export function createArtemisApp({
     chunks: createCompactionRepository(database),
     messages,
     summarizer: melious,
+    turns,
     logger: log,
   });
   const conversationService = createConversationService({

@@ -43,12 +43,17 @@ function fakeSummarizer(text = summary) {
   };
 }
 
-function setup(messages: MessageRecord[], summarizer = fakeSummarizer()) {
+function setup(
+  messages: MessageRecord[],
+  summarizer = fakeSummarizer(),
+  running = false,
+) {
   const chunks = fakeChunks();
   const options: CompactionServiceOptions = {
     chunks,
     messages: { listByConversation: () => messages },
     summarizer,
+    turns: { isRunning: () => running },
     logger,
   };
   return { service: createCompactionService(options), chunks, summarizer };
@@ -82,6 +87,13 @@ describe('scheduling a chunk', () => {
     const state = service.stateOf(CONVERSATION, 'a6');
     expect(state.active?.id).toBe(chunk?.id);
     expect(state.path.slice(state.keptFrom).map((message) => message.id)).toEqual(['p6', 'a6']);
+  });
+
+  it('is not scheduled while the conversation has a turn running', async () => {
+    const { service, summarizer } = setup(linearPath(6, 40_000), undefined, true);
+    schedule(service, 'a6');
+    await service.idle();
+    expect(summarizer.summarize).not.toHaveBeenCalled();
   });
 
   it('gives the summarizer the previous summary, and links the new chunk to it', async () => {
@@ -118,6 +130,7 @@ describe('a chunk on another branch', () => {
       chunks,
       messages: { listByConversation: () => edited },
       summarizer: fakeSummarizer(),
+      turns: { isRunning: () => false },
       logger,
     });
     expect(branch.stateOf(CONVERSATION, 'a2b').chunks).toEqual([]);

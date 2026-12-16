@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import type { Logger } from '@ismou-workspace/server-kit';
 import type { MeliousClient } from '../chat/melious.client';
 import { CHAT_MODEL } from '../chat/melious.client';
+import type { TurnRegistry } from '../chat/turn-registry';
 import type { MessageRecord, MessageRepository } from '../conversations/message.repository';
 import { createMessageTree } from '../conversations/message-tree';
 import type { ChunkRecord, CompactionRepository } from './compaction.repository';
@@ -42,6 +43,8 @@ export interface CompactionServiceOptions {
   chunks: CompactionRepository;
   messages: Pick<MessageRepository, 'listByConversation'>;
   summarizer: Pick<MeliousClient, 'summarize'>;
+  /** The conversations' running turns: a conversation with one is not compacted. */
+  turns: Pick<TurnRegistry, 'isRunning'>;
   logger: Logger;
   /** The clock: a test moves it past the breaker's pause. */
   now?: () => number;
@@ -139,6 +142,7 @@ export function createCompactionService({
   chunks,
   messages,
   summarizer,
+  turns,
   logger,
   now = Date.now,
 }: CompactionServiceOptions) {
@@ -264,7 +268,8 @@ export function createCompactionService({
     /**
      * Schedules a chunk when a full turn ended and the prompt of the path reaches the trigger. It
      * never waits: the job runs in the background, and the messages it covers leave the context
-     * only once their chunk exists. Nothing is scheduled with a single full turn to compact.
+     * only once their chunk exists. Nothing is scheduled with a single full turn to compact, nor
+     * while the conversation has a turn running: the turn's own requests keep their context.
      */
     schedule({
       conversationId,
@@ -275,12 +280,12 @@ export function createCompactionService({
       leafId: string;
       apiKey: string;
     }): void {
-      if (running.has(conversationId)) return;
+      if (running.has(conversationId) || turns.isRunning(conversationId)) return;
       if ((pausedUntil.get(conversationId) ?? 0) > now()) return;
       const state = stateOf(conversationId, leafId);
-      const turns = fullTurnsOf(state.path.slice(state.keptFrom));
-      if (promptEstimate(turns, summaryTokensOf(state.visible)) < COMPACTION.triggerTokens) return;
-      const cut = cutOf(turns);
+      const kept = fullTurnsOf(state.path.slice(state.keptFrom));
+      if (promptEstimate(kept, summaryTokensOf(state.visible)) < COMPACTION.triggerTokens) return;
+      const cut = cutOf(kept);
       if (!cut) return;
       const firstTurn = fullTurnsOf(state.path.slice(0, state.keptFrom)).length + 1;
       const job = compact(state, cut, firstTurn, apiKey)

@@ -57,9 +57,19 @@ export interface TurnIdentity {
   metadata: MessageMetadata;
 }
 
+/** How a turn ended, as the registry tells it once the turn is gone. */
+export interface TurnEnding {
+  /** Some stream followed it as it ended. */
+  followed: boolean;
+  /** Its `end` status; `undefined` when it ended without one. */
+  status: Extract<TurnEvent, { type: 'end' }>['status'] | undefined;
+}
+
 export interface TurnRegistryOptions {
-  /** A turn ended, saved: some stream followed it to its end, or none did. */
-  onEnd?(identity: TurnIdentity, followed: boolean): void;
+  /**
+   * A turn ended, saved, and no longer running: some stream followed it to its end, or none did.
+   */
+  onEnd?(identity: TurnIdentity, ending: TurnEnding): void;
 }
 
 /** How answering a wait went. */
@@ -94,6 +104,8 @@ interface RunningTurn extends TurnIdentity {
   followers: number;
   /** Some stream followed it as it ended. */
   followedAtEnd: boolean;
+  /** The status of its `end` event, once it is written. */
+  endStatus: TurnEnding['status'];
 }
 
 /** Follows a turn: what `follow` gives, even once it ended (its events replay). */
@@ -173,9 +185,13 @@ export function createTurnRegistry({ onEnd }: TurnRegistryOptions = {}) {
         closed: new Set(),
         followers: 0,
         followedAtEnd: false,
+        endStatus: undefined,
       };
       const emit = (event: TurnEvent) => {
-        if (event.type === 'end') turn.followedAtEnd = turn.followers > 0;
+        if (event.type === 'end') {
+          turn.followedAtEnd = turn.followers > 0;
+          turn.endStatus = event.status;
+        }
         turn.events.push(event);
         for (const wake of turn.waiters) wake();
         turn.waiters.clear();
@@ -214,7 +230,7 @@ export function createTurnRegistry({ onEnd }: TurnRegistryOptions = {}) {
       turns.set(identity.conversationId, turn);
       turn.finished = run({ signal: controller.signal, emit, wait }).finally(() => {
         turns.delete(identity.conversationId);
-        onEnd?.(identity, turn.followedAtEnd);
+        onEnd?.(identity, { followed: turn.followedAtEnd, status: turn.endStatus });
       });
       return { identity, follow: (signal) => followTurn(turn, signal) };
     },

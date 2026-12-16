@@ -113,7 +113,7 @@ export interface AnswerWriterOptions {
   entities: EntityGateway;
   preparation: TurnPreparation;
   naming: ConversationNaming;
-  compaction: Pick<CompactionService, 'stateOf' | 'scopeOf' | 'memoryBlockOf' | 'schedule'>;
+  compaction: Pick<CompactionService, 'stateOf' | 'scopeOf' | 'memoryBlockOf'>;
   logger: Logger;
 }
 
@@ -427,21 +427,6 @@ export function createAnswerWriter({
           { err: error, conversationId: conversation.id },
           'An answer could not be saved.',
         );
-      }
-      // Only a complete turn is compacted: a stopped or failed one waits for the next full turn.
-      if (end.status === 'complete') {
-        try {
-          compaction.schedule({
-            conversationId: conversation.id,
-            leafId: answer.id,
-            apiKey: job.apiKey,
-          });
-        } catch (error) {
-          logger.error(
-            { err: error, conversationId: conversation.id },
-            'Compaction could not be scheduled.',
-          );
-        }
       }
       await named.catch((error: unknown) => {
         logger.warn(
