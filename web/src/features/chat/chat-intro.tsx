@@ -7,7 +7,7 @@ import { useMessages } from '../../translations';
 
 export interface ChatIntroProps {
   canSend: boolean;
-  /** The one who answers, large: the agent's mascot. */
+  /** The one who answers, large: Artemis's mascot. */
   mascot: React.ReactNode;
 }
 

@@ -27,6 +27,7 @@ export function SettingsLayout() {
   const order = [
     ARTEMIS_WEB_PATHS.memorySettings,
     ARTEMIS_WEB_PATHS.skillsSettings,
+    ARTEMIS_WEB_PATHS.conversationsSettings,
     ARTEMIS_WEB_PATHS.adminSettings,
   ];
   const { pathname } = useLocation();
@@ -45,6 +46,9 @@ export function SettingsLayout() {
           <TabNav label={t.title}>
             <SettingsTab to={ARTEMIS_WEB_PATHS.memorySettings}>{t.tabs.memory}</SettingsTab>
             <SettingsTab to={ARTEMIS_WEB_PATHS.skillsSettings}>{t.tabs.skills}</SettingsTab>
+            <SettingsTab to={ARTEMIS_WEB_PATHS.conversationsSettings}>
+              {t.tabs.conversations}
+            </SettingsTab>
             {administrator && (
               <SettingsTab to={ARTEMIS_WEB_PATHS.adminSettings}>
                 {t.tabs.administration}

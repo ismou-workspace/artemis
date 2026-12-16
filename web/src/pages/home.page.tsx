@@ -1,53 +1,59 @@
-import { useAgents } from '@ismou-workspace/artemis-contracts/client';
-import { Button, EmptyState, ErrorAlert, Panel, Skeleton, Stack } from '@ismou-workspace/ui';
-import { RobotIcon } from '@phosphor-icons/react';
-import { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router';
-import { agentPath } from '../app.paths';
-import { AgentDialog } from '../features/agents/agent-dialog';
+import {
+  useCapabilities,
+  useConversation,
+  useKeepTurn,
+  useMainConversation,
+} from '@ismou-workspace/artemis-contracts/client';
+import { ErrorAlert, Panel, Skeleton, Stack } from '@ismou-workspace/ui';
+import { ArtemisMascot } from '../features/assistant/artemis-mascot';
+import { ArtemisChat } from '../features/chat/artemis-chat';
+import { ChatIntro } from '../features/chat/chat-intro';
 import { useMessages } from '../translations';
 
 /**
- * The home page: the first agent's chat, or, with no agent yet, the way to create one (its
- * chat opens once created).
+ * The home page: Artemis's main conversation, the one its panel writes in. Without Melious the
+ * server holds no main conversation yet: the page says what is missing instead.
  */
 export function HomePage() {
-  const t = useMessages().agents;
-  const navigate = useNavigate();
-  const agents = useAgents();
-  const [creating, setCreating] = useState(false);
+  const t = useMessages();
+  const canSend = useCapabilities().data?.assistant ?? true;
+  const main = useMainConversation();
+  const conversation = useConversation(main.data?.id);
+  // The answer started on the page before (the assistant's panel) streams on while this loads.
+  useKeepTurn(main.data?.id);
 
-  if (agents.data?.[0]) return <Navigate to={agentPath(agents.data[0].id)} replace />;
-  if (agents.isError) {
+  if (main.isError && !canSend) {
+    return (
+      <Panel className="flex-1">
+        <Stack className="h-full items-center justify-center p-(--frame-gutter)">
+          <ChatIntro canSend={false} mascot={<ArtemisMascot size={96} />} />
+        </Stack>
+      </Panel>
+    );
+  }
+  if (main.isError) {
     return (
       <Panel className="flex-1">
         <Stack className="p-(--frame-gutter)">
-          <ErrorAlert title={t.loadFailed} error={agents.error} />
+          <ErrorAlert title={t.conversations.loadFailed} error={main.error} />
         </Stack>
       </Panel>
     );
   }
   return (
     <Panel className="flex-1">
-      {agents.data ? (
-        <EmptyState
-          variant="plain"
-          className="h-full"
-          icon={<RobotIcon />}
-          title={t.emptyTitle}
-          description={t.emptyDescription}
-          action={<Button onClick={() => setCreating(true)}>{t.new}</Button>}
+      {main.data ? (
+        <ArtemisChat
+          conversationId={main.data.id}
+          conversation={conversation.data ?? main.data}
+          title={t.layout.appName}
+          canSend={canSend}
         />
       ) : (
         <Stack className="p-(--frame-gutter)">
           <Skeleton className="h-24 rounded-lg" />
         </Stack>
       )}
-      <AgentDialog
-        open={creating}
-        onOpenChange={setCreating}
-        onSaved={(agent) => navigate(agentPath(agent.id))}
-      />
     </Panel>
   );
 }

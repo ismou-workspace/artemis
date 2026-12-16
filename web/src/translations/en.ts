@@ -15,60 +15,11 @@ export const en = {
     askArtemis: 'Ask Artemis',
     backToArtemis: 'Back to Artemis',
   },
-  agents: {
-    section: 'Agents',
-    new: 'New agent',
-    full: (max: number) => `An account holds ${max} agents at most: delete one first.`,
-    none: 'Your agents will show here.',
-    running: 'Writing an answer',
+  chats: {
+    section: 'Side chats',
+    new: 'New chat',
+    none: 'The chats you start on the side show here.',
     unread: 'New answer',
-    placeholder: (name: string) => `Message ${name}`,
-    loadFailed: 'The agents could not be loaded',
-    notFound: 'Agent not found',
-    notFoundDescription: 'It was deleted, or it was never yours.',
-    back: 'Back to Artemis',
-    emptyTitle: 'No agent yet',
-    emptyDescription:
-      'An agent is an assistant of its own: a name, a colour, a form, and its conversation with you.',
-    form: {
-      createTitle: 'New agent',
-      editTitle: 'Edit the agent',
-      description:
-        'Its name, colour and form, then what it is told to be and do. Its conversation stays as it is.',
-      name: 'Name',
-      invalidName: (max: number) => `Give it a name of 1 to ${max} characters.`,
-      next: 'Next',
-      back: 'Back',
-      instructions: 'Instructions',
-      instructionsHint:
-        'Told in every message of its conversation: its role, its tone, what it does or avoids.',
-      invalidInstructions: (max: number) => `Keep the instructions to ${max} characters at most.`,
-      color: 'Colour',
-      colors: {
-        blue: 'Blue',
-        cyan: 'Turquoise',
-        green: 'Green',
-        violet: 'Violet',
-        yellow: 'Yellow',
-        orange: 'Orange',
-        red: 'Red',
-      },
-      form: 'Form',
-      forms: {
-        blob: 'Blob',
-        round: 'Round',
-        squircle: 'Squircle',
-        flower: 'Flower',
-        star: 'Star',
-        cloud: 'Cloud',
-      },
-      failed: 'The agent could not be saved',
-    },
-    delete: {
-      title: (name: string) => `Delete “${name}”?`,
-      description: 'The agent goes for good, with its conversation and the files of it.',
-      failed: 'The agent could not be deleted',
-    },
   },
   assistant: {
     placeholder: 'Ask Artemis anything…',
@@ -78,11 +29,7 @@ export const en = {
   },
   conversations: {
     untitled: 'New conversation',
-    notFound: 'Conversation not found',
-    notFoundDescription: 'It was deleted, or it was never yours.',
-    startNew: 'Back to Artemis',
     loadFailed: 'The conversation could not be loaded',
-    followUpPlaceholder: 'Ask a follow-up…',
     rename: {
       title: 'Rename the conversation',
       name: 'Name',
@@ -221,7 +168,6 @@ export const en = {
   },
   search: {
     placeholder: 'Search in Artemis',
-    agents: 'Agents',
     conversations: 'Conversations',
     messages: 'Messages',
     recent: 'Recent conversations',
@@ -232,6 +178,7 @@ export const en = {
     tabs: {
       memory: 'Memory',
       skills: 'Skills',
+      conversations: 'Conversations',
       administration: 'Administration',
     },
     memory: {
@@ -270,6 +217,17 @@ export const en = {
       uploadFailed: 'The skill could not be added',
       updateFailed: 'The skill could not be changed',
       removeFailed: 'The skill could not be removed',
+    },
+    conversations: {
+      title: 'Delete all conversations',
+      description:
+        'Every conversation goes for good, with its files and what Artemis remembered from them. Artemis’s main chat starts again, empty.',
+      open: 'Delete all conversations',
+      dialogTitle: 'Delete every conversation?',
+      dialogDescription:
+        'Your main chat and all your side chats go for good. This cannot be undone.',
+      confirm: 'Delete everything',
+      failed: 'The conversations could not be deleted',
     },
     forgetAll: {
       sectionTitle: 'Forget everything',

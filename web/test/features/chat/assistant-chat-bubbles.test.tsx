@@ -55,7 +55,7 @@ const answerView = (
   extra: Partial<React.ComponentProps<typeof AssistantMessageView>> = {},
 ) => (
   <AssistantMessageView
-    conversationId="gardener-conversation"
+    conversationId="main"
     message={message}
     busy={false}
     onRetry={() => {}}
@@ -64,7 +64,7 @@ const answerView = (
   />
 );
 
-describe('an agent’s chat', () => {
+describe('an answer of Artemis', () => {
   it('splits an answer into bubbles: its prose in one, each code block in its own', () => {
     const { container } = renderInClient(
       answerView(answerOf('Here is the sum.\n\n```ts\nconst sum = 1 + 1;\n```\n\nAnd more.')),
@@ -118,7 +118,7 @@ describe('an agent’s chat', () => {
     );
   });
 
-  it('has no avatar beside the agent’s messages', () => {
+  it('has no avatar beside Artemis’s messages', () => {
     const { container } = renderInClient(answerView(answerOf('Water it on Monday.')));
 
     expect(screen.queryByRole('status')).toBeNull();

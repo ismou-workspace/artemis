@@ -97,11 +97,10 @@ function keyOf(message: ArtemisUIMessage): string {
 const nothing = () => undefined;
 
 export interface ConversationChatProps {
-  /** The conversation: an agent's (held from its creation) or an Artemis one. */
+  /** The conversation: the main one, or a side one. */
   conversationId: string;
   /** The conversation as the server keeps it; none before its first message. */
   conversation?: Conversation;
-  /** At the top of the messages, scrolling with them: who answers. */
   /** The top of the thread, drawn with whether the answer is being written (the mascot thinks). */
   header?: (running: boolean) => React.ReactNode;
   /** Shown before the first message, in place of the messages. */
@@ -191,7 +190,6 @@ export function ConversationChat({
             <MessageComposer
               attachments={attachments}
               entities={entities}
-              agentId={conversation?.agentId ?? undefined}
               running={running}
               onSend={sendMessage}
               onStop={() => stop.mutate(conversationId)}

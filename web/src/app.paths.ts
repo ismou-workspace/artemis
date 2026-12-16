@@ -2,11 +2,9 @@ import { fillPath } from '@ismou-workspace/contracts';
 
 /** Pages of Artemis's web client. */
 export const ARTEMIS_WEB_PATHS = {
-  /** The first agent's chat, or the way to create one when there is none. */
+  /** The account's main conversation: Artemis's chat, the one its panel writes in. */
   home: '/',
-  /** One agent: its chat, with the conversation it holds with the person. */
-  agent: '/agents/:agentId',
-  /** One Artemis conversation (not an agent's), the version shown: a follow-up of the assistant. */
+  /** A side conversation, the version shown: an id not held yet is a side chat not started. */
   conversation: '/conversations/:conversationId',
   /** The settings: the account's preferences. */
   settings: '/settings',
@@ -14,6 +12,8 @@ export const ARTEMIS_WEB_PATHS = {
   memorySettings: '/settings/memory',
   /** The settings: the account's locally stored skills. */
   skillsSettings: '/settings/skills',
+  /** The settings: the account's conversations, all of them at once. */
+  conversationsSettings: '/settings/conversations',
   /** The settings: the outside services, for administrators of the platform's apps. */
   adminSettings: '/settings/admin',
   /** Artemis as the platform's assistant, framed by every app's dock (`assistant.embed`). */
@@ -21,8 +21,6 @@ export const ARTEMIS_WEB_PATHS = {
   /** Where the embed's sign-in popup comes back to: it closes itself. */
   embedSignedIn: '/embed/signed-in',
 } as const;
-
-export const agentPath = (agentId: string) => fillPath(ARTEMIS_WEB_PATHS.agent, { agentId });
 
 export const conversationPath = (conversationId: string) =>
   fillPath(ARTEMIS_WEB_PATHS.conversation, { conversationId });

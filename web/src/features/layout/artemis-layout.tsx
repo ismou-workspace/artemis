@@ -14,13 +14,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useMatch, useNavigationType } from 'react-router';
 import { ARTEMIS_WEB_PATHS } from '../../app.paths';
 import { useMessages } from '../../translations';
-import { AgentsNavigation } from '../agents/agents-navigation';
 import { ArtemisPanel } from '../assistant/artemis-panel';
 import { ArtemisSearch } from '../search/artemis-search';
-import { ARTEMIS_PRIMARY, useDocumentPrimary, useRoutePrimary } from './use-document-primary';
+import { ChatsNavigation } from './chats-navigation';
 
 /**
- * Artemis's frame: the search and the agents in the sidebar, each page in its panel. Artemis, the
+ * Artemis's frame: the search and the chats in the sidebar, each page in its panel. Artemis, the
  * platform's assistant, floats over every page: its button, and its panel (⌘J / Ctrl J opens it).
  */
 export function ArtemisLayout() {
@@ -31,9 +30,10 @@ export function ArtemisLayout() {
   // A page entered by a link comes from the right, one reached by the history's back from the left.
   const { pathname } = useLocation();
   const navigation = useNavigationType();
-  // The app's colour stays pink (the app picker too); each agent's page takes its own below.
-  useDocumentPrimary(ARTEMIS_PRIMARY);
-  const pageColor = useRoutePrimary();
+  // Artemis's colour, on the document: its pages, and the platform's assistant over every page.
+  useEffect(() => {
+    document.documentElement.dataset.primary = 'pink';
+  }, []);
   const [open, setOpen] = useState(false);
   // The button is shown once the panel has closed into it (its mascot has flown back): not before.
   const [buttonShown, setButtonShown] = useState(true);
@@ -67,7 +67,7 @@ export function ArtemisLayout() {
         apps={apps}
         brandLink={<Link to={ARTEMIS_WEB_PATHS.home} />}
         search={<ArtemisSearch />}
-        navigation={<AgentsNavigation artemisThinking={thinking} onOpenArtemis={openPanel} />}
+        navigation={<ChatsNavigation artemisThinking={thinking} />}
         sidebarFooter={
           <SidebarNav label={t.layout.settings}>
             <SidebarNavItem asChild active={settings} icon={<GearSixIcon />}>
@@ -81,10 +81,7 @@ export function ArtemisLayout() {
         pageDirection={navigation === 'POP' ? 'back' : 'forward'}
         layout="panels"
       >
-        {/* An agent's page takes the agent's colour; the frame keeps Artemis's pink. */}
-        <div className="contents" data-primary={pageColor}>
-          <Outlet />
-        </div>
+        <Outlet />
       </AppFrame>
       {buttonShown && (
         <AssistantFab label={t.layout.askArtemis} thinking={thinking} onClick={openPanel} />

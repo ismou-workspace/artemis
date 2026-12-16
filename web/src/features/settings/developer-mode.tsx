@@ -36,11 +36,7 @@ export function DeveloperModeSection() {
           disabled={save.isPending}
           onCheckedChange={(developerMode) =>
             // The whole of the preferences is sent: only this one changes.
-            save.mutate({
-              instructions: current.instructions,
-              memory: current.memory,
-              developerMode,
-            })
+            save.mutate({ memory: current.memory, developerMode })
           }
         />
       )}

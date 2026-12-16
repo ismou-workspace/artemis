@@ -1,5 +1,4 @@
-import type { Agent } from '@ismou-workspace/artemis-contracts';
-import { useDeleteAgent } from '@ismou-workspace/artemis-contracts/client';
+import { useDeleteAllConversations } from '@ismou-workspace/artemis-contracts/client';
 import {
   Button,
   Dialog,
@@ -11,25 +10,24 @@ import {
   DialogTitle,
   ErrorAlert,
 } from '@ismou-workspace/ui';
+import { useNavigate } from 'react-router';
+import { ARTEMIS_WEB_PATHS } from '../../app.paths';
 import { useMessages } from '../../translations';
 
-export interface DeleteAgentDialogProps {
-  agent: Agent;
+export interface DeleteAllConversationsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Called once the agent is deleted. */
-  onDeleted: () => void;
 }
 
-/** Deletes an agent, with its conversation and the files of it. */
-export function DeleteAgentDialog({
-  agent,
+/** Deletes every conversation of the account, the main one included: Artemis's chat starts empty. */
+export function DeleteAllConversationsDialog({
   open,
   onOpenChange,
-  onDeleted,
-}: DeleteAgentDialogProps) {
+}: DeleteAllConversationsDialogProps) {
   const t = useMessages();
-  const remove = useDeleteAgent();
+  const messages = t.settings.conversations;
+  const navigate = useNavigate();
+  const remove = useDeleteAllConversations();
 
   function handleOpenChange(nextOpen: boolean) {
     remove.reset();
@@ -38,28 +36,28 @@ export function DeleteAgentDialog({
 
   async function handleDelete() {
     try {
-      await remove.mutateAsync(agent.id);
+      await remove.mutateAsync();
     } catch {
       return; // Shown by the alert below.
     }
     onOpenChange(false);
-    onDeleted();
+    navigate(ARTEMIS_WEB_PATHS.home);
   }
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{t.agents.delete.title(agent.name)}</DialogTitle>
-          <DialogDescription>{t.agents.delete.description}</DialogDescription>
+          <DialogTitle>{messages.dialogTitle}</DialogTitle>
+          <DialogDescription>{messages.dialogDescription}</DialogDescription>
         </DialogHeader>
-        <ErrorAlert title={t.agents.delete.failed} error={remove.error} />
+        <ErrorAlert title={messages.failed} error={remove.error} />
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline">{t.common.cancel}</Button>
           </DialogClose>
           <Button variant="destructive" loading={remove.isPending} onClick={handleDelete}>
-            {t.common.delete}
+            {messages.confirm}
           </Button>
         </DialogFooter>
       </DialogContent>

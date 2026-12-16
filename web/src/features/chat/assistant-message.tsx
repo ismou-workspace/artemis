@@ -40,7 +40,7 @@ export interface AssistantMessageViewProps {
   /** Opened from the search: marked for a moment. */
   focused?: boolean;
   /**
-   * Not the turn's first message: its bubbles follow the agent's before them, so their top corner
+   * Not the turn's first message: its bubbles follow the assistant's before them, so their top corner
    * on the start side is tight, as a stack of messages reads.
    */
   continues?: boolean;
@@ -144,7 +144,7 @@ export function AssistantMessageView({
               <ChatReply
                 tabIndex={actions.length > 0 ? 0 : undefined}
                 className={cn(
-                  // A bubble that follows another of the agent's: its top corner on the start side
+                  // A bubble that follows another of the answer's: its top corner on the start side
                   // is tight, so the stack reads as one.
                   (continues || index > 0) && 'rounded-tl-sm',
                 )}

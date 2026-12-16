@@ -1,11 +1,13 @@
-import type { TurnPage } from '@ismou-workspace/artemis-contracts';
+import type { ArtemisUIMessage, TurnPage } from '@ismou-workspace/artemis-contracts';
 import {
   filesOf,
+  isRunning,
   segmentsOf,
   sourcesOf,
   useAttachments,
   useConversation,
   useEntityAttachments,
+  useMainConversation,
   useSendTurn,
   useStopTurn,
   useTurn,
@@ -25,7 +27,7 @@ import {
 import { appPath } from '@ismou-workspace/web-kit';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { conversationPath } from '../../app.paths';
+import { ARTEMIS_WEB_PATHS } from '../../app.paths';
 import { useMessages } from '../../translations';
 import { AnswerMarkdown } from '../chat/answer-markdown';
 import { type ComposedMessage, MessageComposer } from '../chat/message-composer';
@@ -59,11 +61,27 @@ export interface ArtemisPanelProps {
   onExited?: () => void;
 }
 
+/** The reply to the question that followed `after` (the main conversation's last message, then). */
+function replyTo(
+  messages: readonly ArtemisUIMessage[],
+  after: string | null,
+): ArtemisUIMessage | undefined {
+  const question = messages.findLast(
+    (message) => message.role === 'user' && (message.metadata?.parentId ?? null) === after,
+  );
+  if (!question) return undefined;
+  return messages.findLast(
+    (message) => message.role === 'assistant' && message.metadata?.parentId === question.id,
+  );
+}
+
+const nothing = () => undefined;
+
 /**
- * Artemis's panel: one question, one answer. Sent, the composer clears and the mascot thinks;
- * the answer's text arrives in a card under the composer, and once complete, `Follow up` opens its
- * conversation (in a new tab when the panel is embedded), closing the panel. Sending again starts
- * a new conversation and replaces the card.
+ * Artemis's panel: one question, one answer, in the main conversation. Sent, the composer clears and
+ * the mascot thinks; the answer's text arrives in a card under the composer, and once complete,
+ * `Follow up` opens the main chat (in a new tab when the panel is embedded), closing the panel.
+ * The card is the answer to the panel's own question, never the main chat's last message.
  */
 export function ArtemisPanel({
   open,
@@ -79,14 +97,17 @@ export function ArtemisPanel({
 }: ArtemisPanelProps) {
   const t = useMessages();
   const navigate = useNavigate();
-  const [conversationId, setConversationId] = useState<string>();
-  const turn = useTurn(conversationId, false);
+  const main = useMainConversation();
+  const conversationId = main.data?.id;
+  const conversation = useConversation(conversationId).data;
+  const messages = conversation?.messages ?? [];
+  const turn = useTurn(conversationId, isRunning(messages.at(-1)));
   const { running } = turn;
-  // The answer as it is written, then as the conversation keeps it: the turn's answer goes once
-  // its stream has ended and the conversation is read again.
-  const kept = useConversation(conversationId).data;
-  const answer = turn.answer ?? kept?.messages.findLast((message) => message.role === 'assistant');
-  const send = useSendTurn(undefined, setConversationId);
+  // The question the panel sent, and the message it followed: none until the panel asks.
+  const [asked, setAsked] = useState<{ after: string | null }>();
+  // The answer as it is written, then as the main conversation keeps it (read again once it ends).
+  const answer = asked ? (turn.answer ?? replyTo(messages, asked.after)) : undefined;
+  const send = useSendTurn(conversationId, nothing);
   const stop = useStopTurn();
   const attachments = useAttachments();
   const entities = useEntityAttachments();
@@ -113,23 +134,29 @@ export function ArtemisPanel({
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
 
-  // A new question starts a new conversation, whose id replaces the card of the last one once the
-  // server accepts it (`onStarted`): a refused question leaves that card in place.
-  const sendMessage = ({ text, fileIds, entities: attached }: ComposedMessage) => {
-    send.mutate({
-      kind: 'message',
-      parentId: null,
-      text,
-      fileIds,
-      entities: attached,
-      page,
-    });
+  // A question goes after the main conversation's last message. A refused one leaves the card of the
+  // last answer in place.
+  const sendQuestion = ({ text, fileIds, entities: attached }: ComposedMessage) => {
+    if (!conversationId) return;
+    const previous = asked;
+    const after = messages.at(-1)?.id ?? null;
+    setAsked({ after });
+    send.mutate(
+      {
+        kind: 'message',
+        parentId: after,
+        text,
+        fileIds,
+        entities: attached,
+        page,
+      },
+      { onError: () => setAsked(previous) },
+    );
   };
 
   const followUp = () => {
-    if (!conversationId) return;
-    if (embedded) window.open(appPath(conversationPath(conversationId)), '_blank', 'noopener');
-    else navigate(conversationPath(conversationId));
+    if (embedded) window.open(appPath(ARTEMIS_WEB_PATHS.home), '_blank', 'noopener');
+    else navigate(ARTEMIS_WEB_PATHS.home);
     onClose();
   };
 
@@ -160,11 +187,11 @@ export function ArtemisPanel({
           placeholder={thinking ? t.assistant.thinking : t.assistant.placeholder}
           focusRequest={focusRequest}
           running={running}
-          onSend={sendMessage}
+          onSend={sendQuestion}
           onStop={() => {
             if (conversationId) stop.mutate(conversationId);
           }}
-          disabled={!canSend || send.isPending}
+          disabled={!canSend || !conversation || send.isPending || running}
           autoFocus
         />
         {showable && answer && (
@@ -197,7 +224,7 @@ export function ArtemisPanel({
             </Card>
           </div>
         )}
-        {complete && conversationId && (
+        {complete && (
           <Inline justify="end">
             <Button onClick={followUp}>{t.assistant.followUp}</Button>
           </Inline>

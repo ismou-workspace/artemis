@@ -1,4 +1,4 @@
-import type { Agent, SearchResults } from '@ismou-workspace/artemis-contracts';
+import type { ConversationSummary, SearchResults } from '@ismou-workspace/artemis-contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -21,37 +21,30 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const GARDENER: Agent = {
-  id: 'gardener',
-  name: 'Gardener',
-  color: 'green',
-  form: 'flower',
-  instructions: '',
-  conversationId: 'gardener-conversation',
-  running: false,
-  unread: false,
-  updatedAt: '2026-11-01T10:00:00.000Z',
-};
-
-const GARDEN = {
+const GARDEN: ConversationSummary = {
   id: 'garden',
   title: 'Garden plans',
-  agentId: null,
+  isMain: false,
   updatedAt: '2026-11-02T10:00:00.000Z',
   running: false,
   unread: false,
 };
 
+const MAIN: ConversationSummary = {
+  id: 'main',
+  title: 'Morning questions',
+  isMain: true,
+  updatedAt: '2026-11-04T10:00:00.000Z',
+  running: false,
+  unread: false,
+};
+
 const RECENT: SearchResults = {
-  groups: [
-    { kind: 'agents', total: 1, items: [GARDENER] },
-    { kind: 'conversations', total: 1, items: [GARDEN] },
-  ],
+  groups: [{ kind: 'conversations', total: 2, items: [MAIN, GARDEN] }],
 };
 
 const FOUND: SearchResults = {
   groups: [
-    { kind: 'agents', total: 1, items: [GARDENER] },
     { kind: 'conversations', total: 1, items: [GARDEN] },
     {
       kind: 'messages',
@@ -106,24 +99,34 @@ const pathOf = (router: ReturnType<typeof createMemoryRouter>) =>
   `${router.state.location.pathname}${router.state.location.search}`;
 
 describe('the search', () => {
-  it('opens on the agents and the recent conversations', async () => {
+  it('opens on the recent conversations only', async () => {
     const searches = stubServer();
-    const { router } = renderSearch();
+    renderSearch();
 
-    const agents = await screen.findByRole('group', { name: 'Agents' });
-    const agent = within(agents).getByRole('option');
-    expect(agent.textContent).toContain('Gardener');
-    const recent = screen.getByRole('group', { name: 'Recent conversations' });
-    expect(within(recent).getByRole('option').textContent).toContain('Garden plans');
+    const recent = await screen.findByRole('group', { name: 'Recent conversations' });
+    expect(
+      within(recent)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([
+      expect.stringContaining('Morning questions'),
+      expect.stringContaining('Garden plans'),
+    ]);
     expect(searches.map((params) => params.get('q'))).toEqual(['']);
     // No query, no chips.
     expect(screen.queryByRole('group', { name: 'Show results of' })).toBeNull();
-
-    fireEvent.click(agent);
-    expect(pathOf(router)).toBe('/agents/gardener');
   });
 
-  it('searches once typing settles, and shows agents, conversations and messages', async () => {
+  it('opens a side conversation on its page', async () => {
+    stubServer();
+    const { router } = renderSearch();
+    const recent = await screen.findByRole('group', { name: 'Recent conversations' });
+
+    fireEvent.click(within(recent).getAllByRole('option')[1] as HTMLElement);
+    expect(pathOf(router)).toBe('/conversations/garden');
+  });
+
+  it('searches once typing settles, and shows conversations and messages', async () => {
     const searches = stubServer();
     const { input } = renderSearch();
     await screen.findByRole('group', { name: 'Recent conversations' });
@@ -150,12 +153,7 @@ describe('the search', () => {
     const chips = within(screen.getByRole('group', { name: 'Show results of' })).getAllByRole(
       'button',
     );
-    expect(chips.map((chip) => chip.textContent)).toEqual([
-      'All',
-      'Agents1',
-      'Conversations1',
-      'Messages3',
-    ]);
+    expect(chips.map((chip) => chip.textContent)).toEqual(['All', 'Conversations1', 'Messages3']);
   });
 
   it('narrows the results to one kind', async () => {

@@ -1,9 +1,8 @@
-import type { Agent, AgentInput } from '@ismou-workspace/artemis-contracts';
 import {
+  conversationQueryKeys,
   searchQueryKeys,
-  useDeleteAgent,
+  useDeleteAllConversations,
   useDeleteConversation,
-  useSaveAgent,
   useUpdateConversation,
 } from '@ismou-workspace/artemis-contracts/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -11,26 +10,14 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-/** The server's answers: a conversation renamed, an agent saved, the deletions (no content). */
+/** The server's answers: a conversation renamed, the deletions (no content). */
 const GARDEN = {
   id: 'garden',
   title: 'Garden plans',
-  agentId: null,
+  isMain: false,
   updatedAt: '2026-11-02T10:00:00.000Z',
   running: false,
   unread: false,
-};
-
-const GARDENER = {
-  id: 'gardener',
-  name: 'Gardener',
-  color: 'green',
-  form: 'flower',
-  instructions: '',
-  conversationId: 'gardener-conversation',
-  running: false,
-  unread: false,
-  updatedAt: '2026-12-01T10:00:00.000Z',
 };
 
 function stubServer(body?: unknown) {
@@ -62,7 +49,7 @@ afterEach(() => {
 
 /**
  * The search palette's results are keyed under `searchQueryKeys.all`: a change of the
- * conversations or agents it may find must read them again.
+ * conversations it may find must read them again.
  */
 describe('the search results, after a change of the account', () => {
   it('reads them again once a conversation is renamed', async () => {
@@ -85,26 +72,13 @@ describe('the search results, after a change of the account', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: searchQueryKeys.all });
   });
 
-  it('reads them again once an agent is saved', async () => {
-    stubServer(GARDENER);
-    const { result, invalidate } = renderMutation(useSaveAgent);
-
-    await act(() =>
-      result.current.mutateAsync({
-        agent: GARDENER as Agent,
-        input: { name: 'Gardener', color: 'green', form: 'flower' } as AgentInput,
-      }),
-    );
-
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: searchQueryKeys.all });
-  });
-
-  it('reads them again once an agent is deleted', async () => {
+  it('reads the conversations again, and the search, once all are deleted', async () => {
     stubServer();
-    const { result, invalidate } = renderMutation(useDeleteAgent);
+    const { result, invalidate } = renderMutation(useDeleteAllConversations);
 
-    await act(() => result.current.mutateAsync('gardener'));
+    await act(() => result.current.mutateAsync());
 
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: conversationQueryKeys.all });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: searchQueryKeys.all });
   });
 });

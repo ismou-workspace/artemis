@@ -2,23 +2,29 @@ import { appPath } from '@ismou-workspace/web-kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { conversationPath } from '../../../src/app.paths';
+import { ARTEMIS_WEB_PATHS } from '../../../src/app.paths';
 import { ArtemisPanel } from '../../../src/features/assistant/artemis-panel';
 
 /**
- * The server, as the panel's hooks see it: each conversation's turn (its answer while it is
- * written), the conversations as the server keeps them, the calls the panel makes, and the
- * panel's readers, re-rendered when the server moves on.
+ * The server, as the panel's hooks see it: the main conversation (its messages as the server keeps
+ * them), each conversation's turn (its answer while it is written), the calls the panel makes, and
+ * the panel's readers, re-rendered when the server moves on.
  */
 const fake = vi.hoisted(() => ({
   mutate: vi.fn(),
   stop: vi.fn(),
-  onStarted: undefined as ((id: string) => void) | undefined,
   pending: false,
   turns: {} as Record<string, { running: boolean; answer?: unknown }>,
-  conversations: {} as Record<string, { messages: unknown[] }>,
+  conversations: {} as Record<string, { id: string; messages: Message[] }>,
   readers: new Set<() => void>(),
 }));
+
+interface Message {
+  id: string;
+  role: 'user' | 'assistant';
+  metadata: { parentId: string | null; status?: string; error?: null };
+  parts: { type: 'text'; text: string }[];
+}
 
 vi.mock('@ismou-workspace/artemis-contracts/client', async (importOriginal) => {
   const React = await import('react');
@@ -35,10 +41,11 @@ vi.mock('@ismou-workspace/artemis-contracts/client', async (importOriginal) => {
   };
   return {
     ...actual,
-    useSendTurn: (_conversationId: unknown, onStarted: (id: string) => void) => {
-      fake.onStarted = onStarted;
-      return { mutate: fake.mutate, isPending: fake.pending, error: null };
+    useMainConversation: () => {
+      useReader();
+      return { data: fake.conversations.main };
     },
+    useSendTurn: () => ({ mutate: fake.mutate, isPending: fake.pending, error: null }),
     // As the real hook: the answer is followed only while it is written. Once its stream has
     // ended, the conversation keeps it (`useConversation`) and the turn shows no answer.
     useTurn: (conversationId?: string) => {
@@ -92,7 +99,7 @@ function answer(text: string, status: 'running' | 'complete' = 'complete') {
   };
 }
 
-/** The server moves a conversation's turn on, and the panel shows it. */
+/** The server moves the main conversation's turn on, and the panel shows it. */
 function setTurn(conversationId: string, turn: { running: boolean; answer?: unknown }) {
   fake.turns[conversationId] = turn;
   act(() => {
@@ -101,14 +108,26 @@ function setTurn(conversationId: string, turn: { running: boolean; answer?: unkn
 }
 
 /**
- * The answer is written: the conversation keeps it (as the server reads it again), and the
- * turn's stream has ended, so the turn shows no answer any more.
+ * The question is answered: the main conversation keeps the question and its answer (as the server
+ * reads it again), and the turn's stream has ended, so the turn shows no answer any more.
  */
-function finish(conversationId: string, text: string) {
-  fake.conversations[conversationId] = {
-    messages: [{ id: `${conversationId}-answer`, role: 'assistant', ...answer(text) }],
+function finish(text: string) {
+  const messages = fake.conversations.main?.messages ?? [];
+  const after = messages.at(-1)?.id ?? null;
+  const question: Message = {
+    id: `question-${messages.length}`,
+    role: 'user',
+    metadata: { parentId: after },
+    parts: [{ type: 'text', text: 'A question' }],
   };
-  setTurn(conversationId, { running: false });
+  const reply: Message = {
+    id: `answer-${messages.length}`,
+    role: 'assistant',
+    metadata: { parentId: question.id, status: 'complete', error: null },
+    parts: [{ type: 'text', text }],
+  };
+  fake.conversations.main = { id: 'main', messages: [...messages, question, reply] };
+  setTurn('main', { running: false });
 }
 
 function renderPanel(props: { embedded?: boolean; onClose?: () => void } = {}) {
@@ -119,20 +138,18 @@ function renderPanel(props: { embedded?: boolean; onClose?: () => void } = {}) {
         path: '*',
         element: <ArtemisPanel open onClose={onClose} canSend embedded={props.embedded} />,
       },
-      { path: '/conversations/:conversationId', element: <p>The conversation</p> },
     ],
-    { initialEntries: ['/'] },
+    { initialEntries: ['/conversations/garden'] },
   );
   render(<RouterProvider router={router} />);
   return { router, onClose };
 }
 
-/** The person writes a question and sends it; the server accepts it as conversation `id`. */
-async function ask(text: string, id: string) {
+/** The person writes a question and sends it. */
+async function ask(text: string) {
   const input = await screen.findByRole('textbox', { name: 'Composer' });
   fireEvent.change(input, { target: { value: text } });
   fireEvent.keyDown(input, { key: 'Enter' });
-  act(() => fake.onStarted?.(id));
   return input;
 }
 
@@ -140,9 +157,8 @@ const followUp = () => screen.queryByRole('button', { name: 'Follow up' });
 
 beforeEach(() => {
   fake.turns = {};
-  fake.conversations = {};
+  fake.conversations = { main: { id: 'main', messages: [] } };
   fake.pending = false;
-  fake.onStarted = undefined;
   fake.readers.clear();
 });
 
@@ -154,31 +170,60 @@ afterEach(() => {
 });
 
 describe('the Artemis panel', () => {
-  it('sends the question as a new message, and clears the composer', async () => {
+  it('sends the question into the main conversation, and clears the composer', async () => {
     renderPanel();
 
-    const input = await ask('When is the dentist?', 'c1');
+    const input = await ask('When is the dentist?');
 
     expect(fake.mutate).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'message', parentId: null, text: 'When is the dentist?' }),
+      expect.anything(),
     );
     expect(input).toHaveProperty('value', '');
   });
 
+  it('asks after the last message of the main conversation', async () => {
+    fake.conversations.main = {
+      id: 'main',
+      messages: [
+        {
+          id: 'question-0',
+          role: 'user',
+          metadata: { parentId: null },
+          parts: [{ type: 'text', text: 'Hi' }],
+        },
+        {
+          id: 'answer-1',
+          role: 'assistant',
+          metadata: { parentId: 'question-0', status: 'complete', error: null },
+          parts: [{ type: 'text', text: 'Hello' }],
+        },
+      ],
+    };
+    renderPanel();
+
+    await ask('And tomorrow?');
+
+    expect(fake.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ parentId: 'answer-1', text: 'And tomorrow?' }),
+      expect.anything(),
+    );
+  });
+
   it('thinks while no text has come, then shows the answer as it streams, and offers Follow up once complete', async () => {
     renderPanel();
-    await ask('Hi', 'c1');
+    await ask('Hi');
 
-    setTurn('c1', { running: true, answer: answer('', 'running') });
+    setTurn('main', { running: true, answer: answer('', 'running') });
     expect(screen.getByPlaceholderText('Thinking…')).toBeTruthy();
     expect(followUp()).toBeNull();
 
-    setTurn('c1', { running: true, answer: answer('Partly', 'running') });
+    setTurn('main', { running: true, answer: answer('Partly', 'running') });
     expect(screen.getByLabelText('Artemis’s answer')).toBeTruthy();
     expect(screen.getByText('Partly')).toBeTruthy();
     expect(followUp()).toBeNull();
 
-    finish('c1', 'The dentist is on Monday.');
+    finish('The dentist is on Monday.');
     expect(await screen.findByRole('button', { name: 'Follow up' })).toBeTruthy();
     expect(screen.getByText('The dentist is on Monday.')).toBeTruthy();
     expect(screen.getByPlaceholderText('Ask Artemis anything…')).toBeTruthy();
@@ -186,78 +231,101 @@ describe('the Artemis panel', () => {
 
   it('keeps the answer card and Follow up once its stream has ended, the turn no longer holding it', async () => {
     renderPanel();
-    await ask('Hi', 'c1');
-    setTurn('c1', { running: true, answer: answer('Done.', 'running') });
+    await ask('Hi');
+    setTurn('main', { running: true, answer: answer('Done.', 'running') });
     expect(followUp()).toBeNull();
 
-    finish('c1', 'Done.');
+    finish('Done.');
 
     expect(screen.getByLabelText('Artemis’s answer')).toBeTruthy();
     expect(screen.getByText('Done.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Follow up' })).toBeTruthy();
   });
 
-  it('Follow up opens the conversation in this window, and closes the panel', async () => {
+  it('shows no card before the panel asks, even when the main conversation has an answer', () => {
+    fake.conversations.main = {
+      id: 'main',
+      messages: [
+        {
+          id: 'question-0',
+          role: 'user',
+          metadata: { parentId: null },
+          parts: [{ type: 'text', text: 'Hi' }],
+        },
+        {
+          id: 'answer-1',
+          role: 'assistant',
+          metadata: { parentId: 'question-0', status: 'complete', error: null },
+          parts: [{ type: 'text', text: 'Written on the main page' }],
+        },
+      ],
+    };
+    renderPanel();
+
+    expect(screen.queryByText('Written on the main page')).toBeNull();
+    expect(followUp()).toBeNull();
+  });
+
+  it('Follow up opens the main chat in this window, and closes the panel', async () => {
     const { router, onClose } = renderPanel();
-    await ask('Hi', 'c1');
-    finish('c1', 'Done.');
+    await ask('Hi');
+    finish('Done.');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Follow up' }));
 
-    expect(router.state.location.pathname).toBe(conversationPath('c1'));
+    expect(router.state.location.pathname).toBe(ARTEMIS_WEB_PATHS.home);
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('embedded, Follow up opens the conversation in a new tab, and keeps the host page', async () => {
+  it('embedded, Follow up opens the main chat in a new tab, and keeps the host page', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const { router, onClose } = renderPanel({ embedded: true });
-    await ask('Hi', 'c1');
-    finish('c1', 'Done.');
+    await ask('Hi');
+    finish('Done.');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Follow up' }));
 
-    expect(open).toHaveBeenCalledWith(appPath(conversationPath('c1')), '_blank', 'noopener');
-    expect(router.state.location.pathname).toBe('/');
+    expect(open).toHaveBeenCalledWith(appPath(ARTEMIS_WEB_PATHS.home), '_blank', 'noopener');
+    expect(router.state.location.pathname).toBe('/conversations/garden');
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('sending again starts a new conversation, and replaces the card of the last answer', async () => {
-    const { router } = renderPanel();
-    await ask('First?', 'c1');
-    finish('c1', 'First answer');
+  it('a new question replaces the card of the last answer, with the answer to it', async () => {
+    renderPanel();
+    await ask('First?');
+    finish('First answer');
     expect(await screen.findByText('First answer')).toBeTruthy();
 
-    await ask('Second?', 'c2');
-    // The card of the last question goes: the new conversation has no answer yet.
+    await ask('Second?');
+    // The card of the last question goes until its answer comes.
     expect(screen.queryByText('First answer')).toBeNull();
     expect(fake.mutate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ text: 'Second?', parentId: null }),
+      expect.objectContaining({ text: 'Second?', parentId: 'answer-0' }),
+      expect.anything(),
     );
 
-    finish('c2', 'Second answer');
+    finish('Second answer');
     expect(await screen.findByText('Second answer')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Follow up' }));
-    expect(router.state.location.pathname).toBe(conversationPath('c2'));
   });
 
   it('a refused question keeps the card of the last answer, and its Follow up', async () => {
     const { router } = renderPanel();
-    await ask('First?', 'c1');
-    finish('c1', 'First answer');
+    await ask('First?');
+    finish('First answer');
     expect(await screen.findByText('First answer')).toBeTruthy();
 
-    // The server refuses the next question: no conversation is accepted (`onStarted` never runs).
-    const input = await screen.findByRole('textbox', { name: 'Composer' });
-    fireEvent.change(input, { target: { value: 'Second?' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
+    // The server refuses the next question: its stream never starts.
+    fake.mutate.mockImplementationOnce((_input: unknown, options?: { onError?: () => void }) =>
+      options?.onError?.(),
+    );
+    await ask('Second?');
 
-    expect(fake.mutate).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Second?' }));
     expect(screen.getByText('First answer')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Follow up' }));
-    expect(router.state.location.pathname).toBe(conversationPath('c1'));
+    expect(router.state.location.pathname).toBe(ARTEMIS_WEB_PATHS.home);
   });
 
-  it('while the first question is being accepted, the send is held and nothing is stopped', async () => {
+  it('while the question is being accepted, the send is held and nothing is stopped', async () => {
     fake.pending = true;
     renderPanel();
 
@@ -266,6 +334,16 @@ describe('the Artemis panel', () => {
     expect(input).toHaveProperty('disabled', true);
     expect(input.getAttribute('data-running')).toBe('false');
     expect(fake.stop).not.toHaveBeenCalled();
+  });
+
+  it('is disabled while the main conversation is writing an answer', async () => {
+    renderPanel();
+    setTurn('main', { running: true, answer: answer('', 'running') });
+
+    const input = await screen.findByRole('textbox', { name: 'Composer' });
+
+    expect(input).toHaveProperty('disabled', true);
+    expect(input.getAttribute('data-running')).toBe('true');
   });
 
   it('closes on Escape', async () => {

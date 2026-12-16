@@ -12,61 +12,11 @@ export const fr: Translation<ArtemisMessages> = {
     askArtemis: 'Demander à Artemis',
     backToArtemis: 'Revenir à Artemis',
   },
-  agents: {
-    section: 'Agents',
-    new: 'Nouvel agent',
-    full: (max: number) => `Un compte détient ${max} agents au maximum : supprimez-en un d’abord.`,
-    none: 'Vos agents s’afficheront ici.',
-    running: 'Rédige une réponse',
+  chats: {
+    section: 'Chats secondaires',
+    new: 'Nouveau chat',
+    none: 'Les chats que vous ouvrez à côté s’afficheront ici.',
     unread: 'Nouvelle réponse',
-    placeholder: (name: string) => `Écrire à ${name}`,
-    loadFailed: 'Les agents n’ont pas pu être chargés',
-    notFound: 'Agent introuvable',
-    notFoundDescription: 'Il a été supprimé, ou vous n’y avez pas accès.',
-    back: 'Revenir à Artemis',
-    emptyTitle: 'Aucun agent pour l’instant',
-    emptyDescription:
-      'Un agent est un assistant à part : un nom, une couleur, une forme, et sa conversation avec vous.',
-    form: {
-      createTitle: 'Nouvel agent',
-      editTitle: 'Modifier l’agent',
-      description:
-        'Son nom, sa couleur et sa forme, puis ce qu’on lui demande d’être et de faire. Sa conversation reste telle quelle.',
-      name: 'Nom',
-      invalidName: (max: number) => `Donnez-lui un nom de 1 à ${max} caractères.`,
-      next: 'Suivant',
-      back: 'Retour',
-      instructions: 'Instructions',
-      instructionsHint:
-        'Données à chaque message de sa conversation : son rôle, son ton, ce qu’il fait ou évite.',
-      invalidInstructions: (max: number) => `Gardez les instructions à ${max} caractères au plus.`,
-      color: 'Couleur',
-      colors: {
-        blue: 'Bleu',
-        cyan: 'Turquoise',
-        green: 'Vert',
-        violet: 'Violet',
-        yellow: 'Jaune',
-        orange: 'Orange',
-        red: 'Rouge',
-      },
-      form: 'Forme',
-      forms: {
-        blob: 'Blob',
-        round: 'Rond',
-        squircle: 'Squircle',
-        flower: 'Fleur',
-        star: 'Étoile',
-        cloud: 'Nuage',
-      },
-      failed: 'L’agent n’a pas pu être enregistré',
-    },
-    delete: {
-      title: (name: string) => `Supprimer « ${name} » ?`,
-      description:
-        'L’agent et sa conversation, ainsi que leurs fichiers, seront définitivement supprimés.',
-      failed: 'L’agent n’a pas pu être supprimé',
-    },
   },
   assistant: {
     placeholder: 'Demandez ce que vous voulez à Artemis…',
@@ -76,11 +26,7 @@ export const fr: Translation<ArtemisMessages> = {
   },
   conversations: {
     untitled: 'Nouvelle conversation',
-    notFound: 'Conversation introuvable',
-    notFoundDescription: 'Elle a été supprimée, ou vous n’y avez pas accès.',
-    startNew: 'Revenir à Artemis',
     loadFailed: 'La conversation n’a pas pu être chargée',
-    followUpPlaceholder: 'Poursuivre la conversation…',
     rename: {
       title: 'Renommer la conversation',
       name: 'Nom',
@@ -215,7 +161,6 @@ export const fr: Translation<ArtemisMessages> = {
   },
   search: {
     placeholder: 'Rechercher dans Artemis',
-    agents: 'Agents',
     conversations: 'Conversations',
     messages: 'Messages',
     recent: 'Conversations récentes',
@@ -226,6 +171,7 @@ export const fr: Translation<ArtemisMessages> = {
     tabs: {
       memory: 'Mémoire',
       skills: 'Compétences',
+      conversations: 'Conversations',
       administration: 'Administration',
     },
     memory: {
@@ -267,6 +213,17 @@ export const fr: Translation<ArtemisMessages> = {
       uploadFailed: 'La compétence n’a pas pu être ajoutée',
       updateFailed: 'La compétence n’a pas pu être modifiée',
       removeFailed: 'La compétence n’a pas pu être supprimée',
+    },
+    conversations: {
+      title: 'Supprimer toutes les conversations',
+      description:
+        'Chaque conversation sera définitivement supprimée, avec ses fichiers et ce qu’Artemis en a retenu. La conversation principale repart vide.',
+      open: 'Supprimer toutes les conversations',
+      dialogTitle: 'Supprimer toutes les conversations ?',
+      dialogDescription:
+        'Votre conversation principale et toutes vos conversations secondaires seront définitivement supprimées. Ceci est irréversible.',
+      confirm: 'Tout supprimer',
+      failed: 'Les conversations n’ont pas pu être supprimées',
     },
     forgetAll: {
       sectionTitle: 'Tout oublier',

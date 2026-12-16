@@ -1,6 +1,5 @@
 import { useAppSession } from '@ismou-workspace/app-react';
 import type {
-  Agent,
   ConversationSummary,
   MessageResult,
   SearchKind,
@@ -21,14 +20,12 @@ import {
   ChatCircleIcon,
   ChatsCircleIcon,
   PencilSimpleIcon,
-  RobotIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useMatch, useNavigate } from 'react-router';
-import { ARTEMIS_WEB_PATHS, agentPath, conversationPath, messagePath } from '../../app.paths';
+import { ARTEMIS_WEB_PATHS, conversationPath, messagePath } from '../../app.paths';
 import { useMessages } from '../../translations';
-import { AgentMascot } from '../agents/agent-mascot';
 import { DeleteConversationDialog } from '../conversations/delete-conversation-dialog';
 import { RenameConversationDialog } from '../conversations/rename-conversation-dialog';
 
@@ -82,10 +79,9 @@ function groupOf<Kind extends SearchKind>(results: SearchResults | undefined, ki
 type Opened = { action: 'rename' | 'delete'; conversation: ConversationSummary } | undefined;
 
 /**
- * Search across the account, from the sidebar: its agents (by their name), its Artemis
- * conversations (by their title, renamed or deleted from their row) and their messages. With no
- * query, the agents and the latest conversations. An agent opens its chat, a conversation its
- * page, a message its conversation at that message.
+ * Search across the account, from the sidebar: its conversations (by their title, renamed or
+ * deleted from their row) and their messages. With no query, the latest conversations. The main
+ * conversation opens the home page, a side one its page, a message its conversation at that message.
  */
 export function ArtemisSearch() {
   const t = useMessages();
@@ -100,14 +96,6 @@ export function ArtemisSearch() {
   const { results, settled, loading } = useSearch(query, searching ? filter : undefined, open);
   const data = results.data;
 
-  const agentItem = (agent: Agent): SearchPaletteItem => ({
-    id: agent.id,
-    title: agent.name,
-    media: <AgentMascot look={agent} size={MEDIA_SIZE} thinking={agent.running} />,
-    details: [activityDate(agent.updatedAt)],
-    onSelect: () => navigate(agentPath(agent.id)),
-  });
-
   const conversationItem = (conversation: ConversationSummary): SearchPaletteItem => ({
     id: conversation.id,
     title: conversation.title ?? t.conversations.untitled,
@@ -117,22 +105,25 @@ export function ArtemisSearch() {
       </IconMark>
     ),
     details: [activityDate(conversation.updatedAt)],
-    onSelect: () => navigate(conversationPath(conversation.id)),
-    actions: [
-      {
-        id: 'rename',
-        label: t.common.rename,
-        icon: <PencilSimpleIcon />,
-        onSelect: () => setOpened({ action: 'rename', conversation }),
-      },
-      {
-        id: 'delete',
-        label: t.common.delete,
-        icon: <TrashIcon />,
-        destructive: true,
-        onSelect: () => setOpened({ action: 'delete', conversation }),
-      },
-    ],
+    onSelect: () =>
+      navigate(conversation.isMain ? ARTEMIS_WEB_PATHS.home : conversationPath(conversation.id)),
+    actions: conversation.isMain
+      ? []
+      : [
+          {
+            id: 'rename',
+            label: t.common.rename,
+            icon: <PencilSimpleIcon />,
+            onSelect: () => setOpened({ action: 'rename', conversation }),
+          },
+          {
+            id: 'delete',
+            label: t.common.delete,
+            icon: <TrashIcon />,
+            destructive: true,
+            onSelect: () => setOpened({ action: 'delete', conversation }),
+          },
+        ],
   });
 
   const messageItem = (message: MessageResult): SearchPaletteItem => ({
@@ -143,18 +134,12 @@ export function ArtemisSearch() {
     onSelect: () => navigate(messagePath(message.conversation.id, message.id)),
   });
 
-  const agents = groupOf(data, 'agents');
   const conversations = groupOf(data, 'conversations');
   const messages = groupOf(data, 'messages');
   let groups: SearchPaletteGroup[];
   let filters: SearchPaletteFilter[] | undefined;
   if (settled === '') {
     groups = [
-      {
-        id: 'agents',
-        label: t.search.agents,
-        items: (agents?.items ?? []).map(agentItem),
-      },
       {
         id: 'recent',
         label: t.search.recent,
@@ -163,11 +148,6 @@ export function ArtemisSearch() {
     ];
   } else {
     groups = [
-      {
-        id: 'agents',
-        label: t.search.agents,
-        items: (agents?.items ?? []).map(agentItem),
-      },
       {
         id: 'conversations',
         label: t.search.conversations,
@@ -180,7 +160,6 @@ export function ArtemisSearch() {
       },
     ];
     filters = [
-      { id: 'agents', label: t.search.agents, icon: <RobotIcon />, count: agents?.total },
       {
         id: 'conversations',
         label: t.search.conversations,

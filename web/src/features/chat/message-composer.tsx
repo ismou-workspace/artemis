@@ -70,8 +70,6 @@ function useRefusal(attachments: readonly PendingAttachment[]): string | undefin
 export interface MessageComposerProps {
   attachments: Attachments;
   entities: EntityAttachments;
-  /** The agent the message is for, named to the dictation's transcription; none for Artemis. */
-  agentId?: string;
   /** Each new value puts the focus in the text (the panel opening). */
   focusRequest?: number;
   /**
@@ -103,7 +101,6 @@ export interface MessageComposerProps {
 export function MessageComposer({
   attachments,
   entities,
-  agentId,
   focusRequest,
   layout = 'stacked',
   icon,
@@ -130,14 +127,14 @@ export function MessageComposer({
     () =>
       canDictate
         ? {
-            transcribe: (audio) => transcribe(audio, agentId),
+            transcribe,
             onError: (error) =>
               toast.error(t.dictationFailed, {
                 description: error instanceof Error ? error.message : undefined,
               }),
           }
         : undefined,
-    [agentId, canDictate, t.dictationFailed],
+    [canDictate, t.dictationFailed],
   );
 
   function submit() {
