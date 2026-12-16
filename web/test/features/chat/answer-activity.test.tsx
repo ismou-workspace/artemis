@@ -1,5 +1,5 @@
 import { ARTEMIS_METADATA_KEY } from '@ismou-workspace/artemis-contracts';
-import type { ActivityPart } from '@ismou-workspace/artemis-contracts/client';
+import type { ActivityPart, Segment } from '@ismou-workspace/artemis-contracts/client';
 import { createQueryClient } from '@ismou-workspace/web-kit';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render as renderPage, screen, within } from '@testing-library/react';
@@ -57,6 +57,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** A run of steps, as the answer's segments hold them. */
+const steps = (...parts: ActivityPart[]): Segment => ({ kind: 'activity', start: 0, parts });
+
+const noSources = new Map();
+const noFiles = new Map();
+
 describe('the steps of an answer', () => {
   it('lists them in a dialog titled Steps, each thought with its length', () => {
     vi.setSystemTime(START + 600_000);
@@ -64,7 +70,9 @@ describe('the steps of an answer', () => {
       <StepsDialog
         open
         onOpenChange={() => {}}
-        steps={[thought(1, 5), search(5, 92)]}
+        segments={[steps(thought(1, 5), search(5, 92))]}
+        sources={noSources}
+        files={noFiles}
         active={false}
       />,
     );
@@ -74,9 +82,60 @@ describe('the steps of an answer', () => {
     expect(within(dialog).getByText('Searched “Analytical Engine”')).toBeTruthy();
   });
 
+  it('shows the texts and what was sent meanwhile between the steps, in order', () => {
+    render(
+      <StepsDialog
+        open
+        onOpenChange={() => {}}
+        segments={[
+          steps(thought(1, 5)),
+          { kind: 'text', start: 1, text: 'Looking it up.' },
+          steps(search(5, 92)),
+          {
+            kind: 'steer',
+            start: 2,
+            data: {
+              text: 'And the roses',
+              fileIds: [],
+              entities: [],
+              at: '2026-12-06T10:00:10.000Z',
+            },
+          },
+          steps(thought(10, 12)),
+          { kind: 'text', start: 3, text: 'Here is the answer.' },
+        ]}
+        sources={noSources}
+        files={noFiles}
+        active={false}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Steps' });
+    const order = Array.from(
+      dialog.querySelectorAll(
+        '[data-slot="chat-activity-step"], [data-slot="chat-reply"], [data-slot="chat-bubble"]',
+      ),
+    ).map((element) => element.textContent);
+    expect(order).toEqual([
+      expect.stringContaining('Which engine?'),
+      'Looking it up.',
+      expect.stringContaining('Searched “Analytical Engine”'),
+      'And the roses',
+      expect.stringContaining('Which engine?'),
+      'Here is the answer.',
+    ]);
+  });
+
   it('shows nothing while closed', () => {
     render(
-      <StepsDialog open={false} onOpenChange={() => {}} steps={[search(1, 2)]} active={false} />,
+      <StepsDialog
+        open={false}
+        onOpenChange={() => {}}
+        segments={[steps(search(1, 2))]}
+        sources={noSources}
+        files={noFiles}
+        active={false}
+      />,
     );
 
     expect(screen.queryByRole('dialog')).toBeNull();

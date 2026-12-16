@@ -172,7 +172,14 @@ export function AssistantMessageView({
           <ErrorAlert title={t.answerFailed} error={new Error(metadata?.error ?? t.unknownError)} />
         )}
       </ChatMessage>
-      <StepsDialog open={stepsOpen} onOpenChange={setStepsOpen} steps={steps} active={running} />
+      <StepsDialog
+        open={stepsOpen}
+        onOpenChange={setStepsOpen}
+        segments={segments}
+        sources={sources}
+        files={files}
+        active={running}
+      />
     </>
   );
 }
