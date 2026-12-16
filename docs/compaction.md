@@ -1,6 +1,6 @@
 # Compaction of conversations: design and status
 
-A conversation with Artemis, or with one of its agents, grows without bound: every request resends the whole path from the root (`historyFor`, `api/src/modules/chat/conversation-history.ts`). This draft says how the model's view of a long conversation is kept small while every past event stays recoverable. The UI keeps every message; only what Melious is sent is compacted. Stored messages are never edited.
+A conversation with Artemis, the main one or a side one, grows without bound: every request resends the whole path from the root (`historyFor`, `api/src/modules/chat/conversation-history.ts`). This draft says how the model's view of a long conversation is kept small while every past event stays recoverable. The UI keeps every message; only what Melious is sent is compacted. Stored messages are never edited.
 
 Status: implemented in 0.10, with the departures listed in §11. The prompt of §4.7 is the one shipped (`COMPACTOR_PROMPT`), and it has not yet been checked on real conversations (§9).
 
@@ -96,7 +96,7 @@ For each request, in order:
 2. The first kept person message gets a `<conversation_memory>` block **rendered at request time** and not stored in the message (text in §4.7). It holds the `small` summaries of the path's most recent `VISIBLE` (default 3) chunks, each with its id and turn range, and one line saying how to reach the rest. The block changes only when a chunk is created, so the prompt cache stays valid between compactions.
 3. The kept messages, verbatim, with old tool results cleared (§4.1).
 
-**Sent-state requirement.** The memory profile, agent block, entity types and page are sent whole in a conversation's first message and as diffs afterwards. After a cut, the message that carried the base is no longer sent, so the diffs would describe a state the model never saw. Recommended fix: the first kept person message is re-sent with all its blocks in full, at request time. Its stored record is unchanged. This is decision 2 in §6.
+**Sent-state requirement.** The memory profile, entity types and page are sent whole in a conversation's first message and as diffs afterwards; the persona is sent whole whenever its text changes. After a cut, the message that carried the base is no longer sent, so the diffs would describe a state the model never saw. Recommended fix: the first kept person message is re-sent with all its blocks in full, at request time. Its stored record is unchanged. This is decision 2 in §6.
 
 ### 4.6 Tools
 
@@ -250,7 +250,7 @@ A rough per-turn comparison, for one conversation of N turns:
 3. **Add `search_turns` / `read_turns`?** **Recommended: yes**, because summaries are lossy and the exact-text case is common (IDs, quotes, error messages).
 4. **Trigger.** Cost and quality are the reasons, not the window. **Recommended: 60k**, with `KEEP` 15k, both to tune by measurement. If the window turns out to be the real constraint, set `TRIGGER` near it and the design still holds.
    4b. **Asynchronous job (§4.10).** **Recommended: yes**, as described. The cut is fixed when the job is scheduled, and messages leave the context only when their chunk is `ready`.
-5. **Chunks per conversation of agents and Artemis alike?** **Recommended: yes**, the same mechanism for both.
+5. **Chunks per conversation, the main one and side ones alike?** **Recommended: yes**, the same mechanism for both.
 6. **Summary language.** **Recommended: the person's language**, per the prompt.
 
 ## 7. Testing
