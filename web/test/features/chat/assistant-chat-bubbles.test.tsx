@@ -97,6 +97,16 @@ describe('an answer of Artemis', () => {
     expect(bubbles[1]?.textContent).toContain('And keep the soil moist.');
   });
 
+  it('rounds every bubble of an answer alike, no corner cut square', () => {
+    const { container } = renderInClient(
+      answerView(answerOf('Water it on Monday.\n\nAnd keep the soil moist.')),
+    );
+
+    for (const bubble of replyBubbles(container)) {
+      expect(bubble.className).not.toMatch(/rounded-(tl|tr|bl|br)-/);
+    }
+  });
+
   it('shows what the person wrote in a bubble of its own', () => {
     const message = {
       id: 'question',

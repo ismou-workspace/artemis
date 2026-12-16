@@ -10,12 +10,12 @@ import {
 import {
   AttachmentChip,
   Caption,
+  ChatBubble,
   ChatMessage,
   ChatReply,
   ChatTyping,
   ContextMenu,
   type ContextMenuAction,
-  cn,
   ErrorAlert,
   Inline,
   useCopy,
@@ -24,7 +24,7 @@ import { ArrowClockwiseIcon, CopyIcon, ListBulletsIcon } from '@phosphor-icons/r
 import { useMemo, useState } from 'react';
 import { useMessages } from '../../translations';
 import { StepsDialog } from './answer-activity';
-import { type AnswerBubble, answerBubbles } from './answer-bubbles';
+import { type AnswerItem, answerItemsOf } from './answer-items';
 import { AnswerMarkdown } from './answer-markdown';
 import { ChangeConfirmation } from './change-confirmation';
 import { versionsAction } from './message-versions';
@@ -39,11 +39,6 @@ export interface AssistantMessageViewProps {
   message: ArtemisUIMessage;
   /** Opened from the search: marked for a moment. */
   focused?: boolean;
-  /**
-   * Not the turn's first message: its bubbles follow the assistant's before them, so their top corner
-   * on the start side is tight, as a stack of messages reads.
-   */
-  continues?: boolean;
   /** An answer is being written in the conversation: nothing may change meanwhile. */
   busy: boolean;
   onRetry: () => void;
@@ -59,7 +54,6 @@ export function AssistantMessageView({
   conversationId,
   message,
   focused = false,
-  continues = false,
   busy,
   onRetry,
   onSelectVersion,
@@ -78,11 +72,7 @@ export function AssistantMessageView({
     () => segments.flatMap((segment) => (segment.kind === 'activity' ? segment.parts : [])),
     [segments],
   );
-  const bubbles = useMemo(
-    () =>
-      segments.flatMap((segment) => (segment.kind === 'text' ? answerBubbles(segment.text) : [])),
-    [segments],
-  );
+  const items = useMemo(() => answerItemsOf(segments, running), [segments, running]);
   const text = textOf(parts);
   const confirmations = running ? confirmationsOf(parts) : [];
 
@@ -121,33 +111,34 @@ export function AssistantMessageView({
     ...(versions ? [versions] : []),
   ];
 
-  // While the answer runs, a message arrives whole: only its finished paragraphs and blocks show,
-  // and a typing bubble trails them until the run ends. That bubble stays mounted through the run
-  // (a new one only where a paragraph starts), so it never appears twice.
-  const finished = running ? bubbles.filter((bubble) => bubble.complete) : bubbles;
-  const replies: (AnswerBubble | null)[] = running ? [...finished, null] : finished;
+  // While the answer runs, a message arrives whole: only its finished paragraphs and blocks show
+  // (see `answerItemsOf`), and a typing bubble trails them until the run ends. That bubble stays
+  // mounted through the run (a new one only where a paragraph starts), so it never appears twice.
+  const replies = items.filter((item) => item.kind === 'reply').length;
+  const shown: AnswerItem[] = running
+    ? [...items, { kind: 'reply', key: `reply-${replies}`, bubble: null }]
+    : items;
 
   return (
     <>
       <ChatMessage author="assistant" data-message-id={message.id} highlighted={focused}>
-        {replies.map((bubble, index) => {
+        {shown.map((item, index) => {
+          if (item.kind === 'steer') {
+            return <ChatBubble key={item.key}>{item.text}</ChatBubble>;
+          }
+          const { bubble } = item;
           // Cards (pictures found, products) are drawn as they are: a card has no bubble around it.
           if (bubble?.kind === 'block' && bubble.block === 'card') {
             return (
-              <div key={`bubble-${index}`} className="motion-safe:animate-crossfade">
+              <div key={item.key} className="motion-safe:animate-crossfade">
                 <AnswerMarkdown text={bubble.markdown} sources={sources} files={files} />
               </div>
             );
           }
           return (
-            <ContextMenu key={`bubble-${index}`} label={t.answerActions} actions={actions}>
+            <ContextMenu key={item.key} label={t.answerActions} actions={actions}>
               <ChatReply
                 tabIndex={actions.length > 0 ? 0 : undefined}
-                className={cn(
-                  // A bubble that follows another of the answer's: its top corner on the start side
-                  // is tight, so the stack reads as one.
-                  (continues || index > 0) && 'rounded-tl-sm',
-                )}
                 style={running && index > 0 ? { animationDelay: `${STAGGER_MS}ms` } : undefined}
               >
                 {bubble === null ? (

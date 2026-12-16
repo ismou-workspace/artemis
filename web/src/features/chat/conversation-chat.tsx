@@ -229,7 +229,6 @@ export function ConversationChat({
                     conversationId={conversationId}
                     message={message}
                     focused={message.id === focused}
-                    continues={turn[0] !== message}
                     busy={busy || !canSend}
                     onSelectVersion={showVersion}
                     onRetry={() => start({ kind: 'retry', messageId: message.id })}
