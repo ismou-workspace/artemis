@@ -9,6 +9,7 @@ import {
   SidebarNavItem,
   SidebarNavNote,
   SidebarNavSection,
+  Spinner,
   UnreadDot,
 } from '@ismou-workspace/ui';
 import { ChatCircleIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
@@ -29,7 +30,10 @@ interface SideChatItemProps {
   onOpen: (opened: Opened) => void;
 }
 
-/** A side chat of the sidebar: Artemis's mascot (thinking while it writes), its title, its menu. */
+/**
+ * A side chat of the sidebar: its title as text, a spinner while its answer is written, an unread dot
+ * once a finished answer is not read yet, and its menu.
+ */
 function SideChatItem({ chat, active, onOpen }: SideChatItemProps) {
   const t = useMessages();
   const title = chat.title ?? t.conversations.untitled;
@@ -48,18 +52,20 @@ function SideChatItem({ chat, active, onOpen }: SideChatItemProps) {
       onSelect: () => onOpen({ action: 'delete', conversation: chat }),
     },
   ];
-  // Only a finished, unread answer gets a dot: a running one shows the mascot thinking.
-  const unread = !chat.running && chat.unread;
+  // A running answer shows a spinner; only a finished, unread one gets a dot.
+  const status = chat.running
+    ? { badge: <Spinner className="size-3.5" />, label: t.chats.running }
+    : chat.unread
+      ? { badge: <UnreadDot />, label: t.chats.unread }
+      : undefined;
   return (
     <EntityMenu label={t.common.actionsFor(title)} actions={actions}>
       <SidebarNavItem
         asChild
         active={active}
-        iconSize="large"
-        icon={<ArtemisMascot size={28} thinking={chat.running} />}
         action={<EntityMenuButton size="icon-xs" />}
-        badge={unread ? <UnreadDot /> : undefined}
-        badgeLabel={unread ? t.chats.unread : undefined}
+        badge={status?.badge}
+        badgeLabel={status?.label}
       >
         <Link to={conversationPath(chat.id)}>
           <span className="truncate">{title}</span>
@@ -108,6 +114,8 @@ export function ChatsNavigation({ artemisThinking }: ChatsNavigationProps) {
         </SidebarNavSection>
         <SidebarNavSection
           label={t.chats.section}
+          collapsible
+          defaultExpanded={false}
           action={
             <Button
               variant="ghost"

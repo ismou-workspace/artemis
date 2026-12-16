@@ -17,6 +17,7 @@ export const fr: Translation<ArtemisMessages> = {
     new: 'Nouveau chat',
     none: 'Les chats que vous ouvrez à côté s’afficheront ici.',
     unread: 'Nouvelle réponse',
+    running: 'Artemis répond',
   },
   assistant: {
     placeholder: 'Demandez ce que vous voulez à Artemis…',

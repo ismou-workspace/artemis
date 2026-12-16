@@ -20,6 +20,7 @@ export const en = {
     new: 'New chat',
     none: 'The chats you start on the side show here.',
     unread: 'New answer',
+    running: 'Artemis is answering',
   },
   assistant: {
     placeholder: 'Ask Artemis anything…',

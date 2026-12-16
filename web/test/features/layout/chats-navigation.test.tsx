@@ -42,6 +42,11 @@ function renderNavigation(path = '/') {
   return router;
 }
 
+/** Opens the side chats section, folded by default. */
+async function openSideChats() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Side chats' }));
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -58,9 +63,23 @@ describe('the chats in the sidebar', () => {
     expect(router.state.location.pathname).toBe('/');
   });
 
+  it('folds the side chats by default: none of them shows until the section opens', async () => {
+    stubServer([chat('main', null, true), chat('garden', 'Garden plans')]);
+    renderNavigation();
+
+    const toggle = await screen.findByRole('button', { name: 'Side chats' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('link', { name: /Garden plans/ })).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(await screen.findByRole('link', { name: /Garden plans/ })).toBeTruthy();
+  });
+
   it('lists the side chats, the main chat not among them', async () => {
     stubServer([chat('main', null, true), chat('garden', 'Garden plans'), chat('cook', null)]);
     const router = renderNavigation();
+    await openSideChats();
 
     const garden = await screen.findByRole('link', { name: /Garden plans/ });
     expect(screen.getByRole('link', { name: /New conversation/ })).toBeTruthy();
@@ -75,14 +94,15 @@ describe('the chats in the sidebar', () => {
   it('shows a note while there is no side chat', async () => {
     stubServer([chat('main', null, true)]);
     renderNavigation();
+    await openSideChats();
 
     expect(await screen.findByText('The chats you start on the side show here.')).toBeTruthy();
   });
 
-  it('starts a new side chat under a new id from the + button', async () => {
+  it('starts a new side chat under a new id from the + button, folded or not', async () => {
     stubServer([chat('main', null, true)]);
     const router = renderNavigation();
-    await screen.findByText('The chats you start on the side show here.');
+    await screen.findByRole('button', { name: 'Side chats' });
 
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
 
@@ -91,9 +111,18 @@ describe('the chats in the sidebar', () => {
     );
   });
 
+  it('names the spinner of a side chat whose answer is written', async () => {
+    stubServer([chat('main', null, true), { ...chat('garden', 'Garden plans'), running: true }]);
+    renderNavigation();
+    await openSideChats();
+
+    expect(await screen.findByText('Artemis is answering')).toBeTruthy();
+  });
+
   it('asks for confirmation before deleting a side chat from its menu', async () => {
     stubServer([chat('main', null, true), chat('garden', 'Garden plans')]);
     renderNavigation('/conversations/garden');
+    await openSideChats();
     const row = await screen.findByRole('link', { name: /Garden plans/ });
 
     fireEvent.click(
