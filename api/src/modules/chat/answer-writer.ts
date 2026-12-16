@@ -326,7 +326,7 @@ export function createAnswerWriter({
       const content: AnswerContent = { steps: [] };
       const save = (status: AnswerRecord['status'], error: string | null) =>
         messages.updateAnswer(answer.id, { status, error, content });
-      const named = job.names ? naming.name(job, handle.emit) : Promise.resolve();
+      const named = job.names ? naming.name(job, handle) : Promise.resolve();
       const parts: AssistantPart[] = [];
       let end: AnswerEnd = { status: 'complete', error: null };
       let streaming: Streaming | undefined;

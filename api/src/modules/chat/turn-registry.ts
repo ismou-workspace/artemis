@@ -121,6 +121,9 @@ function followTurn(turn: RunningTurn, signal: AbortSignal): AsyncGenerator<Turn
           yield event;
           if (event.type === 'end') return;
         }
+        // Events may have come while the reader took the last ones: they are read before waiting,
+        // since a wake-up sent meanwhile is gone.
+        if (turn.events.length !== next) continue;
         await new Promise<void>((resolve) => {
           const wake = () => {
             signal.removeEventListener('abort', wake);

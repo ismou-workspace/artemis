@@ -26,18 +26,23 @@ export function createConversationNaming({
   logger,
 }: ConversationNamingOptions) {
   return {
-    /** Names the conversation, and tells the pages following the answer. */
-    async name(job: Job, emit: TurnHandle['emit']): Promise<void> {
+    /**
+     * Names the conversation, and tells the pages following the answer. Stopping the answer stops
+     * the naming too: the answer's end waits for it.
+     */
+    async name(job: Job, { emit, signal }: Pick<TurnHandle, 'emit' | 'signal'>): Promise<void> {
       const { text, attachments } = job.person.content;
       let title: string | undefined;
       if (text) {
         title = await melious
-          .title(job.apiKey, text, AbortSignal.timeout(TITLE_TIMEOUT_MS))
+          .title(job.apiKey, text, AbortSignal.any([signal, AbortSignal.timeout(TITLE_TIMEOUT_MS)]))
           .catch((error: unknown) => {
-            logger.warn(
-              { err: error, conversationId: job.conversation.id },
-              'Melious gave no title.',
-            );
+            if (!signal.aborted) {
+              logger.warn(
+                { err: error, conversationId: job.conversation.id },
+                'Melious gave no title.',
+              );
+            }
             return undefined;
           });
       }
