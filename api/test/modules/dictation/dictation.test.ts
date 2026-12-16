@@ -12,10 +12,9 @@ const recording = (bytes = 'voice') => new File([bytes], 'dictation.webm', { typ
 function setup(melious = true) {
   const test = createArtemisTest({ services: { melious } });
   const ada = test.signedIn();
-  const dictate = (audio: File | undefined, locale?: string, agentId?: string) => {
+  const dictate = (audio: File | undefined, agentId?: string) => {
     const form = new FormData();
     if (audio) form.set('audio', audio);
-    if (locale) form.set('locale', locale);
     if (agentId) form.set('agentId', agentId);
     return test.app.request(ARTEMIS_API_PATHS.transcriptions, {
       method: 'POST',
@@ -27,17 +26,17 @@ function setup(melious = true) {
 }
 
 describe('dictation', () => {
-  it('transcribes through Melious, with the selected language and a prompt naming Artemis', async () => {
+  it('transcribes through Melious, its language left to Whisper, with a prompt naming Artemis', async () => {
     const { test, dictate } = setup();
 
-    const response = await dictate(recording(), 'fr');
+    const response = await dictate(recording());
     expect(response.status).toBe(200);
     expect((await response.json()) as Transcription).toEqual({ text: 'Hello Artemis.' });
 
     const [sent] = test.melious.transcriptions;
     expect(sent?.authorization).toBe('Bearer melious-test-key-1234');
     expect(sent?.form.get('model')).toBe('whisper-large-v3');
-    expect(sent?.form.get('language')).toBe('fr');
+    expect(sent?.form.has('language')).toBe(false);
     expect(sent?.form.get('prompt')).toBe('Ada Lovelace to Artemis through Ismou Workspace.');
     expect((sent?.form.get('file') as File | undefined)?.name).toBe('dictation.webm');
   });
@@ -53,7 +52,7 @@ describe('dictation', () => {
       })
     ).json()) as { id: string };
 
-    expect((await dictate(recording(), 'en', agent.id)).status).toBe(200);
+    expect((await dictate(recording(), agent.id)).status).toBe(200);
     expect(test.melious.transcriptions[0]?.form.get('prompt')).toBe(
       'Ada Lovelace to Planner through Ismou Workspace.',
     );
@@ -70,15 +69,13 @@ describe('dictation', () => {
       })
     ).json()) as { id: string };
 
-    expect((await dictate(recording(), 'en', agent.id)).status).toBe(404);
+    expect((await dictate(recording(), agent.id)).status).toBe(404);
     expect(test.melious.transcriptions).toHaveLength(0);
   });
 
-  it('uses the default language for invalid locales and rejects missing or oversized recordings', async () => {
-    const { test, dictate } = setup();
+  it('rejects missing or oversized recordings', async () => {
+    const { dictate } = setup();
 
-    await dictate(recording(), 'klingon');
-    expect(test.melious.transcriptions[0]?.form.get('language')).toBe('en');
     expect((await dictate(undefined)).status).toBe(400);
     expect((await dictate(recording(''))).status).toBe(400);
     expect((await dictate(recording('a'.repeat(MAX_DICTATION_BYTES + 1)))).status).toBe(413);

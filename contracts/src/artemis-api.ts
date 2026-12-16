@@ -48,10 +48,10 @@ export const ARTEMIS_API_PATHS = {
   /** PUT `BranchSelection` → `Conversation`: shows another version of a message. */
   branch: '/api/conversations/:conversationId/branch',
   /**
-   * GET → `CompactionGroup[]`: the compacted spans of the version shown, for an administrator with
-   * developer mode on (403 otherwise).
+   * GET → `ConversationCompaction`: the compaction of the version shown (its status, its budget and
+   * its compacted spans), for an administrator with developer mode on (403 otherwise).
    */
-  compactions: '/api/conversations/:conversationId/compactions',
+  compaction: '/api/conversations/:conversationId/compaction',
   /** POST multipart (`file`) → `ConversationFile`: a file to attach to the next message. */
   files: '/api/files',
   /** GET → the file's content: an attachment, or a file the assistant made. */
@@ -452,6 +452,49 @@ export const CompactionGroupSchema = z.object({
 });
 
 export type CompactionGroup = z.infer<typeof CompactionGroupSchema>;
+
+/**
+ * What the next request of a version weighs, as compaction counts it: estimated from the text, so
+ * it is the figure the trigger is compared with, not the provider's count.
+ */
+export const CompactionBudgetSchema = z.object({
+  /** The prompt of the next request: its kept turns, the summaries shown, and the overhead. */
+  tokens: z.number().int().nonnegative(),
+  /** The kept turns, verbatim. */
+  turnTokens: z.number().int().nonnegative(),
+  /** The summaries shown to the model. */
+  summaryTokens: z.number().int().nonnegative(),
+  /** The system prompt and the tools. */
+  overheadTokens: z.number().int().nonnegative(),
+  /** The prompt size at which an answer's end compacts. */
+  triggerTokens: z.number().int().positive(),
+  /** The model's window. */
+  windowTokens: z.number().int().positive(),
+  /** The full turns kept verbatim. */
+  turns: z.number().int().nonnegative(),
+  /** The full turns the spans cover. */
+  compactedTurns: z.number().int().nonnegative(),
+  /** The summaries shown to the model. */
+  summariesShown: z.number().int().nonnegative(),
+  /** Whether the kept turns can be compacted now: a single full turn cannot. */
+  compactable: z.boolean(),
+});
+
+export type CompactionBudget = z.infer<typeof CompactionBudgetSchema>;
+
+/** `idle`, `compacting` (a span is being written), or `paused` after repeated failures. */
+export const CompactionStatusSchema = z.enum(['idle', 'compacting', 'paused']);
+
+export type CompactionStatus = z.infer<typeof CompactionStatusSchema>;
+
+/** The compaction of a conversation's version shown, for developer mode. */
+export const ConversationCompactionSchema = z.object({
+  status: CompactionStatusSchema,
+  budget: CompactionBudgetSchema,
+  spans: z.array(CompactionGroupSchema),
+});
+
+export type ConversationCompaction = z.infer<typeof ConversationCompactionSchema>;
 
 export const PreferencesInputSchema = PreferencesSchema.extend({
   instructions: z.string().trim().max(MAX_INSTRUCTIONS_LENGTH),

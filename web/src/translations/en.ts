@@ -133,6 +133,36 @@ export const en = {
       ledger: 'Tool calls',
       noLedger: 'No tool call in these turns.',
     },
+    /** Developer mode: how far the conversation's prompt is from its next compaction. */
+    context: {
+      label: 'Context window',
+      ringLabel: (percent: string) => `Context at ${percent} of the compaction trigger`,
+      ofWindow: (percent: string, window: string) => `${percent} of the ${window} window`,
+      beforeCompaction: (trigger: string) => `of ${trigger} before the next compaction`,
+      toGo: (tokens: string) => `${tokens} to go`,
+      compactsAtAnswerEnd: 'Compacts when this answer ends',
+      waitingForTurns: 'Over the trigger, waiting for more full turns to compact',
+      segments: {
+        turns: 'Recent turns',
+        memory: 'Memory',
+        overhead: 'System prompt and tools',
+      },
+      turnCount: (count: number) => (count === 1 ? '1 turn' : `${count} turns`),
+      spanCount: (count: number) => (count === 1 ? '1 span' : `${count} spans`),
+      rows: {
+        compactions: 'Compactions',
+        compactedTurns: 'Compacted',
+        status: 'Status',
+      },
+      status: {
+        idle: 'Idle',
+        compacting: 'Compacting now',
+        paused: 'Paused after failures',
+      },
+      none: 'None yet',
+      estimated: 'Estimated from the text, as compaction counts it.',
+      measured: (tokens: string) => `Last answer measured ${tokens} tokens`,
+    },
     versions: 'Versions',
     version: (number: number) => `Version ${number}`,
     stopped: 'Stopped.',
@@ -143,8 +173,7 @@ export const en = {
       `${name} is larger than ${megabytes} MB.`,
     attachmentFailed: (name: string, reason: string) => `${name} could not be attached: ${reason}`,
     dictationFailed: 'Your dictation could not be written',
-    longConversation:
-      'This conversation is long. Starting a new one gives Melious less context to process.',
+    longConversation: 'This conversation is long, Artemis may be less accurate.',
     intro: {
       unavailable: 'An administrator needs to give Artemis its Melious key before it can answer.',
       unavailableForAdministrators: 'Give Artemis its Melious key in the settings to start.',

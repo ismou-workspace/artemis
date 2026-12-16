@@ -1,4 +1,3 @@
-import type { Locale } from '@ismou-workspace/contracts';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 
@@ -118,17 +117,14 @@ export function createMeliousGateway({ fetch = globalThis.fetch }: MeliousGatewa
       };
     },
 
-    /** Speech converted to text by Melious, in the browser's selected language, `prompt` naming what it says. */
-    async transcribe(
-      apiKey: string,
-      audio: File,
-      language: Locale,
-      prompt: string,
-    ): Promise<string> {
+    /**
+     * Speech converted to text by Melious, its language detected by Whisper (no `language` is sent),
+     * `prompt` naming what it says.
+     */
+    async transcribe(apiKey: string, audio: File, prompt: string): Promise<string> {
       const body = new FormData();
       body.set('file', audio, audio.name);
       body.set('model', TRANSCRIPTION_MODEL);
-      body.set('language', language);
       body.set('prompt', prompt);
       const response = await fetch(`${MELIOUS_API_URL}/v1/audio/transcriptions`, {
         method: 'POST',

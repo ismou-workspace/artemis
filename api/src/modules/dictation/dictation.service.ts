@@ -1,5 +1,4 @@
 import type { Transcription } from '@ismou-workspace/artemis-contracts';
-import type { Locale } from '@ismou-workspace/contracts';
 import { HTTPException } from 'hono/http-exception';
 import type { AgentRepository } from '../agents/agent.repository';
 import type { MeliousGateway } from '../melious/melious.gateway';
@@ -16,7 +15,6 @@ export interface Speaker {
   accountId: string;
   /** The account's name, as the speaker is called. */
   name: string;
-  locale: Locale;
   /** The agent the message is for; none for Artemis itself. */
   agentId: string | undefined;
 }
@@ -27,8 +25,8 @@ function dictationPrompt(name: string, to: string): string {
 }
 
 /**
- * Dictation: what people say to Artemis, transcribed by Melious in the page's language, with a
- * prompt naming the speaker and whom they speak to.
+ * Dictation: what people say to Artemis, transcribed by Melious (Whisper detects the language),
+ * with a prompt naming the speaker and whom they speak to.
  */
 export function createDictationService({ melious, settings, agents }: DictationServiceOptions) {
   return {
@@ -47,7 +45,7 @@ export function createDictationService({ melious, settings, agents }: DictationS
       }
       const prompt = dictationPrompt(speaker.name, agent?.name ?? 'Artemis');
       return {
-        text: await melious.transcribe(meliousKey.key, audio, speaker.locale, prompt),
+        text: await melious.transcribe(meliousKey.key, audio, prompt),
       };
     },
   };

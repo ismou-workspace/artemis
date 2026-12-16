@@ -165,7 +165,7 @@ People see their memory in Artemis › Settings › Memory (`ARTEMIS_API_PATHS.m
 
 ## Dictation
 
-With a Melious key set, the composer offers a microphone: people speak, then put what they said in their message (where the caret is) or send it at once. The recording goes to `POST /api/transcriptions` (`ARTEMIS_API_PATHS.transcriptions`, 25 MB at most, `MAX_DICTATION_BYTES`), which uses Melious's transcription endpoint and `whisper-large-v3` to write it down (`createDictationService`). Its prompt names the speaker and whom they speak to, `<name> to <agent> through Ismou Workspace.` (`dictationPrompt`; Artemis itself when the message has no agent). Artemis keeps no recording.
+With a Melious key set, the composer offers a microphone: people speak, then put what they said in their message (where the caret is) or send it at once. The recording goes to `POST /api/transcriptions` (`ARTEMIS_API_PATHS.transcriptions`, 25 MB at most, `MAX_DICTATION_BYTES`), which uses Melious's transcription endpoint and `whisper-large-v3` to write it down, Whisper detecting the language (no `language` is sent) (`createDictationService`). Its prompt names the speaker and whom they speak to, `<name> to <agent> through Ismou Workspace.` (`dictationPrompt`; Artemis itself when the message has no agent). Artemis keeps no recording.
 
 ## Files
 
@@ -183,7 +183,7 @@ Artemis › Settings has a tab for the person's memory (Memory, opened first), o
 
 `GET /api/capabilities` says what works (`assistant`, `visuals`, `dictation`, `imageGeneration`); the web client offers only that. When `MELIOUS_API_KEY`, `BRAVE_API_KEY` or `OPENAI_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 
-Developer mode is in the Administration tab, for administrators only, and off by default: it is the account's own setting (`Preferences.developerMode`). Turned on, the conversations show a separator after each compacted span, and its details from a right-click (`GET /api/conversations/:conversationId/compactions`, `compaction.routes.ts`: 403 unless the account is an administrator with developer mode on).
+Developer mode is in the Administration tab, for administrators only, and off by default: it is the account's own setting (`Preferences.developerMode`). Turned on, the conversations show a separator after each compacted span, and its details from a right-click, and a ring beside the composer: how far the prompt is from its next compaction, hovered (or clicked) for its size, its share of the window, what the prompt is made of, and the compactions so far (`GET /api/conversations/:conversationId/compaction`, `compaction.routes.ts`: 403 unless the account is an administrator with developer mode on).
 
 ## Deleting an account
 

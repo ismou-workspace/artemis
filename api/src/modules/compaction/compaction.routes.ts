@@ -1,5 +1,9 @@
 import type { Platform } from '@ismou-workspace/app-server';
-import { ARTEMIS_API_PATHS, type CompactionGroup } from '@ismou-workspace/artemis-contracts';
+import {
+  ARTEMIS_API_PATHS,
+  type CompactionGroup,
+  type ConversationCompaction,
+} from '@ismou-workspace/artemis-contracts';
 import { validate } from '@ismou-workspace/server-kit';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -11,7 +15,7 @@ import type { CompactionService } from './compaction.service';
 
 export interface CompactionRoutesOptions {
   conversationService: Pick<ConversationService, 'getRecord'>;
-  compaction: Pick<CompactionService, 'stateOf'>;
+  compaction: Pick<CompactionService, 'overviewOf'>;
   preferencesService: Pick<PreferencesService, 'get'>;
   requirePermissions: Platform['requirePermissions'];
   requireAdministrator: Platform['requireAdministrator'];
@@ -36,8 +40,8 @@ export function compactionGroupOf(chunk: ChunkRecord): CompactionGroup {
 }
 
 /**
- * The compacted spans of the version a conversation shows, for developer mode: read by an
- * administrator of the platform's apps who turned developer mode on, and by no one else.
+ * The compaction of the version a conversation shows, for developer mode: read by an administrator
+ * of the platform's apps who turned developer mode on, and by no one else.
  */
 export function createCompactionRoutes({
   conversationService,
@@ -47,7 +51,7 @@ export function createCompactionRoutes({
   requireAdministrator,
 }: CompactionRoutesOptions) {
   return new Hono().get(
-    ARTEMIS_API_PATHS.compactions,
+    ARTEMIS_API_PATHS.compaction,
     requirePermissions(),
     requireAdministrator,
     validate('param', ConversationParamsSchema),
@@ -60,10 +64,12 @@ export function createCompactionRoutes({
         accountId,
         context.req.valid('param').conversationId,
       );
-      // A conversation with no message yet has no path, so no span.
-      if (!record.activeLeafId) return context.json([] satisfies CompactionGroup[]);
-      const state = compaction.stateOf(record.id, record.activeLeafId);
-      return context.json(state.chunks.map(compactionGroupOf) satisfies CompactionGroup[]);
+      const { status, budget, chunks } = compaction.overviewOf(record.id, record.activeLeafId);
+      return context.json({
+        status,
+        budget,
+        spans: chunks.map(compactionGroupOf),
+      } satisfies ConversationCompaction);
     },
   );
 }

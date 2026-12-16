@@ -1,6 +1,6 @@
 import {
   ARTEMIS_API_PATHS,
-  type CompactionGroup,
+  type ConversationCompaction,
   type TurnInput,
 } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
@@ -51,14 +51,20 @@ describe('an answer after a compacted span', () => {
     if (!conversationId) throw new Error('The conversation has no id.');
 
     // The compaction runs after the answer, asynchronously: wait for its span to be written.
-    const compactions = fillPath(ARTEMIS_API_PATHS.compactions, { conversationId });
-    const spans = async () =>
-      (await (await test.call('GET', compactions, administrator)).json()) as CompactionGroup[];
-    for (let attempt = 0; attempt < 500 && (await spans()).length === 0; attempt++) {
+    const compaction = fillPath(ARTEMIS_API_PATHS.compaction, { conversationId });
+    const read = async () =>
+      (await (await test.call('GET', compaction, administrator)).json()) as ConversationCompaction;
+    for (let attempt = 0; attempt < 500 && (await read()).spans.length === 0; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    const [span] = await spans();
-    expect(span).toMatchObject({ firstTurn: 1, lastTurn: 3, small: 'The engines were compared.' });
+    const { spans, budget } = await read();
+    expect(spans[0]).toMatchObject({
+      firstTurn: 1,
+      lastTurn: 3,
+      small: 'The engines were compared.',
+    });
+    // Three turns are covered, the newest one is kept verbatim, and its summary is shown.
+    expect(budget).toMatchObject({ compactedTurns: 3, turns: 1, summariesShown: 1 });
 
     await test.send(
       administrator,

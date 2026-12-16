@@ -9,6 +9,7 @@ import { renderMemoryBlock } from './compaction-block';
 import { ledgerOf } from './compaction-ledger';
 import {
   COMPACTION,
+  CONTEXT_WINDOW_TOKENS,
   cutOf,
   estimateTokens,
   fullTurnsOf,
@@ -87,6 +88,48 @@ function summaryTokensOf(chunks: readonly ChunkRecord[]): number {
   return chunks.reduce((sum, chunk) => sum + estimateTokens(chunk.small), 0);
 }
 
+/** Where a conversation's compaction stands: a job runs, it is paused after failures, or idle. */
+export type CompactionStatus = 'idle' | 'compacting' | 'paused';
+
+/**
+ * What the next request of a path weighs, as compaction counts it (estimated): the trigger is
+ * compared with `tokens`, and the window with the same figure in the model's own tokens.
+ */
+export interface CompactionBudget {
+  tokens: number;
+  turnTokens: number;
+  summaryTokens: number;
+  overheadTokens: number;
+  triggerTokens: number;
+  windowTokens: number;
+  /** The full turns kept verbatim. */
+  turns: number;
+  /** The full turns the spans of the path cover. */
+  compactedTurns: number;
+  summariesShown: number;
+  /** Whether the kept turns can be compacted now: with a single full turn, nothing can. */
+  compactable: boolean;
+}
+
+/** The budget of a path: the kept turns, the summaries shown, and the overhead of the prompt. */
+export function budgetOf(state: CompactionState): CompactionBudget {
+  const turns = fullTurnsOf(state.path.slice(state.keptFrom));
+  const turnTokens = turns.reduce((sum, turn) => sum + turn.tokens, 0);
+  const summaryTokens = summaryTokensOf(state.visible);
+  return {
+    tokens: promptEstimate(turns, summaryTokens),
+    turnTokens,
+    summaryTokens,
+    overheadTokens: COMPACTION.promptOverheadTokens,
+    triggerTokens: COMPACTION.triggerTokens,
+    windowTokens: CONTEXT_WINDOW_TOKENS,
+    turns: turns.length,
+    compactedTurns: fullTurnsOf(state.path.slice(0, state.keptFrom)).length,
+    summariesShown: state.visible.length,
+    compactable: cutOf(turns) !== undefined,
+  };
+}
+
 /**
  * Conversation compaction: the chunks of each path, the asynchronous job that writes a chunk when
  * a full turn ends above the trigger, and the scope of the answer tools. A chunk is written once and
@@ -105,8 +148,11 @@ export function createCompactionService({
   const failures = new Map<string, number>();
   const pausedUntil = new Map<string, number>();
 
-  function stateOf(conversationId: string, leafId: string): CompactionState {
-    const path = createMessageTree(messages.listByConversation(conversationId)).pathTo(leafId);
+  function stateOf(conversationId: string, leafId: string | null): CompactionState {
+    // A conversation with no message yet has no path.
+    const path = leafId
+      ? createMessageTree(messages.listByConversation(conversationId)).pathTo(leafId)
+      : [];
     const positions = new Map(path.map((message, index) => [message.id, index]));
     const held = chunks
       .listByConversation(conversationId)
@@ -189,12 +235,31 @@ export function createCompactionService({
     logger.warn({ err: error, conversationId }, 'A conversation was not compacted.');
   }
 
+  function statusOf(conversationId: string): CompactionStatus {
+    if (running.has(conversationId)) return 'compacting';
+    if ((pausedUntil.get(conversationId) ?? 0) > now()) return 'paused';
+    return 'idle';
+  }
+
   return {
     /**
      * The state of the path that ends at `leafId`: what it keeps, and what the model is shown of
      * the compacted part.
      */
     stateOf,
+
+    /**
+     * What developer mode shows of a version: its status, its budget, and the chunks holding on its
+     * path (oldest first).
+     */
+    overviewOf(conversationId: string, leafId: string | null) {
+      const state = stateOf(conversationId, leafId);
+      return {
+        status: statusOf(conversationId),
+        budget: budgetOf(state),
+        chunks: state.chunks,
+      };
+    },
 
     /**
      * Schedules a chunk when a full turn ended and the prompt of the path reaches the trigger. It

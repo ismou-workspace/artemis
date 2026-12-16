@@ -1,4 +1,4 @@
-import { ARTEMIS_API_PATHS, type CompactionGroup } from '@ismou-workspace/artemis-contracts';
+import { ARTEMIS_API_PATHS, type ConversationCompaction } from '@ismou-workspace/artemis-contracts';
 import { fillPath } from '@ismou-workspace/contracts';
 import { describe, expect, it } from 'vitest';
 import { compactionGroupOf } from '../../../src/modules/compaction/compaction.routes';
@@ -45,7 +45,7 @@ describe('the compacted spans of a conversation, for developer mode', () => {
       parentId: null,
       text: 'Hello',
     });
-    const path = fillPath(ARTEMIS_API_PATHS.compactions, { conversationId: conversation.id });
+    const path = fillPath(ARTEMIS_API_PATHS.compaction, { conversationId: conversation.id });
     const read = (cookie: string) => test.call('GET', path, cookie);
 
     // Off until the administrator turns developer mode on.
@@ -60,8 +60,21 @@ describe('the compacted spans of a conversation, for developer mode', () => {
 
     const shown = await read(administrator);
     expect(shown.status).toBe(200);
-    // Nothing is compacted in a short conversation.
-    expect((await shown.json()) as CompactionGroup[]).toEqual([]);
+    const body = (await shown.json()) as ConversationCompaction;
+    // Nothing is compacted in a short conversation: one full turn, which cannot be compacted yet.
+    expect(body.status).toBe('idle');
+    expect(body.spans).toEqual([]);
+    expect(body.budget).toMatchObject({
+      turns: 1,
+      compactedTurns: 0,
+      summariesShown: 0,
+      compactable: false,
+      triggerTokens: 60_000,
+      windowTokens: 1_000_000,
+    });
+    expect(body.budget.tokens).toBe(
+      body.budget.turnTokens + body.budget.summaryTokens + body.budget.overheadTokens,
+    );
 
     // Another account, even one that turned developer mode on, is not an administrator.
     await test.call('PUT', ARTEMIS_API_PATHS.preferences, member, {
@@ -86,7 +99,7 @@ describe('the compacted spans of a conversation, for developer mode', () => {
       parentId: null,
       text: 'Hello',
     });
-    const path = fillPath(ARTEMIS_API_PATHS.compactions, { conversationId: conversation.id });
+    const path = fillPath(ARTEMIS_API_PATHS.compaction, { conversationId: conversation.id });
 
     expect((await test.call('GET', path, other)).status).toBe(404);
   });

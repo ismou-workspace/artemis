@@ -6,7 +6,7 @@ export {
   fetchAgents,
   updateAgent,
 } from './agents.api.ts';
-export { fetchCompactions } from './compactions.api.ts';
+export { fetchConversationCompaction } from './compaction.api.ts';
 export {
   answerWait,
   deleteConversation,
@@ -110,7 +110,7 @@ export {
   CAPABILITIES_QUERY_KEY,
   useCapabilities,
 } from './use-capabilities.ts';
-export { useCompactions } from './use-compactions.ts';
+export { useConversationCompaction } from './use-conversation-compaction.ts';
 export {
   conversationQueryKeys,
   refreshConversation,

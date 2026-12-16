@@ -5,7 +5,7 @@ import {
   fileIdOf,
   isRunning,
   useAttachments,
-  useCompactions,
+  useConversationCompaction,
   useEntityAttachments,
   useSelectBranch,
   useSendTurn,
@@ -18,6 +18,7 @@ import { useMessages } from '../../translations';
 import { useDeveloperMode } from '../settings/developer-mode';
 import { AssistantMessageView } from './assistant-message';
 import { CompactionSeparator } from './compaction-separator';
+import { ContextGauge } from './context-gauge';
 import { LongConversationNote } from './long-conversation-note';
 import { type ComposedMessage, MessageComposer } from './message-composer';
 import { PersonMessageView } from './person-message';
@@ -142,14 +143,18 @@ export function ConversationChat({
   const selectBranch = useSelectBranch();
   const busy = running || send.isPending;
   const focused = useMessageFocus(conversation, running);
-  // Developer mode: each compacted span ends after its last message, where its separator goes.
+  // Developer mode: each compacted span ends after its last message, where its separator goes; the
+  // composer shows how far the prompt is from its next compaction.
   const developer = useDeveloperMode();
-  const compactions = useCompactions(
+  const compaction = useConversationCompaction(
     conversationId,
     kept.at(-1)?.id,
+    running,
     developer && conversation !== undefined,
   );
-  const spanEnds = new Map((compactions.data ?? []).map((span) => [span.endMessageId, span]));
+  const spanEnds = new Map((compaction.data?.spans ?? []).map((span) => [span.endMessageId, span]));
+  const measuredTokens =
+    kept.findLast((message) => message.role === 'assistant')?.metadata?.promptTokens ?? null;
 
   const start = (input: TurnInput) => send.mutate(input);
   const showVersion = (messageId: string) => selectBranch.mutate({ conversationId, messageId });
@@ -193,6 +198,11 @@ export function ConversationChat({
               placeholder={placeholder}
               disabled={!canSend || send.isPending}
               autoFocus
+              contextGauge={
+                developer && (
+                  <ContextGauge compaction={compaction.data} measuredTokens={measuredTokens} />
+                )
+              }
             />
           </Stack>
         }

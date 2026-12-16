@@ -128,6 +128,36 @@ export const fr: Translation<ArtemisMessages> = {
       ledger: 'Appels d’outils',
       noLedger: 'Aucun appel d’outil dans ces tours.',
     },
+    /** Mode développeur : à quelle distance le prompt de la conversation est de son prochain compactage. */
+    context: {
+      label: 'Fenêtre de contexte',
+      ringLabel: (percent: string) => `Contexte à ${percent} du seuil de compactage`,
+      ofWindow: (percent: string, window: string) => `${percent} de la fenêtre de ${window}`,
+      beforeCompaction: (trigger: string) => `sur ${trigger} avant le prochain compactage`,
+      toGo: (tokens: string) => `encore ${tokens}`,
+      compactsAtAnswerEnd: 'Compacté à la fin de cette réponse',
+      waitingForTurns: 'Au-dessus du seuil, en attente d’autres tours complets pour compacter',
+      segments: {
+        turns: 'Tours récents',
+        memory: 'Mémoire',
+        overhead: 'Consigne système et outils',
+      },
+      turnCount: (count: number) => (count === 1 ? '1 tour' : `${count} tours`),
+      spanCount: (count: number) => (count === 1 ? '1 bloc' : `${count} blocs`),
+      rows: {
+        compactions: 'Compactages',
+        compactedTurns: 'Compactés',
+        status: 'État',
+      },
+      status: {
+        idle: 'Inactif',
+        compacting: 'Compactage en cours',
+        paused: 'En pause après des échecs',
+      },
+      none: 'Aucun pour l’instant',
+      estimated: 'Estimé à partir du texte, comme le compactage le compte.',
+      measured: (tokens: string) => `La dernière réponse a mesuré ${tokens} tokens`,
+    },
     versions: 'Versions',
     version: (number: number) => `Version ${number}`,
     stopped: 'Réponse interrompue.',
@@ -137,8 +167,7 @@ export const fr: Translation<ArtemisMessages> = {
     attachmentTooLarge: (name: string, megabytes: number) => `${name} dépasse ${megabytes} Mo.`,
     attachmentFailed: (name: string, reason: string) => `${name} n’a pas pu être joint : ${reason}`,
     dictationFailed: 'Votre dictée n’a pas pu être transcrite',
-    longConversation:
-      'Cette conversation est longue. En commencer une nouvelle réduit le contexte envoyé à Melious.',
+    longConversation: 'Cette conversation est longue, Artemis peut être moins précise.',
     intro: {
       unavailable:
         'Un administrateur doit configurer la clé Melious d’Artemis avant qu’il puisse répondre.',

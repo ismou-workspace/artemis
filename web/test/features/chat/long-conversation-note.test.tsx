@@ -39,7 +39,7 @@ function conversationOf(promptTokens: number | null, id = 'conversation'): Conve
   };
 }
 
-const NOTE = /Starting a new one gives Melious less context/;
+const NOTE = /Artemis may be less accurate/;
 
 describe('the note of a long conversation', () => {
   it('shows once the latest prompt passed the long prompt tokens', () => {

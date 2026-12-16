@@ -7,7 +7,6 @@ import {
   transcribe,
   useCapabilities,
 } from '@ismou-workspace/artemis-contracts/client';
-import { useLocale } from '@ismou-workspace/translations/react';
 import {
   AppLogo,
   AttachmentChip,
@@ -93,6 +92,8 @@ export interface MessageComposerProps {
   /** Sending is impossible (Melious is not set up), or under way. */
   disabled?: boolean;
   autoFocus?: boolean;
+  /** Drawn beside the attach button: the conversation's context, in developer mode. */
+  contextGauge?: React.ReactNode;
 }
 
 /**
@@ -113,6 +114,7 @@ export function MessageComposer({
   onStop,
   disabled = false,
   autoFocus = false,
+  contextGauge,
 }: MessageComposerProps) {
   const t = useMessages().chat;
   const [text, setText] = useState('');
@@ -123,20 +125,19 @@ export function MessageComposer({
   const something =
     text.trim() !== '' || attachments.attachments.length > 0 || entities.entities.length > 0;
   const chips = attachments.attachments.length > 0 || entities.entities.length > 0;
-  const locale = useLocale();
   const canDictate = useCapabilities().data?.dictation ?? false;
   const dictation = useMemo<ChatComposerDictation | undefined>(
     () =>
       canDictate
         ? {
-            transcribe: (audio) => transcribe(audio, locale, agentId),
+            transcribe: (audio) => transcribe(audio, agentId),
             onError: (error) =>
               toast.error(t.dictationFailed, {
                 description: error instanceof Error ? error.message : undefined,
               }),
           }
         : undefined,
-    [agentId, canDictate, locale, t.dictationFailed],
+    [agentId, canDictate, t.dictationFailed],
   );
 
   function submit() {
@@ -193,11 +194,14 @@ export function MessageComposer({
           )
         }
         tools={
-          <AttachMenu
-            onUploadFiles={picker.open}
-            filesFull={attachments.full}
-            entities={entities}
-          />
+          <>
+            <AttachMenu
+              onUploadFiles={picker.open}
+              filesFull={attachments.full}
+              entities={entities}
+            />
+            {contextGauge}
+          </>
         }
       />
     </>
