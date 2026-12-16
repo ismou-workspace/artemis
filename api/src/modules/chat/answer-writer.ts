@@ -337,9 +337,11 @@ export function createAnswerWriter({
           await untilAborted(preparation.prepare(job, handle.signal), handle.signal);
         }
         end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
+        // The view is read once, as the turn starts: a chunk written meanwhile never changes the
+        // context of this turn's later requests. The next turn sees it.
+        const view = await viewOf(job, compaction.stateOf(conversation.id, job.person.id));
         // One tool runner per answer: its state (confirmations given for the answer) lasts across
-        // its requests. The compacted history is read as each request is made.
-        let view: { activeId: string | undefined; value: View } | undefined;
+        // its requests.
         const tools = createToolRunner({
           memory,
           files,
@@ -351,17 +353,11 @@ export function createAnswerWriter({
           accountId: conversation.accountId,
           conversationId: conversation.id,
           entities: entityToolsFor(job, parts, handle),
-          compaction: () => view?.value.scope,
+          compaction: () => view.scope,
         });
         for (let count = 0; count < MAX_REQUESTS_PER_ANSWER; count++) {
-          // The path as it stands before each request: a chunk made meanwhile applies from it.
-          const state = compaction.stateOf(conversation.id, job.person.id);
-          if (!view || view.activeId !== state.active?.id) {
-            view = { activeId: state.active?.id, value: await viewOf(job, state) };
-          }
-          const current = view.value;
           streaming = { times: [], outputs: {}, partial: { blocks: [], times: [] } };
-          const message = await request(job, current, content.steps, parts, handle, streaming);
+          const message = await request(job, view, content.steps, parts, handle, streaming);
           const { times, outputs } = streaming;
           content.promptTokens = promptTokensOf(message.usage);
           const calls = message.content.filter(

@@ -34,7 +34,7 @@ describe('stopping an answer', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     const turn = fillPath(ARTEMIS_API_PATHS.turn, { conversationId });
-    const stopped = await within(test.call('DELETE', turn, ada), PROMPT_MS);
+    const stopped = await within(Promise.resolve(test.call('DELETE', turn, ada)), PROMPT_MS);
     expect(stopped).not.toBe('timeout');
     expect((stopped as Response).status).toBe(204);
 
@@ -50,7 +50,7 @@ describe('stopping an answer', () => {
 
   it('ends a first message stopped while Melious is still naming the conversation', async () => {
     const test = createArtemisTest();
-    test.melious.titleHold = new Promise<void>(() => {});
+    test.melious.plainHold = new Promise<void>(() => {});
     test.melious.script.push({
       blocks: [{ type: 'text', text: 'Partial' }],
       hold: new Promise<void>(() => {}),
@@ -65,7 +65,7 @@ describe('stopping an answer', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     const turn = fillPath(ARTEMIS_API_PATHS.turn, { conversationId });
-    const stopped = await within(test.call('DELETE', turn, ada), PROMPT_MS);
+    const stopped = await within(Promise.resolve(test.call('DELETE', turn, ada)), PROMPT_MS);
     expect(stopped).not.toBe('timeout');
     expect((stopped as Response).status).toBe(204);
 

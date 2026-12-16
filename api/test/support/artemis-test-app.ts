@@ -140,8 +140,11 @@ function createFakeMelious() {
     /** The body of every request of an answer, in order. */
     requests: [] as Record<string, unknown>[],
     title: 'Analytical engines' as string | undefined,
-    /** Holds the naming request until it settles (or its signal aborts): a slow title. */
-    titleHold: undefined as Promise<void> | undefined,
+    /**
+     * Holds the requests that are not streamed (naming, compaction) until it settles, or until
+     * their signal aborts: a slow answer of those.
+     */
+    plainHold: undefined as Promise<void> | undefined,
     /** Whether Melious refuses Artemis's key on a Messages request. */
     refuses: false,
     transcription: 'Hello Artemis.',
@@ -223,10 +226,10 @@ function createFakeMelious() {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     const signal = init?.signal ?? undefined;
     if (!body.stream) {
-      // Naming the conversation.
-      if (state.titleHold) {
+      // A request that is not streamed: naming the conversation, or summarizing a span.
+      if (state.plainHold) {
         await Promise.race([
-          state.titleHold,
+          state.plainHold,
           new Promise<never>((_, reject) => {
             signal?.addEventListener(
               'abort',
