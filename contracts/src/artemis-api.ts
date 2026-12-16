@@ -17,21 +17,25 @@ export const ARTEMIS_API_PATHS = {
   /** GET → `Capabilities`: what Artemis can do, as its administrators set it up. */
   capabilities: '/api/capabilities',
   /**
-   * GET → `ConversationSummary[]`, the account's Artemis conversations (not an agent's), latest
-   * first: the search history.
+   * GET → `ConversationSummary[]`, the account's conversations, the main one included, latest
+   * first; DELETE → 204: deletes every conversation of the account, with its files.
    */
   conversations: '/api/conversations',
   /**
+   * GET → `Conversation`: the account's main conversation, the one the assistant's page shows,
+   * created empty when it does not exist yet.
+   */
+  mainConversation: '/api/conversations/main',
+  /**
    * GET → `Conversation`, with the messages of the version shown, of any of the account's
    * conversations; PATCH `ConversationUpdate` → `ConversationSummary` and DELETE → 204, with its
-   * files, for an Artemis conversation only.
+   * files.
    */
   conversation: '/api/conversations/:conversationId',
   /**
    * POST `TurnInput` → the answer, streamed as the AI SDK's UI message chunks (server-sent
-   * events): to a message (new, or an edited one), or an answer again. A first message to the
-   * conversation of one of the account's agents starts it; any other unknown id (a UUID the client
-   * chose) starts an Artemis conversation.
+   * events): to a message (new, or an edited one), or an answer again. A first message to an
+   * unknown id (a UUID the client chose) starts a side conversation under it.
    */
   turns: '/api/conversations/:conversationId/turns',
   /**
@@ -56,13 +60,9 @@ export const ARTEMIS_API_PATHS = {
   files: '/api/files',
   /** GET → the file's content: an attachment, or a file the assistant made. */
   fileContent: '/api/files/:fileId/content',
-  /**
-   * POST multipart (`audio`, a recording; `locale`, the language of the page; `agentId`, the agent
-   * it is for, optional) → `Transcription`:
-   * what the person dictated, as text.
-   */
+  /** POST multipart (`audio`, a recording) → `Transcription`: what the person dictated, as text. */
   transcriptions: '/api/transcriptions',
-  /** GET → `Preferences`; PUT `PreferencesInput` → `Preferences`: the account's own. */
+  /** GET → `Preferences`; PUT `Preferences` → `Preferences`: the account's own. */
   preferences: '/api/preferences',
   /** GET → `MemoryFile[]`, by path; DELETE → 204: forgets everything about the account. */
   memoryFiles: '/api/memory-files',
@@ -90,17 +90,9 @@ export const ARTEMIS_API_PATHS = {
   productLookup: '/api/visuals/products',
   /** GET → a site's small icon (`/favicon.ico`), served by Artemis: a source's badge shows it. */
   favicon: '/api/visuals/favicons/:host',
-  /** GET → `Agent[]`, the account's agents, latest first; POST `AgentInput` → `Agent`. */
-  agents: '/api/agents',
   /**
-   * PATCH `AgentInput` → `Agent`: its name, colour and form (never its conversation); DELETE →
-   * 204: the agent, its conversation and their files go.
-   */
-  agent: '/api/agents/:agentId',
-  /**
-   * GET `SearchQuery` (`?q=&kind=`) → `SearchResults`: the account's agents (by name), its Artemis
-   * conversations (by title) and the messages of those conversations matching the query; with
-   * none, the latest Artemis conversations and the agents.
+   * GET `SearchQuery` (`?q=&kind=`) → `SearchResults`: the account's conversations (by title) and
+   * the messages of those conversations matching the query; with none, the latest conversations.
    */
   search: '/api/search',
 } as const;
@@ -110,10 +102,8 @@ export const ARTEMIS_API_PATHS = {
  * its query keys in the clients, reported by the server when that data changes for the account.
  */
 export const ARTEMIS_TOPICS = {
-  /** The account's conversations: the list, each one, its messages. */
+  /** The account's conversations: the list, each one, its messages, the main one included. */
   conversations: 'conversations',
-  /** The account's agents: the list, and each one's state (its conversation running or unread). */
-  agents: 'agents',
 } as const satisfies Record<string, LiveTopic>;
 
 /** What Artemis can do, as administrators set it up: each outside service it reaches. */
@@ -342,8 +332,8 @@ export const ConversationSummarySchema = z.object({
   id: z.string(),
   /** Named after its first message once answered; `null` until then. */
   title: z.string().nullable(),
-  /** The agent whose conversation it is; `null` for an Artemis conversation. */
-  agentId: z.string().nullable(),
+  /** Whether it is the account's main conversation, the one the assistant's page shows. */
+  isMain: z.boolean(),
   updatedAt: z.iso.datetime(),
   /** An answer is being written. */
   running: z.boolean(),
@@ -399,13 +389,8 @@ export const BranchSelectionSchema = z.object({
 
 export type BranchSelection = z.infer<typeof BranchSelectionSchema>;
 
-/** The longest instructions people give the assistant about themselves and how to answer. */
-export const MAX_INSTRUCTIONS_LENGTH = 4000;
-
 /** How one account likes Artemis. */
 export const PreferencesSchema = z.object({
-  /** What the assistant should know or do in every conversation. */
-  instructions: z.string(),
   /** Whether the assistant remembers what the account tells it, across conversations. */
   memory: z.boolean(),
   /**
@@ -496,12 +481,6 @@ export const ConversationCompactionSchema = z.object({
 
 export type ConversationCompaction = z.infer<typeof ConversationCompactionSchema>;
 
-export const PreferencesInputSchema = PreferencesSchema.extend({
-  instructions: z.string().trim().max(MAX_INSTRUCTIONS_LENGTH),
-});
-
-export type PreferencesInput = z.input<typeof PreferencesInputSchema>;
-
 /** The longest file of the assistant's memory, in characters. */
 export const MAX_MEMORY_FILE_LENGTH = 100_000;
 
@@ -511,6 +490,13 @@ export const MAX_MEMORY_FILE_LENGTH = 100_000;
  * when they help.
  */
 export const MEMORY_PROFILE_PATH = '/memories/profile.md';
+
+/**
+ * The file of memory that holds the assistant's persona for the account: who it is and how it
+ * answers. Until the file exists, the assistant has its default persona. Given whole in the system
+ * context, and sent again whole when it changes.
+ */
+export const MEMORY_PERSONA_PATH = '/memories/persona.md';
 
 /**
  * A file of the assistant's memory of an account: Melious writes there what it learns of the

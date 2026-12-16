@@ -7,9 +7,11 @@ import {
   type ConversationUpdate,
 } from '../index.ts';
 import {
+  deleteAllConversations,
   deleteConversation,
   fetchConversation,
   fetchConversations,
+  fetchMainConversation,
   selectBranch,
   updateConversation,
 } from './conversations.api.ts';
@@ -19,14 +21,31 @@ import { searchQueryKeys } from './use-search.ts';
 export const conversationQueryKeys = {
   all: [ARTEMIS_TOPICS.conversations] as const,
   list: () => [...conversationQueryKeys.all, 'list'] as const,
+  main: () => [...conversationQueryKeys.all, 'main'] as const,
   detail: (conversationId: string) => [...conversationQueryKeys.all, conversationId] as const,
 };
 
-/** The account's Artemis conversations (not an agent's), latest first: the search history. */
+/** The account's conversations, the main one included, latest first. */
 export function useConversations() {
   return useQuery({
     queryKey: conversationQueryKeys.list(),
     queryFn: ({ signal }) => fetchConversations(signal),
+  });
+}
+
+/**
+ * The account's main conversation, the one the assistant's page shows: the server creates it
+ * empty on first read. Its messages are kept as a conversation too, so `useConversation` finds them.
+ */
+export function useMainConversation() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: conversationQueryKeys.main(),
+    queryFn: async ({ signal }) => {
+      const conversation = await fetchMainConversation(signal);
+      queryClient.setQueryData(conversationQueryKeys.detail(conversation.id), conversation);
+      return conversation;
+    },
   });
 }
 
@@ -70,7 +89,7 @@ export function useRefreshConversation() {
   );
 }
 
-/** Renames an Artemis conversation. */
+/** Renames a conversation. */
 export function useUpdateConversation() {
   const queryClient = useQueryClient();
   const refresh = useRefreshConversation();
@@ -90,7 +109,7 @@ export function useUpdateConversation() {
   });
 }
 
-/** Deletes an Artemis conversation with its files. */
+/** Deletes a conversation with its files. */
 export function useDeleteConversation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -102,6 +121,22 @@ export function useDeleteConversation() {
         queryClient.invalidateQueries({ queryKey: searchQueryKeys.all }),
       ]);
     },
+  });
+}
+
+/**
+ * Deletes every conversation of the account, with their files: the main one is created empty again
+ * when it is read next.
+ */
+export function useDeleteAllConversations() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: deleteAllConversations,
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: conversationQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: searchQueryKeys.all }),
+      ]),
   });
 }
 

@@ -1,17 +1,13 @@
 /* The client of Artemis's API, for its web client and its mobile app alike (see the SDK's Clients). */
 
-export {
-  createAgent,
-  deleteAgent,
-  fetchAgents,
-  updateAgent,
-} from './agents.api.ts';
 export { fetchConversationCompaction } from './compaction.api.ts';
 export {
   answerWait,
+  deleteAllConversations,
   deleteConversation,
   fetchConversation,
   fetchConversations,
+  fetchMainConversation,
   followTurn,
   selectBranch,
   startTurn,
@@ -95,12 +91,6 @@ export {
   type UploadBody,
 } from './upload-body.ts';
 export {
-  agentQueryKeys,
-  useAgents,
-  useDeleteAgent,
-  useSaveAgent,
-} from './use-agents.ts';
-export {
   type Attachments,
   type PendingAttachment,
   type PickedFile,
@@ -116,7 +106,9 @@ export {
   refreshConversation,
   useConversation,
   useConversations,
+  useDeleteAllConversations,
   useDeleteConversation,
+  useMainConversation,
   useRefreshConversation,
   useSelectBranch,
   useUpdateConversation,

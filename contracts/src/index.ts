@@ -1,22 +1,6 @@
 /* Contracts of the Artemis app: its API, and the visuals its assistant writes. */
 
 export {
-  AGENT_COLORS,
-  AGENT_FORMS,
-  type Agent,
-  type AgentColor,
-  AgentColorSchema,
-  type AgentForm,
-  type AgentFormId,
-  AgentFormIdSchema,
-  type AgentInput,
-  AgentInputSchema,
-  AgentSchema,
-  MAX_AGENT_INSTRUCTIONS_LENGTH,
-  MAX_AGENT_NAME_LENGTH,
-  MAX_AGENTS,
-} from './agents';
-export {
   ANSWER_STATUSES,
   type AnswerStatus,
   ARTEMIS_API_PATHS,
@@ -61,10 +45,10 @@ export {
   MAX_ATTACHMENTS,
   MAX_DICTATION_BYTES,
   MAX_IMAGE_RESULTS,
-  MAX_INSTRUCTIONS_LENGTH,
   MAX_MEMORY_FILE_LENGTH,
   MAX_MESSAGE_ENTITIES,
   MAX_MESSAGE_LENGTH,
+  MEMORY_PERSONA_PATH,
   MEMORY_PROFILE_PATH,
   type MemoryFile,
   type MemoryFileContent,
@@ -79,8 +63,6 @@ export {
   type PageActionResult,
   PageActionResultSchema,
   type Preferences,
-  type PreferencesInput,
-  PreferencesInputSchema,
   PreferencesSchema,
   type ProductLookup,
   ProductLookupQuerySchema,
@@ -133,7 +115,6 @@ export {
   WaitDataSchema,
 } from './messages';
 export {
-  AgentResultGroupSchema,
   ConversationResultGroupSchema,
   MAX_SEARCH_QUERY_LENGTH,
   type MessageResult,

@@ -3,7 +3,7 @@ import { fetchPreferences, savePreferences } from './preferences.api.ts';
 
 const PREFERENCES_QUERY_KEY = ['preferences'] as const;
 
-/** How the account likes Artemis: its instructions, its memory, its model. */
+/** How the account likes Artemis: its memory, its developer mode. */
 export function usePreferences() {
   return useQuery({
     queryKey: PREFERENCES_QUERY_KEY,

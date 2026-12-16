@@ -27,13 +27,18 @@ export function fetchConversations(signal?: AbortSignal) {
   });
 }
 
+/** The account's main conversation, created empty when it does not exist yet. */
+export function fetchMainConversation(signal?: AbortSignal) {
+  return fetchJson(ARTEMIS_API_PATHS.mainConversation, ConversationSchema, { signal });
+}
+
 export function fetchConversation(conversationId: string, signal?: AbortSignal) {
   return fetchJson(withId(ARTEMIS_API_PATHS.conversation, conversationId), ConversationSchema, {
     signal,
   });
 }
 
-/** Renames an Artemis conversation (an agent's is changed through its agent). */
+/** Renames a conversation. */
 export function updateConversation(conversationId: string, update: ConversationUpdate) {
   return fetchJson(
     withId(ARTEMIS_API_PATHS.conversation, conversationId),
@@ -46,6 +51,11 @@ export function deleteConversation(conversationId: string) {
   return fetchNoContent(withId(ARTEMIS_API_PATHS.conversation, conversationId), {
     method: 'DELETE',
   });
+}
+
+/** Deletes every conversation of the account, with their files. */
+export function deleteAllConversations() {
+  return fetchNoContent(ARTEMIS_API_PATHS.conversations, { method: 'DELETE' });
 }
 
 export function selectBranch(conversationId: string, messageId: string) {
