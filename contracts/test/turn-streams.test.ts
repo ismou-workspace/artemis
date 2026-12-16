@@ -141,6 +141,19 @@ afterEach(() => {
 });
 
 describe('the answers a page follows', () => {
+  it('sends what is written meanwhile as a steer: it opens no stream of its own', async () => {
+    const fetch = stubFetch({ [`POST ${TURNS}`]: () => new Response(null, { status: 204 }) });
+    const { streams } = followed();
+
+    await streams.send(CONVERSATION, { kind: 'steer', text: 'Also the date?' });
+
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
+      kind: 'steer',
+      text: 'Also the date?',
+    });
+    expect(streams.get(CONVERSATION)).toBeUndefined();
+  });
+
   it('folds an answer sent from its stream, then reads the conversation again', async () => {
     const fetch = stubFetch({ [`POST ${TURNS}`]: () => eventStream(CHUNKS) });
     const { streams, answers, refreshed } = followed();

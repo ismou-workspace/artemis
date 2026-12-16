@@ -9,7 +9,7 @@ import type { TurnEvent } from './turn-registry';
 
 /** What was sent of one part of the answer, so each chunk tells only what is new. */
 interface SentPart {
-  kind: 'thinking' | 'text' | 'tool';
+  kind: 'thinking' | 'text' | 'tool' | 'steer';
   /** The id of a text or reasoning part's chunks. */
   id: string;
   /** How much of its text went. */
@@ -33,13 +33,29 @@ export function createUIChunkWriter(messageId: string, metadata: MessageMetadata
 
   const endOpen = (): ArtemisUIMessageChunk[] =>
     [...parts.values()].flatMap((sent): ArtemisUIMessageChunk[] => {
-      if (sent.kind === 'tool' || sent.ended) return [];
+      if (sent.kind === 'tool' || sent.kind === 'steer' || sent.ended) return [];
       sent.ended = true;
       return [{ type: sent.kind === 'text' ? 'text-end' : 'reasoning-end', id: sent.id }];
     });
 
   function partChunks(index: number, part: TurnEvent & { type: 'part' }): ArtemisUIMessageChunk[] {
     const { part: current } = part;
+    if (current.kind === 'steer') {
+      // A steer is told once, where it joined the answer: it is never grown.
+      if (parts.has(index)) return [];
+      parts.set(index, { kind: 'steer', id: '', sent: 0, ended: true });
+      return [
+        {
+          type: 'data-steer',
+          data: {
+            text: current.text,
+            fileIds: current.fileIds,
+            entities: current.entities,
+            at: current.at,
+          },
+        },
+      ];
+    }
     const chunks: ArtemisUIMessageChunk[] = [];
     let sent = parts.get(index);
     if (current.kind === 'tool') {
@@ -158,7 +174,7 @@ export function createUIChunkWriter(messageId: string, metadata: MessageMetadata
           break;
         case 'delta': {
           const sent = parts.get(event.index);
-          if (sent && sent.kind !== 'tool') {
+          if (sent && (sent.kind === 'text' || sent.kind === 'thinking')) {
             sent.sent += event.text.length;
             chunks.push({
               type: sent.kind === 'text' ? 'text-delta' : 'reasoning-delta',

@@ -54,6 +54,10 @@ export function renderTurn(turn: Turn, ordinal: number, resultLength: number): s
         );
       }
     }
+    // What the person sent while the answer went on, where it joined it.
+    for (const steer of step.steers ?? []) {
+      lines.push('<steer>', steer.text, '</steer>');
+    }
   }
   lines.push('</answer>', '</turn>');
   return lines.join('\n');

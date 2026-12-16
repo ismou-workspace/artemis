@@ -17,6 +17,9 @@ import {
   type WaitAnswer,
 } from '../index.ts';
 
+/** What is sent while an answer is being written: the steer kind of `TurnInput`. */
+export type SteerInput = Extract<TurnInput, { kind: 'steer' }>;
+
 const NO_CONTENT = 204;
 
 const withId = (path: string, conversationId: string) => fillPath(path, { conversationId });
@@ -105,6 +108,17 @@ export async function startTurn(conversationId: string, input: TurnInput, signal
   // A turn started always streams its answer.
   if (!stream) throw new UnexpectedResponseError(path);
   return stream;
+}
+
+/**
+ * Writes a steer to the answer being written: it joins the answer between its steps. Answered
+ * with no stream (204); 409 when no answer is being written.
+ */
+export function steerTurn(conversationId: string, input: SteerInput) {
+  return fetchNoContent(withId(ARTEMIS_API_PATHS.turns, conversationId), {
+    method: 'POST',
+    body: input,
+  });
 }
 
 /** The answer being written, streamed from its start: none when none is. */

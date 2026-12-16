@@ -91,6 +91,25 @@ describe('an answer’s parts, as the chat shows them', () => {
     expect(textOf(parts)).toBe('Babbage designed it.\n\n\n Lovelace wrote for it.');
   });
 
+  it('shows what the person sent meanwhile as a segment of its own, between the texts', () => {
+    const steer = {
+      text: 'Also the date?',
+      fileIds: [],
+      entities: [],
+      at: '2026-12-16T10:00:00.000Z',
+    };
+    const parts: ArtemisUIMessagePart[] = [
+      { type: 'text', text: 'Before.' },
+      { type: 'data-steer', data: steer },
+      { type: 'text', text: 'After.' },
+    ];
+    expect(segmentsOf(parts)).toEqual([
+      { kind: 'text', start: 0, text: 'Before.' },
+      { kind: 'steer', start: 1, data: steer },
+      { kind: 'text', start: 2, text: 'After.' },
+    ]);
+  });
+
   it('gathers the pages found or cited, and the files made', () => {
     const parts: ArtemisUIMessagePart[] = [
       searched,

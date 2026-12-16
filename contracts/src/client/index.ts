@@ -9,8 +9,10 @@ export {
   fetchConversations,
   fetchMainConversation,
   followTurn,
+  type SteerInput,
   selectBranch,
   startTurn,
+  steerTurn,
   stopTurn,
   updateConversation,
 } from './conversations.api.ts';

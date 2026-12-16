@@ -3,7 +3,7 @@ import { clearStaleSteps } from '../compaction/compaction-policy';
 import type { MessageRecord } from '../conversations/message.repository';
 import type { AnswerStep } from '../conversations/message-content';
 import { imageBlockOf, type LocalMessageFile, readableTextOf } from './file-content';
-import { userMessageBlocks } from './user-message';
+import { steerBlocks, userMessageBlocks } from './user-message';
 
 /** A file an answer produced, as Melious is given it again: a picture, or its text. */
 function fileBlock(file: LocalMessageFile): ContentBlockParam | undefined {
@@ -67,13 +67,17 @@ export function historyFor(
   };
   const appendSteps = (answer: readonly AnswerStep[]) => {
     for (const step of answer) {
-      append('assistant', step.blocks);
+      if (step.blocks.length > 0) append('assistant', step.blocks);
       const fileBlocks = (step.fileIds ?? []).flatMap((fileId) => {
         const file = files.get(fileId);
         const block = file && fileBlock(file);
         return block ? [block] : [];
       });
-      if (step.results.length > 0) append('user', [...step.results, ...fileBlocks]);
+      // What the person sent meanwhile is a message after the results of the step, in its turn.
+      const steered = (step.steers ?? []).flatMap((steer) => steerBlocks(steer, files));
+      if (step.results.length > 0 || steered.length > 0) {
+        append('user', [...step.results, ...fileBlocks, ...steered]);
+      }
     }
   };
   for (const message of path) {

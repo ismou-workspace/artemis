@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { readUIMessageStream, type UIMessageChunk } from 'ai';
 import type { ArtemisUIMessage, ArtemisUIMessageChunk, TurnInput } from '../index.ts';
-import { followTurn, startTurn } from './conversations.api.ts';
+import { followTurn, startTurn, steerTurn } from './conversations.api.ts';
 import { refreshConversation } from './use-conversations.ts';
 
 /**
@@ -154,9 +154,14 @@ export function createTurnStreams(queryClient: QueryClient) {
 
     /**
      * Sends the turn, and follows its answer once the server took it: a failure to start it
-     * (a message refused, an answer already being written) is thrown.
+     * (a message refused, an answer already being written) is thrown. A steer joins the answer
+     * being written, which this page already follows: it opens no stream of its own.
      */
     async send(conversationId: string, input: TurnInput) {
+      if (input.kind === 'steer') {
+        await steerTurn(conversationId, input);
+        return;
+      }
       const abort = new AbortController();
       const chunks = await startTurn(conversationId, input, abort.signal);
       const entry: Entry = { state: { sent: true }, abort };

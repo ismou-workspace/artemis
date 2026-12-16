@@ -16,14 +16,14 @@ import {
   estimateTokens,
   HARD_CEILING_TOKENS,
 } from '../compaction/compaction-policy';
-import { type AssistantPart, partOfBlock } from '../conversations/answer-parts';
+import { type AssistantPart, entityOf, partOfBlock } from '../conversations/answer-parts';
 import type { ConversationRepository } from '../conversations/conversation.repository';
 import type {
   AnswerRecord,
   MessageRecord,
   MessageRepository,
 } from '../conversations/message.repository';
-import type { AnswerContent, AnswerStep, BlockTime } from '../conversations/message-content';
+import type { AnswerContent, AnswerStep, BlockTime, Steer } from '../conversations/message-content';
 import type { EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
@@ -89,6 +89,31 @@ interface View {
 }
 
 type ToolPart = Extract<AssistantPart, { kind: 'tool' }>;
+
+/**
+ * Writes what the person sent meanwhile into the answer, after `step`: each steer is a part of its
+ * own, shown where it joined, and the step carries it to the next request (`historyFor`).
+ */
+function joinSteers(
+  step: AnswerStep,
+  steers: readonly Steer[],
+  parts: AssistantPart[],
+  handle: TurnHandle,
+): void {
+  if (steers.length === 0) return;
+  step.steers = [...(step.steers ?? []), ...steers];
+  for (const steer of steers) {
+    const part: AssistantPart = {
+      kind: 'steer',
+      text: steer.text,
+      fileIds: steer.fileIds,
+      entities: steer.entities.map(entityOf),
+      at: steer.at,
+    };
+    parts.push(part);
+    handle.emit({ type: 'part', index: parts.length - 1, part });
+  }
+}
 
 /** Where one request of an answer stands, as it streams. */
 interface Streaming {
@@ -179,7 +204,8 @@ export function createAnswerWriter({
           : [],
       ),
     );
-    for (const fileId of steps.flatMap((step) => step.fileIds ?? [])) {
+    const steered = steps.flatMap((step) => (step.steers ?? []).flatMap((steer) => steer.fileIds));
+    for (const fileId of [...steps.flatMap((step) => step.fileIds ?? []), ...steered]) {
       conversationFileIds.add(fileId);
     }
     const localFiles = new Map<string, LocalMessageFile>();
@@ -389,12 +415,22 @@ export function createAnswerWriter({
           }
           if (message.stop_reason !== 'tool_use' || calls.length === 0) {
             content.steps.push(step);
-            end = { status: 'complete', error: null };
-            break;
+            const meanwhile = handle.drainSteers();
+            if (meanwhile.length === 0) {
+              end = { status: 'complete', error: null };
+              break;
+            }
+            // The person wrote while Melious was done: the answer goes on, with what they wrote.
+            const told: AnswerStep = { blocks: [], results: [], outputs: {}, times: [] };
+            joinSteers(told, meanwhile, parts, handle);
+            content.steps.push(told);
+            continue;
           }
           running = step;
           await runTools(calls, tools, parts, handle, running);
           content.steps.push(running);
+          // What the person wrote meanwhile joins the answer before Melious is asked again.
+          joinSteers(running, handle.drainSteers(), parts, handle);
           running = undefined;
           save('running', null);
         }
@@ -419,6 +455,14 @@ export function createAnswerWriter({
         }
       }
 
+      // What the person sent and the answer never wrote in (it ended first) stays in it, as a last
+      // step: the next answer of the conversation is given it.
+      const unwritten = handle.drainSteers();
+      if (unwritten.length > 0) {
+        const last: AnswerStep = { blocks: [], results: [], outputs: {}, times: [] };
+        joinSteers(last, unwritten, parts, handle);
+        content.steps.push(last);
+      }
       try {
         save(end.status, end.error);
         conversations.update(conversation.id, { updatedAt: new Date() });

@@ -1,5 +1,10 @@
 import type { ContentBlockParam, ImageBlockParam } from '@anthropic-ai/sdk/resources/messages';
-import type { Attachment, EntitySnapshot, PersonContent } from '../conversations/message-content';
+import type {
+  Attachment,
+  EntitySnapshot,
+  PersonContent,
+  Steer,
+} from '../conversations/message-content';
 import { baseType, imageBlockOf, type LocalMessageFile, readableTextOf } from './file-content';
 import { attributesOf, escapeBody, sizeOf } from './xml';
 
@@ -78,6 +83,25 @@ export function userMessageBlocks(
     ...(content.context ? [{ type: 'text' as const, text: content.context }] : []),
     ...blocksOf(pieces),
   ];
+}
+
+/**
+ * What Melious is given for what the person sent while an answer went on (a steer): a message of
+ * its own, with its files and entities as a message has them, and no system context (the first
+ * message of the conversation carries it).
+ */
+export function steerBlocks(
+  steer: Pick<Steer, 'text' | 'fileIds' | 'entities'>,
+  files: ReadonlyMap<string, LocalMessageFile>,
+): ContentBlockParam[] {
+  const pieces: Piece[] = ['<user_message>'];
+  for (const fileId of steer.fileIds) {
+    const file = files.get(fileId);
+    if (file) pieces.push(...filePieces(file, undefined));
+  }
+  for (const entity of steer.entities) pieces.push(entityPiece(entity, undefined));
+  pieces.push(`<content>\n${escapeBody(steer.text)}\n</content>`, '</user_message>');
+  return blocksOf(pieces);
 }
 
 /** The pieces as blocks: the text lines between pictures, joined, each picture a block of its own. */

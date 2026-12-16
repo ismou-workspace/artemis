@@ -5,6 +5,7 @@ import {
   isToolPart,
   type MessageEntity,
   type Source,
+  type SteerData,
   type ToolPart,
   type ToolResult,
   type Wait,
@@ -24,10 +25,11 @@ export type FilePart = PartOf<'file'>;
 /** What the assistant does on its way to its text: thinking, running tools. */
 export type ActivityPart = ReasoningPart | ToolPart;
 
-/** A stretch of an answer: its steps folded together, or a text. */
+/** A stretch of an answer: its steps folded together, a text, or what the person sent meanwhile. */
 export type Segment =
   | { kind: 'activity'; start: number; parts: ActivityPart[] }
-  | { kind: 'text'; start: number; text: string };
+  | { kind: 'text'; start: number; text: string }
+  | { kind: 'steer'; start: number; data: SteerData };
 
 /** What a tool's step shows of it: going on (waiting included), done, or failed. */
 export type ToolStatus = 'running' | 'done' | 'failed';
@@ -78,6 +80,8 @@ export function segmentsOf(parts: readonly ArtemisUIMessagePart[]): Segment[] {
     } else if (part.type === 'reasoning' || isToolPart(part)) {
       if (last?.kind === 'activity') last.parts.push(part);
       else segments.push({ kind: 'activity', start, parts: [part] });
+    } else if (part.type === 'data-steer') {
+      segments.push({ kind: 'steer', start, data: part.data });
     }
   });
   return segments;

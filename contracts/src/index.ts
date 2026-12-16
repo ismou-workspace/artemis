@@ -106,6 +106,8 @@ export {
   type PartTiming,
   PartTimingSchema,
   partTiming,
+  type SteerData,
+  SteerDataSchema,
   TitleDataSchema,
   type ToolName,
   type ToolPart,

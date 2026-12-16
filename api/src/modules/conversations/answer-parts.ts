@@ -1,6 +1,6 @@
 import type { ContentBlock, TextCitation } from '@anthropic-ai/sdk/resources/messages';
-import type { Source, ToolResult, Wait } from '@ismou-workspace/artemis-contracts';
-import type { AnswerContent, BlockTime } from './message-content';
+import type { MessageEntity, Source, ToolResult, Wait } from '@ismou-workspace/artemis-contracts';
+import type { AnswerContent, BlockTime, EntitySnapshot } from './message-content';
 
 /** `waiting`: the tool waits for the person (a change to confirm) or the page (an action). */
 export type ToolStatus = 'running' | 'waiting' | 'done' | 'failed';
@@ -23,6 +23,8 @@ interface PartTimes {
 export type AssistantPart =
   | (PartTimes & { kind: 'thinking'; text: string })
   | (PartTimes & { kind: 'text'; text: string; sources: Source[] })
+  /** What the person sent while the answer went on (a steer), where it joined the answer. */
+  | { kind: 'steer'; text: string; fileIds: string[]; entities: MessageEntity[]; at: string }
   | (PartTimes & {
       kind: 'tool';
       id: string;
@@ -95,9 +97,15 @@ export function partOfBlock(
   }
 }
 
+/** An attached entity, as the answer shows it: its snapshot without the data given to Melious. */
+export function entityOf({ data: _data, cut: _cut, fileNote: _note, ...entity }: EntitySnapshot) {
+  return entity satisfies MessageEntity;
+}
+
 /**
- * An answer as people see it: every block Melious wrote, in order. A call of Melious's own tools
- * may get its output in a later step (Melious paused while it ran).
+ * An answer as people see it: every block Melious wrote, in order, and what the person sent
+ * meanwhile after each step's results. A call of Melious's own tools may get its output in a later
+ * step (Melious paused while it ran).
  */
 export function answerParts(content: AnswerContent, running: boolean): AssistantPart[] {
   const outputs = Object.assign({}, ...content.steps.map((step) => step.outputs)) as Record<
@@ -113,6 +121,15 @@ export function answerParts(content: AnswerContent, running: boolean): Assistant
           : undefined;
       const part = partOfBlock(block, output, running, step.times[index]);
       if (part) parts.push(part);
+    }
+    for (const steer of step.steers ?? []) {
+      parts.push({
+        kind: 'steer',
+        text: steer.text,
+        fileIds: steer.fileIds,
+        entities: steer.entities.map(entityOf),
+        at: steer.at,
+      });
     }
   }
   return parts;

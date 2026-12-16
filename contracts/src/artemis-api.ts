@@ -35,7 +35,8 @@ export const ARTEMIS_API_PATHS = {
   /**
    * POST `TurnInput` → the answer, streamed as the AI SDK's UI message chunks (server-sent
    * events): to a message (new, or an edited one), or an answer again. A first message to an
-   * unknown id (a UUID the client chose) starts a side conversation under it.
+   * unknown id (a UUID the client chose) starts a side conversation under it. A steer (while an
+   * answer is written) → 204: it joins that answer; 409 when none is being written.
    */
   turns: '/api/conversations/:conversationId/turns',
   /**
@@ -353,6 +354,19 @@ export type ConversationUpdate = z.infer<typeof ConversationUpdateSchema>;
 /** The longest message people send. */
 export const MAX_MESSAGE_LENGTH = 100_000;
 
+/** What a message or a steer carries: its text, its files and the entities it attaches. */
+const SentContentShape = {
+  text: z.string().trim().max(MAX_MESSAGE_LENGTH),
+  fileIds: z.array(z.string()).max(MAX_ATTACHMENTS).default([]),
+  entities: z.array(AttachedEntitySchema).max(MAX_MESSAGE_ENTITIES).default([]),
+};
+
+/** Something to send: some text, a file or an entity (the same check for a message and a steer). */
+const hasSomethingToSend = (input: { text: string; fileIds: string[]; entities: unknown[] }) =>
+  input.text !== '' || input.fileIds.length > 0 || input.entities.length > 0;
+
+const SOMETHING_TO_SEND = { message: 'Write something, or attach a file.', path: ['text'] };
+
 /**
  * Something for the assistant to answer: a message after `parentId` (a new one after the last
  * message, or a new version of one, after the message it followed), or a new version of an
@@ -363,16 +377,18 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('message'),
       parentId: z.string().nullable(),
-      text: z.string().trim().max(MAX_MESSAGE_LENGTH),
-      fileIds: z.array(z.string()).max(MAX_ATTACHMENTS).default([]),
-      entities: z.array(AttachedEntitySchema).max(MAX_MESSAGE_ENTITIES).default([]),
+      ...SentContentShape,
       /** Written in the assistant's dock: the page it is written from. */
       page: TurnPageSchema.optional(),
     })
-    .refine((input) => input.text !== '' || input.fileIds.length > 0 || input.entities.length > 0, {
-      message: 'Write something, or attach a file.',
-      path: ['text'],
-    }),
+    .refine(hasSomethingToSend, SOMETHING_TO_SEND),
+  /**
+   * Written while an answer is being written: it joins the answer between its steps, as the
+   * person's message, without a new message (see `data-steer`). Same content as a message.
+   */
+  z
+    .object({ kind: z.literal('steer'), ...SentContentShape })
+    .refine(hasSomethingToSend, SOMETHING_TO_SEND),
   z.object({
     kind: z.literal('retry'),
     /** The answer to write again. */

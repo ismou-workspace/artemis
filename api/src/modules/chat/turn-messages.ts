@@ -16,7 +16,7 @@ import type {
   MessageRepository,
   PersonMessageRecord,
 } from '../conversations/message.repository';
-import type { Attachment, EntitySnapshot } from '../conversations/message-content';
+import type { Attachment, EntitySnapshot, Steer } from '../conversations/message-content';
 import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
@@ -29,7 +29,11 @@ import { type Asker, hasPageActions } from './turn-job';
 /** The longest snapshot of an attached entity's data, as JSON characters. */
 export const MAX_SNAPSHOT_LENGTH = 20_000;
 
-export type TurnInput = z.output<typeof TurnInputSchema>;
+/** A message, or an answer again: what starts a turn. */
+export type TurnInput = Exclude<z.output<typeof TurnInputSchema>, { kind: 'steer' }>;
+
+/** What is sent while an answer is written (`steer`). */
+export type SteerInput = Extract<z.output<typeof TurnInputSchema>, { kind: 'steer' }>;
 
 /** An entity attached to a message, read as it is sent: its snapshot and a file's content. */
 export interface ReadEntity {
@@ -227,8 +231,8 @@ export function createTurnMessages({
      * content (`MAX_ATTACHMENT_BYTES` at most: past it, its data alone). One out of reach
      * refuses the message.
      */
-    async readAttached(asker: Asker, input: TurnInput): Promise<ReadEntity[]> {
-      if (input.kind !== 'message' || input.entities.length === 0) return [];
+    async readAttached(asker: Asker, input: TurnInput | SteerInput): Promise<ReadEntity[]> {
+      if (input.kind === 'retry' || input.entities.length === 0) return [];
       const { session } = asker;
       let types: EntityTypeDefinition[];
       try {
@@ -286,6 +290,29 @@ export function createTurnMessages({
         });
       }
       return read;
+    },
+
+    /**
+     * A steer, as the answer keeps it: its files attached to the conversation (as a message's are),
+     * its entities as they were read. Synchronous: the answer takes it at once.
+     */
+    steerOf(
+      asker: Asker,
+      conversationId: string,
+      input: SteerInput,
+      attachedEntities: readonly ReadEntity[],
+    ): Steer {
+      const attached = files.attachable(asker.accountId, conversationId, input.fileIds);
+      files.link(
+        attached.map((file) => file.id),
+        conversationId,
+      );
+      return {
+        text: input.text,
+        fileIds: attached.map((file) => file.id),
+        entities: attachedEntities.map(({ snapshot }) => snapshot),
+        at: new Date().toISOString(),
+      };
     },
 
     /**

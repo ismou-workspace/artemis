@@ -52,6 +52,14 @@ function toolPart(part: ToolAssistantPart): ArtemisUIMessagePart {
  */
 export function uiPartsOf(parts: readonly AssistantPart[]): ArtemisUIMessagePart[] {
   return parts.flatMap((part): ArtemisUIMessagePart[] => {
+    if (part.kind === 'steer') {
+      return [
+        {
+          type: 'data-steer',
+          data: { text: part.text, fileIds: part.fileIds, entities: part.entities, at: part.at },
+        },
+      ];
+    }
     const state = part.endedAt === null ? 'streaming' : 'done';
     const providerMetadata = timingMetadata(part.startedAt, part.endedAt);
     switch (part.kind) {

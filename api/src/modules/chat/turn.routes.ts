@@ -106,11 +106,15 @@ export function createTurnRoutes({
       validate('param', ConversationParamsSchema),
       validate('json', TurnInputSchema),
       async (context) => {
-        const started = await turnService.start(
-          askerOf(context.get('current'), context.get('appSession')),
-          context.req.valid('param').conversationId,
-          context.req.valid('json'),
-        );
+        const asker = askerOf(context.get('current'), context.get('appSession'));
+        const conversationId = context.req.valid('param').conversationId;
+        const input = context.req.valid('json');
+        // A steer joins the answer being written: no stream of its own.
+        if (input.kind === 'steer') {
+          await turnService.steer(asker, conversationId, input);
+          return context.body(null, 204);
+        }
+        const started = await turnService.start(asker, conversationId, input);
         return answerResponse(context, started);
       },
     )

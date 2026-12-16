@@ -60,13 +60,28 @@ export type WaitData = z.infer<typeof WaitDataSchema>;
 export const TitleDataSchema = z.object({ title: z.string() });
 
 /**
+ * What the person sent while the answer was being written: a steer, shown in the answer where it
+ * joined it (between two of its steps, or at its end). `at` is when it was sent.
+ */
+export const SteerDataSchema = z.object({
+  text: z.string(),
+  fileIds: z.array(z.string()),
+  entities: z.array(MessageEntitySchema),
+  at: z.iso.datetime(),
+});
+
+export type SteerData = z.infer<typeof SteerDataSchema>;
+
+/**
  * Artemis's data parts: `data-entity`, an entity attached to a person's message; `data-wait`
- * (its id the wait's), what an answer being written waits for; `data-title`, streamed only.
+ * (its id the wait's), what an answer being written waits for; `data-title`, streamed only;
+ * `data-steer`, what the person sent while the answer was written.
  */
 export type ArtemisDataParts = {
   entity: z.infer<typeof MessageEntitySchema>;
   wait: WaitData;
   title: z.infer<typeof TitleDataSchema>;
+  steer: SteerData;
 };
 
 export type ToolName = (typeof TOOL_NAMES)[keyof typeof TOOL_NAMES];
@@ -128,6 +143,7 @@ const NamedPartSchema = z.discriminatedUnion('type', [
     data: MessageEntitySchema,
   }),
   z.object({ type: z.literal('data-wait'), id: z.string().optional(), data: WaitDataSchema }),
+  z.object({ type: z.literal('data-steer'), id: z.string().optional(), data: SteerDataSchema }),
 ]);
 
 /*

@@ -20,7 +20,12 @@ import { createConversationNaming } from './conversation-naming';
 import type { ConversationStarter } from './conversation-starter';
 import type { MeliousClient } from './melious.client';
 import type { Asker, Job } from './turn-job';
-import { createTurnMessages, type TurnInput, type TurnTarget } from './turn-messages';
+import {
+  createTurnMessages,
+  type SteerInput,
+  type TurnInput,
+  type TurnTarget,
+} from './turn-messages';
 import { createTurnPreparation } from './turn-preparation';
 import type { FollowableTurn, TurnRegistry } from './turn-registry';
 
@@ -31,6 +36,10 @@ export const INTERRUPTED_ANSWER_ERROR = 'Artemis stopped while writing this answ
 
 /** The id a client gives a conversation it starts. */
 const NewConversationIdSchema = z.uuid();
+
+/** A steer, when no answer is being written: a message starts one. */
+const noAnswerWritten = () =>
+  new HTTPException(409, { message: 'No answer is being written: a message starts one.' });
 
 export interface TurnServiceOptions {
   conversations: ConversationRepository;
@@ -145,6 +154,21 @@ export function createTurnService(options: TurnServiceOptions) {
         metadata: answerMetadata(answer, { versionIds: tree.versionIdsOf(answer) }),
       };
       return turns.start(identity, (handle) => writer.write(job, handle));
+    },
+
+    /**
+     * Sends a steer to the answer being written in the conversation: it joins the answer at its
+     * next step, and is saved with it. 409 when no answer is being written.
+     */
+    async steer(asker: Asker, conversationId: string, input: SteerInput): Promise<void> {
+      const record = conversations.find(conversationId);
+      if (!record || record.accountId !== asker.accountId) throw conversationNotFound();
+      if (!turns.isRunning(record.id)) throw noAnswerWritten();
+      // Read before anything is kept: an entity out of reach refuses the steer.
+      const attachedEntities = await turnMessages.readAttached(asker, input);
+      if (!turns.isRunning(record.id)) throw noAnswerWritten();
+      const steer = turnMessages.steerOf(asker, record.id, input, attachedEntities);
+      if (!turns.steer(record.id, steer)) throw noAnswerWritten();
     },
   };
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { MessageMetadata, Wait, WaitAnswer } from '@ismou-workspace/artemis-contracts';
 import type { AssistantPart } from '../conversations/answer-parts';
+import type { Steer } from '../conversations/message-content';
 
 /**
  * What happens to an answer as it is written. Streams tell it as UI message chunks
@@ -46,6 +47,11 @@ export interface TurnHandle {
     timeoutMs: number,
     onOpen?: (wait: Wait) => void,
   ): Promise<WaitAnswer | undefined>;
+  /**
+   * The steers sent since the last drain, oldest first, taken out of the inbox: the answer
+   * writes them in at its next step boundary, or at its end.
+   */
+  drainSteers(): Steer[];
 }
 
 export interface TurnIdentity {
@@ -106,6 +112,8 @@ interface RunningTurn extends TurnIdentity {
   followedAtEnd: boolean;
   /** The status of its `end` event, once it is written. */
   endStatus: TurnEnding['status'];
+  /** What was sent while it runs, not yet written into the answer. */
+  inbox: Steer[];
 }
 
 /** Follows a turn: what `follow` gives, even once it ended (its events replay). */
@@ -186,6 +194,7 @@ export function createTurnRegistry({ onEnd }: TurnRegistryOptions = {}) {
         followers: 0,
         followedAtEnd: false,
         endStatus: undefined,
+        inbox: [],
       };
       const emit = (event: TurnEvent) => {
         if (event.type === 'end') {
@@ -227,8 +236,9 @@ export function createTurnRegistry({ onEnd }: TurnRegistryOptions = {}) {
           emit({ type: 'waiting', wait: opened });
         });
       };
+      const drainSteers = () => turn.inbox.splice(0);
       turns.set(identity.conversationId, turn);
-      turn.finished = run({ signal: controller.signal, emit, wait }).finally(() => {
+      turn.finished = run({ signal: controller.signal, emit, wait, drainSteers }).finally(() => {
         turns.delete(identity.conversationId);
         onEnd?.(identity, { followed: turn.followedAtEnd, status: turn.endStatus });
       });
@@ -248,6 +258,17 @@ export function createTurnRegistry({ onEnd }: TurnRegistryOptions = {}) {
 
     isRunning(conversationId: string): boolean {
       return turns.has(conversationId);
+    },
+
+    /**
+     * Sends a steer to the conversation's turn: it joins the inbox, written in by the answer at
+     * its next step. `false` when no answer is being written.
+     */
+    steer(conversationId: string, steer: Steer): boolean {
+      const turn = turns.get(conversationId);
+      if (!turn || turn.controller.signal.aborted) return false;
+      turn.inbox.push(steer);
+      return true;
     },
 
     /** Answers what the conversation's turn waits for: once, and only with what fits it. */

@@ -87,6 +87,20 @@ export interface BlockTime {
   endedAt: number | null;
 }
 
+/**
+ * What the person sent while the answer was being written (a steer): it joins the answer after the
+ * step it was sent in, and Melious is given it with that step's results, as a message of the
+ * person's. `at` is when it was sent.
+ */
+export interface Steer {
+  text: string;
+  /** Its files, which Melious is given as the other attachments of the conversation are. */
+  fileIds: string[];
+  /** The entities it attaches, as they were when it was sent. */
+  entities: EntitySnapshot[];
+  at: string;
+}
+
 /** One request to Melious while answering, and what its tools gave. */
 export interface AnswerStep {
   /** What Melious wrote, as it returned it (reasoning, text, its tools' calls and results). */
@@ -99,6 +113,11 @@ export interface AnswerStep {
   times: (BlockTime | null)[];
   /** Local files added to the next model request when their type is supported. */
   fileIds?: string[];
+  /**
+   * What the person sent after this step's results, while the answer went on: given to Melious
+   * with those results. A step with no blocks of its own only carries steers (see `Steer`).
+   */
+  steers?: Steer[];
 }
 
 /** An answer, as stored: every request it took, so Melious is given it again as it was. */
