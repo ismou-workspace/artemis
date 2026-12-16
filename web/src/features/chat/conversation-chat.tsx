@@ -4,16 +4,24 @@ import {
   attachedFilesOf,
   fileIdOf,
   isRunning,
+  type Turn,
   useAttachments,
   useConversationCompaction,
   useEntityAttachments,
   useSelectBranch,
   useSendTurn,
-  type Turn,
   useStopTurn,
   useTurn,
 } from '@ismou-workspace/artemis-contracts/client';
-import { ChatThread, ErrorAlert, FileDropZone, Stack } from '@ismou-workspace/ui';
+import {
+  Caption,
+  ChatBubble,
+  ChatMessage,
+  ChatThread,
+  ErrorAlert,
+  FileDropZone,
+  Stack,
+} from '@ismou-workspace/ui';
 import * as React from 'react';
 import { useMessages } from '../../translations';
 import { useDeveloperMode } from '../settings/developer-mode';
@@ -22,6 +30,7 @@ import { CompactionSeparator } from './compaction-separator';
 import { ContextGauge } from './context-gauge';
 import { LongConversationNote } from './long-conversation-note';
 import { type ComposedMessage, MessageComposer } from './message-composer';
+import { type PendingSteer, steerTextsOf, unarrivedSteers } from './pending-steers';
 import { PersonMessageView } from './person-message';
 import { pickedFile } from './picked-file';
 import { useMessageFocus } from './use-message-focus';
@@ -161,7 +170,27 @@ export function ConversationChat({
   // Only a message sent from this view rises out of the composer; the thread's own stay still.
   const [sentHere, setSentHere] = React.useState(false);
   const lastPerson = shown.filter((message) => message.role === 'user').at(-1)?.id;
-  const sendMessage = ({ text, fileIds, entities: attached }: ComposedMessage) => {
+  // What is sent while the answer is written: a steer, shown after the answer until the answer
+  // takes it in (its `data-steer` part). Nothing is pending once no answer is written.
+  const [pendingSteers, setPendingSteers] = React.useState<PendingSteer[]>([]);
+  React.useEffect(() => {
+    if (!running) setPendingSteers([]);
+  }, [running]);
+  const awaitingSteers = unarrivedSteers(pendingSteers, steerTextsOf(answer?.parts ?? []));
+  const sendSteer = ({ text, fileIds, entities: attached }: ComposedMessage) => {
+    const steer: PendingSteer = { key: crypto.randomUUID(), text };
+    if (text !== '') setPendingSteers((list) => [...list, steer]);
+    send.mutate(
+      { kind: 'steer', text, fileIds, entities: attached },
+      { onError: () => setPendingSteers((list) => list.filter((s) => s.key !== steer.key)) },
+    );
+  };
+  const sendMessage = (composed: ComposedMessage) => {
+    if (running) {
+      sendSteer(composed);
+      return;
+    }
+    const { text, fileIds, entities: attached } = composed;
     setSentHere(true);
     start({
       kind: 'message',
@@ -180,7 +209,7 @@ export function ConversationChat({
       <ChatThread
         // A new message (sent, or the answer's first) scrolls to the end; the same messages, the
         // answer completing included, do not move the thread.
-        followKey={`${conversationId}:${shown.length}`}
+        followKey={`${conversationId}:${shown.length}:${pendingSteers.length}`}
         header={header?.({ running, answer })}
         composer={
           <Stack gap="sm">
@@ -242,6 +271,16 @@ export function ConversationChat({
             })}
           </Stack>
         ))}
+        {awaitingSteers.length > 0 && (
+          <Stack gap="xs">
+            {awaitingSteers.map((steer) => (
+              <ChatMessage key={steer.key} author="person">
+                <ChatBubble className="bg-muted text-muted-foreground">{steer.text}</ChatBubble>
+                <Caption className="self-end">{t.steerPending}</Caption>
+              </ChatMessage>
+            ))}
+          </Stack>
+        )}
       </ChatThread>
     </FileDropZone>
   );

@@ -138,6 +138,11 @@ export function ArtemisPanel({
   // last answer in place.
   const sendQuestion = ({ text, fileIds, entities: attached }: ComposedMessage) => {
     if (!conversationId) return;
+    // While the answer is written, what the person sends joins it, between its steps.
+    if (running) {
+      send.mutate({ kind: 'steer', text, fileIds, entities: attached });
+      return;
+    }
     const previous = asked;
     const after = messages.at(-1)?.id ?? null;
     setAsked({ after });
@@ -191,7 +196,7 @@ export function ArtemisPanel({
           onStop={() => {
             if (conversationId) stop.mutate(conversationId);
           }}
-          disabled={!canSend || !conversation || send.isPending || running}
+          disabled={!canSend || !conversation || send.isPending}
           autoFocus
         />
         {showable && answer && (

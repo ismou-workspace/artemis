@@ -336,14 +336,17 @@ describe('the Artemis panel', () => {
     expect(fake.stop).not.toHaveBeenCalled();
   });
 
-  it('is disabled while the main conversation is writing an answer', async () => {
+  it('sends what is written while the main conversation writes an answer, as a steer', async () => {
     renderPanel();
     setTurn('main', { running: true, answer: answer('', 'running') });
 
-    const input = await screen.findByRole('textbox', { name: 'Composer' });
+    const input = await ask('Also the garden?');
 
-    expect(input).toHaveProperty('disabled', true);
     expect(input.getAttribute('data-running')).toBe('true');
+    expect(fake.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'steer', text: 'Also the garden?' }),
+    );
+    expect(fake.mutate).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'message' }));
   });
 
   it('closes on Escape', async () => {

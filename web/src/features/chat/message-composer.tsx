@@ -83,7 +83,10 @@ export interface MessageComposerProps {
   sendIcon?: React.ReactNode;
   /** What the text invites: the default names the assistant the person writes to. */
   placeholder?: string;
-  /** An answer is being written: sending waits, stopping is offered. */
+  /**
+   * An answer is being written: with no text the button stops it; with text, sending goes on (the
+   * page sends it as a steer, taken into the answer).
+   */
   running: boolean;
   onSend: (message: ComposedMessage) => void;
   onStop: () => void;
@@ -138,7 +141,7 @@ export function MessageComposer({
   );
 
   function submit() {
-    if (!something || !attachments.ready || running || disabled) return;
+    if (!something || !attachments.ready || disabled) return;
     onSend({ text: text.trim(), fileIds: attachments.fileIds, entities: entities.attached });
     setText('');
     attachments.clear();

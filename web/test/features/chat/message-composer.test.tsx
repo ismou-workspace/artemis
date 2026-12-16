@@ -82,14 +82,18 @@ const dentist: Entity = {
 
 function Composer({
   onSend,
+  onStop = () => {},
   layout,
   icon,
   placeholder,
+  running = false,
 }: {
   onSend: (message: ComposedMessage) => void;
+  onStop?: () => void;
   layout?: 'stacked' | 'bar';
   icon?: React.ReactNode;
   placeholder?: string;
+  running?: boolean;
 }) {
   const attachments = useAttachments();
   const entities = useEntityAttachments();
@@ -100,9 +104,9 @@ function Composer({
       layout={layout}
       icon={icon}
       placeholder={placeholder}
-      running={false}
+      running={running}
       onSend={onSend}
-      onStop={() => {}}
+      onStop={onStop}
     />
   );
 }
@@ -194,5 +198,27 @@ describe('the composer’s + menu', () => {
     expect(await screen.findByPlaceholderText('Ask Artemis')).toBeTruthy();
     expect(screen.getByTestId('mascot')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Attach' })).toBeTruthy();
+  });
+});
+
+describe('the composer while an answer is written', () => {
+  it('sends what is written, so the page can take it into the answer', async () => {
+    const { onSend } = renderComposer({ running: true });
+    const text = await screen.findByPlaceholderText('Ask Artemis anything');
+
+    fireEvent.change(text, { target: { value: 'Also the garden' } });
+    fireEvent.keyDown(text, { key: 'Enter' });
+
+    expect(onSend).toHaveBeenCalledWith({ text: 'Also the garden', fileIds: [], entities: [] });
+  });
+
+  it('stops the answer from its button when nothing is written', async () => {
+    const onStop = vi.fn();
+    renderComposer({ running: true, onStop });
+    await screen.findByPlaceholderText('Ask Artemis anything');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+
+    expect(onStop).toHaveBeenCalledOnce();
   });
 });

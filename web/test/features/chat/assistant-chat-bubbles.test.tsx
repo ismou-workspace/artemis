@@ -97,6 +97,31 @@ describe('an answer of Artemis', () => {
     expect(bubbles[1]?.textContent).toContain('And keep the soil moist.');
   });
 
+  it('shows what the person sent while it was written as a bubble, between its texts', () => {
+    const message = {
+      id: 'answer',
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: 'Starting on it.' },
+        {
+          type: 'data-steer',
+          data: { text: 'Also the garden', fileIds: [], entities: [], at: '2026-12-17T10:00:00Z' },
+        },
+        { type: 'text', text: 'Done.' },
+      ],
+      metadata: { status: 'complete', error: null, promptTokens: 0 },
+    } as unknown as ArtemisUIMessage;
+    const { container } = renderInClient(answerView(message));
+
+    const bubbles = Array.from(
+      container.querySelectorAll('[data-slot="chat-reply"], [data-slot="chat-bubble"]'),
+    ).map((bubble) => bubble.textContent);
+    expect(bubbles).toEqual(['Starting on it.', 'Also the garden', 'Done.']);
+    expect(container.querySelector('[data-slot="chat-bubble"]')?.textContent).toBe(
+      'Also the garden',
+    );
+  });
+
   it('rounds every bubble of an answer alike, no corner cut square', () => {
     const { container } = renderInClient(
       answerView(answerOf('Water it on Monday.\n\nAnd keep the soil moist.')),
