@@ -16,9 +16,17 @@ export interface VersionsActionOptions {
  */
 export function versionsAction(
   message: Pick<ArtemisUIMessage, 'id' | 'metadata'>,
+  options: VersionsActionOptions,
+): ContextMenuAction | undefined {
+  return versionChoicesAction(message.id, message.metadata?.versionIds ?? [message.id], options);
+}
+
+/** `versionsAction` from the ids alone, the shown version being `messageId`. */
+export function versionChoicesAction(
+  messageId: string,
+  versionIds: readonly string[],
   { title, version, disabled, onSelect }: VersionsActionOptions,
 ): ContextMenuAction | undefined {
-  const versionIds = message.metadata?.versionIds ?? [message.id];
   if (versionIds.length <= 1) return undefined;
   return {
     id: 'versions',
@@ -28,7 +36,7 @@ export function versionsAction(
     choices: versionIds.map((versionId, index) => ({
       id: versionId,
       label: version(index + 1),
-      checked: versionId === message.id,
+      checked: versionId === messageId,
       onSelect: () => onSelect(versionId),
     })),
   };

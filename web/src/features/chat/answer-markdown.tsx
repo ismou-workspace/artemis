@@ -9,6 +9,7 @@ import { Markdown, type MarkdownLink } from '@ismou-workspace/ui/markdown';
 import { memo, useCallback, useMemo } from 'react';
 import { VISUAL_BLOCKS } from '../visuals/visual-blocks';
 import { unwrapCitations } from './answer-citations';
+import { sameEntries } from './same-entries';
 
 /** The name a link of the answer gives a file it made (`artemis-file:report.pdf`). */
 function fileNameOf(url: string): string {
@@ -27,23 +28,6 @@ export interface AnswerMarkdownProps {
   /** The files the answer made, by name: a link or picture of one shows the file. */
   files: ReadonlyMap<string, ConversationFile>;
   streaming?: boolean;
-}
-
-/** Whether two maps hold the same entries, each compared by its fields (they are rebuilt per chunk). */
-function sameEntries<Entry extends object>(
-  a: ReadonlyMap<string, Entry>,
-  b: ReadonlyMap<string, Entry>,
-): boolean {
-  if (a === b) return true;
-  if (a.size !== b.size) return false;
-  for (const [key, entry] of a) {
-    const other = b.get(key);
-    if (!other) return false;
-    for (const field of Object.keys(entry) as (keyof Entry)[]) {
-      if (entry[field] !== other[field]) return false;
-    }
-  }
-  return true;
 }
 
 /**

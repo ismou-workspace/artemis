@@ -30,6 +30,7 @@ import { AssistantMessageView } from './assistant-message';
 import { CompactionSeparator } from './compaction-separator';
 import { ContextGauge } from './context-gauge';
 import { type ComposedMessage, MessageComposer } from './message-composer';
+import { TurnBusyContext } from './message-menu';
 import { type PendingSteer, steerTextsOf, unarrivedSteers } from './pending-steers';
 import { PersonMessageView } from './person-message';
 import { pickedFile } from './picked-file';
@@ -298,82 +299,82 @@ export function ConversationChat({
       disabled={!canSend}
       onDrop={(picked) => attachments.add(picked.map(({ file }) => pickedFile(file)))}
     >
-      <ChatThread
-        // What the person sends takes the thread to the end, even from further up; what Artemis
-        // writes follows only a thread already at its end, and tells a reader it came (`arrivalKey`).
-        followKey={`${conversationId}:${personMessages}:${pendingSteers.length}`}
-        arrivalKey={shown.length + (answer?.parts.length ?? 0)}
-        header={header?.({ running: busy, answer })}
-        composer={
-          <Stack gap="sm">
-            <ErrorAlert
-              title={t.sendFailed}
-              error={send.error ?? stop.error ?? selectBranch.error}
-            />
-            <MessageComposer
-              attachments={attachments}
-              entities={entities}
-              running={running}
-              onSend={sendMessage}
-              onStop={() => stop.mutate(conversationId)}
-              placeholder={placeholder}
-              disabled={!canSend}
-              autoFocus
-              contextGauge={
-                developer && (
-                  <ContextGauge compaction={compaction.data} measuredTokens={measuredTokens} />
-                )
-              }
-            />
-          </Stack>
-        }
-        intro={shown.length === 0 ? intro : undefined}
-      >
-        {turnsOf(shown).map((turn) => (
-          <Stack key={turn[0] ? keyOf(turn[0], adopted.current) : ''} gap="xs">
-            {turn.flatMap((message) => {
-              const element =
-                message.role === 'user' ? (
-                  <PersonMessageView
-                    key={keyOf(message, adopted.current)}
-                    message={message}
-                    focused={message.id === focused}
-                    arriving={sentHere && message.id === lastPerson}
-                    seen={seen && message.id === lastPerson}
-                    reaction={reactions.get(message.id)}
-                    busy={busy || !canSend}
-                    onSelectVersion={showVersion}
-                    onEdit={editMessage}
-                  />
-                ) : (
-                  <AssistantMessageView
-                    key={keyOf(message, adopted.current)}
-                    conversationId={conversationId}
-                    message={message}
-                    focused={message.id === focused}
-                    busy={busy || !canSend}
-                    onSelectVersion={showVersion}
-                    onRetry={retryMessage}
-                  />
-                );
-              const span = spanEnds.get(message.id);
-              return span
-                ? [element, <CompactionSeparator key={`span-${span.id}`} group={span} />]
-                : [element];
-            })}
-          </Stack>
-        ))}
-        {awaitingSteers.length > 0 && (
-          <Stack gap="xs">
-            {awaitingSteers.map((steer) => (
-              <ChatMessage key={steer.key} author="person">
-                <ChatBubble className="bg-muted text-muted-foreground">{steer.text}</ChatBubble>
-                <Caption className="self-end">{t.steerPending}</Caption>
-              </ChatMessage>
-            ))}
-          </Stack>
-        )}
-      </ChatThread>
+      <TurnBusyContext.Provider value={busy || !canSend}>
+        <ChatThread
+          // What the person sends takes the thread to the end, even from further up; what Artemis
+          // writes follows only a thread already at its end, and tells a reader it came (`arrivalKey`).
+          followKey={`${conversationId}:${personMessages}:${pendingSteers.length}`}
+          arrivalKey={shown.length + (answer?.parts.length ?? 0)}
+          header={header?.({ running: busy, answer })}
+          composer={
+            <Stack gap="sm">
+              <ErrorAlert
+                title={t.sendFailed}
+                error={send.error ?? stop.error ?? selectBranch.error}
+              />
+              <MessageComposer
+                attachments={attachments}
+                entities={entities}
+                running={running}
+                onSend={sendMessage}
+                onStop={() => stop.mutate(conversationId)}
+                placeholder={placeholder}
+                disabled={!canSend}
+                autoFocus
+                contextGauge={
+                  developer && (
+                    <ContextGauge compaction={compaction.data} measuredTokens={measuredTokens} />
+                  )
+                }
+              />
+            </Stack>
+          }
+          intro={shown.length === 0 ? intro : undefined}
+        >
+          {turnsOf(shown).map((turn) => (
+            <Stack key={turn[0] ? keyOf(turn[0], adopted.current) : ''} gap="xs">
+              {turn.flatMap((message) => {
+                const element =
+                  message.role === 'user' ? (
+                    <PersonMessageView
+                      key={keyOf(message, adopted.current)}
+                      message={message}
+                      focused={message.id === focused}
+                      arriving={sentHere && message.id === lastPerson}
+                      seen={seen && message.id === lastPerson}
+                      reaction={reactions.get(message.id)}
+                      onSelectVersion={showVersion}
+                      onEdit={editMessage}
+                    />
+                  ) : (
+                    <AssistantMessageView
+                      key={keyOf(message, adopted.current)}
+                      conversationId={conversationId}
+                      message={message}
+                      focused={message.id === focused}
+                      onSelectVersion={showVersion}
+                      onRetry={retryMessage}
+                    />
+                  );
+                const span = spanEnds.get(message.id);
+                return span
+                  ? [element, <CompactionSeparator key={`span-${span.id}`} group={span} />]
+                  : [element];
+              })}
+            </Stack>
+          ))}
+          {awaitingSteers.length > 0 && (
+            <Stack gap="xs">
+              {awaitingSteers.map((steer) => (
+                <ChatMessage key={steer.key} author="person">
+                  <ChatBubble className="bg-muted text-muted-foreground">{steer.text}</ChatBubble>
+                  <Caption className="self-end">{t.steerPending}</Caption>
+                </ChatMessage>
+              ))}
+            </Stack>
+          )}
+        </ChatThread>
+      </TurnBusyContext.Provider>
     </FileDropZone>
   );
 }

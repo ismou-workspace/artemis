@@ -15,7 +15,6 @@ import {
   Caption,
   ChatBubble,
   ChatMessage,
-  ContextMenu,
   type ContextMenuAction,
   Inline,
   Stack,
@@ -26,6 +25,7 @@ import { appPath } from '@ismou-workspace/web-kit';
 import { CheckIcon, CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { memo, useState } from 'react';
 import { useMessages } from '../../translations';
+import { MessageMenu } from './message-menu';
 import { versionsAction } from './message-versions';
 
 /** Its files' small pictures: an image's own. */
@@ -81,9 +81,8 @@ function MessageEditor({ text: initialText, onCancel, onSend }: MessageEditorPro
 
 /**
  * Artemis's reaction to a message: its emoji in a small pill like its own bubbles (muted, padded
- * twice as wide as high), ringed in the panel's colour, a third over the bottom edge of the bubble,
- * at its start side. The wrapper of the bubble leaves room under it for the rest. It pops in a
- * beat after the bubble.
+ * twice as wide as high), ringed in the panel's colour, over the bottom edge of the bubble, at its
+ * start side. It pops in a beat after the bubble.
  */
 function ReactionBadge({ emoji, label }: { emoji: string; label: string }) {
   return (
@@ -92,7 +91,7 @@ function ReactionBadge({ emoji, label }: { emoji: string; label: string }) {
       aria-label={label}
       title={label}
       style={{ animationDelay: '250ms' }}
-      className="absolute start-3 top-full flex -translate-y-3 items-center justify-center rounded-full border-2 border-panel bg-muted px-2 py-1 text-sm leading-none motion-safe:animate-bubble-spring"
+      className="-translate-y-1/2 flex shrink-0 items-center justify-center rounded-full border-2 border-panel bg-muted px-2 py-1 text-sm leading-none motion-safe:animate-bubble-spring"
     >
       {emoji}
     </span>
@@ -103,14 +102,9 @@ export interface PersonMessageViewProps {
   message: ArtemisUIMessage;
   /** Opened from the search: marked for a moment. */
   focused?: boolean;
-  /** An answer is being written in the conversation: nothing may change meanwhile. */
-  busy: boolean;
   /** The message just sent: its bubble rises out of the composer. */
   arriving?: boolean;
-  /**
-   * The server took the message and its answer is on its way, or came: "seen", under the bubble's
-   * end. It hangs in the room between this message and the next, so it moves nothing.
-   */
+  /** The server took the message and its answer is on its way, or came: "seen" under the bubble. */
   seen?: boolean;
   /** The emoji Artemis reacts with to this message (its answer's `react` call). */
   reaction?: string;
@@ -121,12 +115,13 @@ export interface PersonMessageViewProps {
 
 /**
  * What the person wrote, with their files. Its bubble's right-click menu copies it, edits it, and
- * shows its other versions. Artemis's reaction, when it gave one, hangs over the bubble's bottom edge.
+ * shows its other versions. Under the bubble, a receipt row of fixed height: Artemis's reaction hangs
+ * over the bubble's edge at the start, "Seen" sits at the end. The row is there whatever comes, so
+ * neither moves anything.
  */
 export const PersonMessageView = memo(function PersonMessageView({
   message,
   focused = false,
-  busy,
   arriving = false,
   seen = false,
   reaction,
@@ -143,10 +138,10 @@ export const PersonMessageView = memo(function PersonMessageView({
   const versions = versionsAction(message, {
     title: t.versions,
     version: t.version,
-    disabled: busy,
+    disabled: false,
     onSelect: onSelectVersion,
   });
-  const actions: ContextMenuAction[] = [
+  const actionsFor = (busy: boolean): ContextMenuAction[] => [
     {
       id: 'copy',
       label: copied ? t.copied : t.copy,
@@ -160,7 +155,7 @@ export const PersonMessageView = memo(function PersonMessageView({
       disabled: busy,
       onSelect: () => setEditing(true),
     },
-    ...(versions ? [versions] : []),
+    ...(versions ? [{ ...versions, disabled: busy }] : []),
   ];
 
   return (
@@ -195,22 +190,23 @@ export const PersonMessageView = memo(function PersonMessageView({
         />
       ) : (
         (text || reaction) && (
-          // The same box whatever comes: a reaction or a receipt hang under it, in the room between
-          // messages, so neither changes its width nor pushes what follows.
-          <div className="relative flex max-w-bubble min-w-0 flex-col items-end self-end">
+          <div className="flex min-w-0 max-w-bubble flex-col items-end self-end">
             {text && (
-              <ContextMenu label={t.messageActions} actions={actions}>
+              <MessageMenu label={t.messageActions} actionsFor={actionsFor}>
                 <ChatBubble tabIndex={0} arriving={arriving} className="max-w-full">
                   {text}
                 </ChatBubble>
-              </ContextMenu>
+              </MessageMenu>
             )}
-            {reaction && <ReactionBadge emoji={reaction} label={t.reaction} />}
-            {seen && text && (
-              <Caption className="absolute end-0 top-full pt-1 leading-4 motion-safe:animate-receipt-in">
-                {t.seen}
-              </Caption>
-            )}
+            {/* The receipt row: always there under a message's text, of a fixed height. */}
+            <div className="flex h-4 w-full min-w-0 items-start gap-2">
+              {reaction && <ReactionBadge emoji={reaction} label={t.reaction} />}
+              {seen && (
+                <Caption className="ms-auto shrink-0 whitespace-nowrap leading-4 motion-safe:animate-receipt-in">
+                  {t.seen}
+                </Caption>
+              )}
+            </div>
           </div>
         )
       )}

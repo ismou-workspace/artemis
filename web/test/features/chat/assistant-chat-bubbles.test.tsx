@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import type * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AssistantMessageView } from '../../../src/features/chat/assistant-message';
+import { TurnBusyContext } from '../../../src/features/chat/message-menu';
 import { versionsAction } from '../../../src/features/chat/message-versions';
 import { PersonMessageView } from '../../../src/features/chat/person-message';
 
@@ -22,9 +23,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderInClient(ui: React.ReactElement) {
+function renderInClient(ui: React.ReactElement, busy = false) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <TurnBusyContext.Provider value={busy}>{ui}</TurnBusyContext.Provider>
+    </QueryClientProvider>,
+  );
 }
 
 /** An answer as the conversation keeps it: its text, complete. */
@@ -57,7 +62,6 @@ const answerView = (
   <AssistantMessageView
     conversationId="main"
     message={message}
-    busy={false}
     onRetry={() => {}}
     onSelectVersion={() => {}}
     {...extra}
@@ -130,12 +134,7 @@ describe('an answer of Artemis', () => {
       metadata: { status: 'complete' },
     } as unknown as ArtemisUIMessage;
     const { container } = renderInClient(
-      <PersonMessageView
-        message={message}
-        busy={false}
-        onEdit={() => {}}
-        onSelectVersion={() => {}}
-      />,
+      <PersonMessageView message={message} onEdit={() => {}} onSelectVersion={() => {}} />,
     );
 
     expect(container.querySelector('[data-slot="chat-bubble"]')?.textContent).toBe(
@@ -205,7 +204,7 @@ describe('an answer of Artemis', () => {
     expect(onRetry).toHaveBeenCalledOnce();
     unmount();
 
-    const busy = renderInClient(answerView(answerOf('Water it.'), { busy: true, onRetry }));
+    const busy = renderInClient(answerView(answerOf('Water it.'), { onRetry }), true);
     fireEvent.contextMenu(replyBubbles(busy.container)[0] as HTMLElement);
     const item = within(await screen.findByRole('menu')).getByRole('menuitem', {
       name: 'Regenerate',
@@ -238,12 +237,7 @@ describe('an answer of Artemis', () => {
     } as unknown as ArtemisUIMessage;
     const onEdit = vi.fn();
     const { container } = renderInClient(
-      <PersonMessageView
-        message={message}
-        busy={false}
-        onEdit={onEdit}
-        onSelectVersion={() => {}}
-      />,
+      <PersonMessageView message={message} onEdit={onEdit} onSelectVersion={() => {}} />,
     );
 
     fireEvent.contextMenu(container.querySelector('[data-slot="chat-bubble"]') as HTMLElement);

@@ -15,8 +15,15 @@ import { Link, Outlet, useLocation, useMatch, useNavigationType } from 'react-ro
 import { ARTEMIS_WEB_PATHS } from '../../app.paths';
 import { useMessages } from '../../translations';
 import { ArtemisPanel } from '../assistant/artemis-panel';
+import { setAssistantBusy, useAssistantBusy } from '../assistant/assistant-busy';
 import { ArtemisSearch } from '../search/artemis-search';
 import { ChatsNavigation } from './chats-navigation';
+
+/** Artemis's button over every page: it thinks while an answer is written, the panel open or not. */
+function AssistantLauncher({ label, onClick }: { label: string; onClick: () => void }) {
+  const thinking = useAssistantBusy();
+  return <AssistantFab label={label} thinking={thinking} onClick={onClick} />;
+}
 
 /**
  * Artemis's frame: the search and the chats in the sidebar, each page in its panel. Artemis, the
@@ -37,8 +44,6 @@ export function ArtemisLayout() {
   const [open, setOpen] = useState(false);
   // The button is shown once the panel has closed into it (its mascot has flown back): not before.
   const [buttonShown, setButtonShown] = useState(true);
-  // Artemis is writing an answer, the panel open or not: its button and its entry think.
-  const [thinking, setThinking] = useState(false);
   // Each opening puts the focus in the panel's composer.
   const [focusRequest, setFocusRequest] = useState(0);
   const openPanel = useCallback(() => {
@@ -67,7 +72,7 @@ export function ArtemisLayout() {
         apps={apps}
         brandLink={<Link to={ARTEMIS_WEB_PATHS.home} />}
         search={<ArtemisSearch />}
-        navigation={<ChatsNavigation artemisThinking={thinking} />}
+        navigation={<ChatsNavigation />}
         sidebarFooter={
           <SidebarNav label={t.layout.settings}>
             <SidebarNavItem asChild active={settings} icon={<GearSixIcon />}>
@@ -83,16 +88,14 @@ export function ArtemisLayout() {
       >
         <Outlet />
       </AppFrame>
-      {buttonShown && (
-        <AssistantFab label={t.layout.askArtemis} thinking={thinking} onClick={openPanel} />
-      )}
+      {buttonShown && <AssistantLauncher label={t.layout.askArtemis} onClick={openPanel} />}
       <ArtemisPanel
         open={open}
         onClose={closePanel}
         onExited={panelExited}
         focusRequest={focusRequest}
         canSend={canSend}
-        onBusyChange={setThinking}
+        onBusyChange={setAssistantBusy}
       />
     </>
   );

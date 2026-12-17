@@ -18,6 +18,7 @@ import { Link, useMatch, useNavigate } from 'react-router';
 import { ARTEMIS_WEB_PATHS, conversationPath } from '../../app.paths';
 import { useMessages } from '../../translations';
 import { ArtemisMascot } from '../assistant/artemis-mascot';
+import { useAssistantBusy } from '../assistant/assistant-busy';
 import { DeleteConversationDialog } from '../conversations/delete-conversation-dialog';
 import { RenameConversationDialog } from '../conversations/rename-conversation-dialog';
 
@@ -75,17 +76,14 @@ function SideChatItem({ chat, active, onOpen }: SideChatItemProps) {
   );
 }
 
-export interface ChatsNavigationProps {
-  /** Artemis is writing an answer in the panel: its entry thinks. */
-  artemisThinking: boolean;
-}
-
 /**
  * The sidebar's navigation: Artemis's main chat first, then the account's side chats, each a row of
  * its own, with a `+` for a new one.
  */
-export function ChatsNavigation({ artemisThinking }: ChatsNavigationProps) {
+export function ChatsNavigation() {
   const t = useMessages();
+  // Artemis's entry thinks while an answer is written, in the panel or here.
+  const artemisThinking = useAssistantBusy();
   const navigate = useNavigate();
   const onHome = useMatch({ path: ARTEMIS_WEB_PATHS.home, end: true }) !== null;
   const openId = useMatch(ARTEMIS_WEB_PATHS.conversation)?.params.conversationId;

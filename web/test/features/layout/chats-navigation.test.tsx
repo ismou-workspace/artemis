@@ -25,7 +25,7 @@ function stubServer(conversations: ConversationSummary[]) {
 }
 
 function renderNavigation(path = '/') {
-  const navigation = <ChatsNavigation artemisThinking={false} />;
+  const navigation = <ChatsNavigation />;
   const router = createMemoryRouter(
     [
       { path: '/conversations/:conversationId', element: navigation },
