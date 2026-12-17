@@ -121,7 +121,6 @@ export const en = {
       `${name} is larger than ${megabytes} MB.`,
     attachmentFailed: (name: string, reason: string) => `${name} could not be attached: ${reason}`,
     dictationFailed: 'Your dictation could not be written',
-    longConversation: 'This conversation is long, Artemis may be less accurate.',
     intro: {
       unavailable: 'An administrator needs to give Artemis its Melious key before it can answer.',
       unavailableForAdministrators: 'Give Artemis its Melious key in the settings to start.',

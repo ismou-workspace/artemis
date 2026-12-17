@@ -114,7 +114,6 @@ export const fr: Translation<ArtemisMessages> = {
     attachmentTooLarge: (name: string, megabytes: number) => `${name} dépasse ${megabytes} Mo.`,
     attachmentFailed: (name: string, reason: string) => `${name} n’a pas pu être joint : ${reason}`,
     dictationFailed: 'Votre dictée n’a pas pu être transcrite',
-    longConversation: 'Cette conversation est longue, Artemis peut être moins précise.',
     intro: {
       unavailable:
         'Un administrateur doit configurer la clé Melious d’Artemis avant qu’il puisse répondre.',

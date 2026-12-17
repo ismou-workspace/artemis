@@ -28,7 +28,6 @@ import { useDeveloperMode } from '../settings/developer-mode';
 import { AssistantMessageView } from './assistant-message';
 import { CompactionSeparator } from './compaction-separator';
 import { ContextGauge } from './context-gauge';
-import { LongConversationNote } from './long-conversation-note';
 import { type ComposedMessage, MessageComposer } from './message-composer';
 import { type PendingSteer, steerTextsOf, unarrivedSteers } from './pending-steers';
 import { PersonMessageView } from './person-message';
@@ -235,9 +234,6 @@ export function ConversationChat({
           </Stack>
         }
         intro={shown.length === 0 ? intro : undefined}
-        note={
-          conversation && <LongConversationNote key={conversation.id} conversation={conversation} />
-        }
       >
         {turnsOf(shown).map((turn) => (
           <Stack key={turn[0] ? keyOf(turn[0]) : ''} gap="xs">
