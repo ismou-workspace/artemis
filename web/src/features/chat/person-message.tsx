@@ -80,8 +80,10 @@ function MessageEditor({ text: initialText, onCancel, onSend }: MessageEditorPro
 }
 
 /**
- * Artemis's reaction to a message: its emoji in a round panel, half over the bottom edge of the
- * bubble, at its end side. The wrapper of the bubble leaves room under it for the lower half.
+ * Artemis's reaction to a message: its emoji in a small pill like its own bubbles (muted, padded
+ * twice as wide as high), ringed in the panel's colour, a third over the bottom edge of the bubble,
+ * at its start side. The wrapper of the bubble leaves room under it for the rest. It pops in a
+ * beat after the bubble.
  */
 function ReactionBadge({ emoji, label }: { emoji: string; label: string }) {
   return (
@@ -89,7 +91,8 @@ function ReactionBadge({ emoji, label }: { emoji: string; label: string }) {
       role="img"
       aria-label={label}
       title={label}
-      className="absolute end-3 bottom-0 flex size-6 items-center justify-center rounded-full bg-panel text-sm leading-none"
+      style={{ animationDelay: '250ms' }}
+      className="absolute start-3 bottom-0 flex items-center justify-center rounded-full border-2 border-panel bg-muted px-2 py-1 text-sm leading-none motion-safe:animate-bubble-spring"
     >
       {emoji}
     </span>
@@ -191,13 +194,13 @@ export function PersonMessageView({
           <div
             className={
               reaction
-                ? 'relative flex min-w-0 flex-col items-end pb-3'
+                ? 'relative flex max-w-bubble min-w-0 flex-col items-end self-end pb-4'
                 : 'flex min-w-0 flex-col items-end'
             }
           >
             {text && (
               <ContextMenu label={t.messageActions} actions={actions}>
-                <ChatBubble tabIndex={0} arriving={arriving}>
+                <ChatBubble tabIndex={0} arriving={arriving} className="max-w-full">
                   {text}
                 </ChatBubble>
               </ContextMenu>
