@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { reactionOf } from '../src/client/answer-reaction.ts';
 import { segmentsOf, sentMessageOf, textOf } from '../src/client/message-parts.ts';
-import type { ArtemisUIMessagePart } from '../src/index.ts';
+import { type ArtemisUIMessagePart, ReactionInputSchema } from '../src/index.ts';
 
 const text = (value: string) => ({ type: 'text', text: value }) as ArtemisUIMessagePart;
+
+/** A reaction given with `react`, its input given whole. */
+const react = (emoji: string, state = 'input-available') =>
+  ({
+    type: 'tool-react',
+    toolCallId: `react-${emoji}`,
+    state,
+    input: { emoji },
+  }) as unknown as ArtemisUIMessagePart;
 
 /** A message sent with `send_message`, its input given whole. */
 const sent = (value: string, state = 'input-available') =>
@@ -24,37 +33,36 @@ const search = {
 } as unknown as ArtemisUIMessagePart;
 
 describe('reactionOf', () => {
-  it('reacts with a finished answer that opens with one emoji alone', () => {
-    expect(reactionOf(segmentsOf([text('😂')]), false)).toBe('😂');
-    expect(reactionOf(segmentsOf([text('😂\n\nHa, indeed.')]), true)).toBe('😂');
+  it('is the emoji of the answer’s react call, once its input came whole', () => {
+    expect(reactionOf([react('😂')])).toBe('😂');
+    expect(reactionOf([react('😂', 'input-streaming')])).toBeUndefined();
   });
 
-  it('waits for the emoji to be complete while the answer runs', () => {
-    expect(reactionOf(segmentsOf([text('😂')]), true)).toBeUndefined();
-    expect(reactionOf(segmentsOf([text('😂'), search]), true)).toBe('😂');
+  it('takes the last react call of the answer', () => {
+    expect(reactionOf([react('😂'), search, react('🔥')])).toBe('🔥');
   });
 
   it('takes one emoji, however it is built: a skin tone, a family, a flag', () => {
     for (const emoji of ['👍🏽', '👨‍👩‍👧', '🇫🇷', '❤️', '1️⃣']) {
-      expect(reactionOf(segmentsOf([text(emoji)]), false)).toBe(emoji);
+      expect(reactionOf([react(emoji)])).toBe(emoji);
     }
   });
 
-  it('is no reaction when the first message has words, or more than one emoji', () => {
-    expect(reactionOf(segmentsOf([text('Nice 😂')]), false)).toBeUndefined();
-    expect(reactionOf(segmentsOf([text('😂😂')]), false)).toBeUndefined();
-    expect(reactionOf(segmentsOf([text('1')]), false)).toBeUndefined();
-    expect(reactionOf(segmentsOf([text('Hello.\n\n😂')]), false)).toBeUndefined();
+  it('is no reaction without a react call, nor with a text that is not one emoji', () => {
+    expect(reactionOf([text('😂')])).toBeUndefined();
+    expect(reactionOf([search, text('Ha.')])).toBeUndefined();
+    expect(reactionOf([react('Nice 😂')])).toBeUndefined();
+    expect(reactionOf([react('😂😂')])).toBeUndefined();
+    expect(reactionOf([react('')])).toBeUndefined();
   });
+});
 
-  it('is no reaction when the answer opens with a step, not a message', () => {
-    expect(reactionOf(segmentsOf([search, text('😂')]), false)).toBe('😂');
-    expect(reactionOf(segmentsOf([search]), false)).toBeUndefined();
-  });
-
-  it('reads a message sent with send_message the same way', () => {
-    expect(reactionOf(segmentsOf([sent('🔥')]), false)).toBe('🔥');
-    expect(reactionOf(segmentsOf([sent('🔥', 'input-streaming')]), true)).toBeUndefined();
+describe('ReactionInputSchema', () => {
+  it('takes one emoji alone, trimmed, and nothing else', () => {
+    expect(ReactionInputSchema.parse({ emoji: '  😂 ' }).emoji).toBe('😂');
+    expect(ReactionInputSchema.safeParse({ emoji: 'Nice 😂' }).success).toBe(false);
+    expect(ReactionInputSchema.safeParse({ emoji: '1' }).success).toBe(false);
+    expect(ReactionInputSchema.safeParse({}).success).toBe(false);
   });
 });
 

@@ -58,9 +58,15 @@ describe('the bubbles of an answer', () => {
     expect(items([text('Here.'), steer('   ')], false)).toEqual(['Here.']);
   });
 
-  it('leaves out the reaction the answer opens with: it shows on the person’s message', () => {
-    expect(items([text('😂\n\nHa, indeed.')], false)).toEqual(['Ha, indeed.']);
-    expect(items([text('😂')], false)).toEqual([]);
+  it('leaves out the reaction of the answer: it shows on the person’s message', () => {
+    const react = {
+      type: 'tool-react',
+      toolCallId: 'react-1',
+      state: 'input-available',
+      input: { emoji: '😂' },
+    } as unknown as ArtemisUIMessagePart;
+    expect(items([react, text('Ha, indeed.')], false)).toEqual(['Ha, indeed.']);
+    expect(items([react], false)).toEqual([]);
   });
 
   it('shows a message sent with send_message in a bubble of its own', () => {

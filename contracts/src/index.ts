@@ -118,6 +118,7 @@ export {
   type WaitData,
   WaitDataSchema,
 } from './messages';
+export { isEmojiAlone, type ReactionInput, ReactionInputSchema } from './reaction';
 export {
   ConversationResultGroupSchema,
   MAX_SEARCH_QUERY_LENGTH,

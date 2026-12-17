@@ -176,6 +176,10 @@ export function describeToolStep(
         icon: 'draw',
         title: t.drewImage(toolResultOf(part)?.files[0]?.name ?? inputText(part, 'name')),
       };
+    case TOOL_NAMES.react:
+      return { icon: 'tool', title: t.reacted(inputText(part, 'emoji')) };
+    case TOOL_NAMES.staySilent:
+      return { icon: 'tool', title: t.stayedSilent };
     default:
       return { icon: 'tool', title: t.used(tool) };
   }

@@ -1,7 +1,6 @@
 import {
   type AnswerBubble,
   answerBubbles,
-  reactionOf,
   type Segment,
 } from '@ismou-workspace/artemis-contracts/client';
 
@@ -23,9 +22,6 @@ export type AnswerItem =
 export function answerItemsOf(segments: readonly Segment[], running: boolean): AnswerItem[] {
   const last = segments.length - 1;
   let replies = 0;
-  // An answer that opens with a reaction (one emoji alone) shows it on the person's message: the
-  // reaction is the first reply here, and is left out.
-  let reacted = reactionOf(segments, running) !== undefined;
   return segments.flatMap((segment, index): AnswerItem[] => {
     if (segment.kind === 'activity') return [];
     if (segment.kind === 'steer') {
@@ -35,12 +31,6 @@ export function answerItemsOf(segments: readonly Segment[], running: boolean): A
     const followed = index < last;
     return answerBubbles(segment.text)
       .filter((bubble) => !running || followed || bubble.complete)
-      .flatMap((bubble): AnswerItem[] => {
-        if (reacted) {
-          reacted = false;
-          return [];
-        }
-        return [{ kind: 'reply', key: `reply-${replies++}`, bubble }];
-      });
+      .map((bubble): AnswerItem => ({ kind: 'reply', key: `reply-${replies++}`, bubble }));
   });
 }

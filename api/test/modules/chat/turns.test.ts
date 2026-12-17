@@ -112,6 +112,8 @@ describe('turns', () => {
       TOOL_NAMES.codeExecution,
       TOOL_NAMES.memory,
       TOOL_NAMES.sendMessage,
+      TOOL_NAMES.react,
+      TOOL_NAMES.staySilent,
       TOOL_NAMES.findEntities,
       TOOL_NAMES.readEntity,
       TOOL_NAMES.readEntityFile,

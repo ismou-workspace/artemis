@@ -80,18 +80,20 @@ Each answer keeps how long the prompt of its latest request was (`promptTokens`,
 
 ## Messages
 
-An answer is shown as messages: each paragraph (a blank line ends it), each visual, and each message the assistant sends with `send_message` while it works (the tool's input, kept as the answer's part). An answer whose first message is one emoji alone is a reaction: it shows under the person's message it answers, not as a message of its own (`reactionOf`, `contracts/src/client/answer-reaction.ts`). A reaction-only answer leaves no message.
+An answer is shown as messages: each paragraph (a blank line ends it), each visual, and each message the assistant sends with `send_message` while it works (the tool's input, kept as the answer's part). An answer's `react` call (one emoji alone, `ReactionInputSchema`) is a reaction: it shows on the person's message the answer answers, hanging over its bubble's bottom edge, not as a message of its own (`reactionOf`, `contracts/src/client/answer-reaction.ts`). An answer with only a reaction leaves no message: it ends with `stay_silent`, which also ends a turn that says nothing.
 
 ## Tools
 
-| Tool             | What                                                                           | Runs at |
-| ---------------- | ------------------------------------------------------------------------------ | ------- |
-| `web_search`     | searches the web through Melious's hosted tool API                             | Melious |
-| `web_fetch`      | reads a web page through Melious's hosted tool API                             | Melious |
-| `code_execution` | runs code through Melious's hosted tool API (no persistent filesystem)         | Melious |
-| `memory`         | reads and writes the person's memory, when it is on                            | Artemis |
-| `generate_image` | draws a picture, or changes pictures of the conversation, when OpenAI is set   | Artemis |
-| `send_message`   | sends a message to the person while the answer goes on, in a bubble of its own | Artemis |
+| Tool             | What                                                                                   | Runs at |
+| ---------------- | -------------------------------------------------------------------------------------- | ------- |
+| `web_search`     | searches the web through Melious's hosted tool API                                     | Melious |
+| `web_fetch`      | reads a web page through Melious's hosted tool API                                     | Melious |
+| `code_execution` | runs code through Melious's hosted tool API (no persistent filesystem)                 | Melious |
+| `memory`         | reads and writes the person's memory, when it is on                                    | Artemis |
+| `generate_image` | draws a picture, or changes pictures of the conversation, when OpenAI is set           | Artemis |
+| `send_message`   | sends a message to the person while the answer goes on, in a bubble of its own         | Artemis |
+| `react`          | reacts to the person's last message with one emoji, shown under its bubble             | Artemis |
+| `stay_silent`    | ends the turn without a message (after `react` alone, or when there is nothing to say) | Artemis |
 
 | Tool                   | What                                                                                         | Runs at |
 | ---------------------- | -------------------------------------------------------------------------------------------- | ------- |

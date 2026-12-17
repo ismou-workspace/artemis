@@ -1,5 +1,5 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
-import { TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
+import { ReactionInputSchema, TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
 import { z } from 'zod';
 import {
   ReadSummarySchema,
@@ -63,6 +63,9 @@ export const SendMessageInputSchema = z.object({
 });
 
 export type SendMessageInput = z.output<typeof SendMessageInputSchema>;
+
+/** What `stay_silent` takes: nothing. */
+export const StaySilentInputSchema = z.object({});
 
 /** A tool of Artemis's, its input described by `schema`. */
 function artemisTool(name: string, description: string, schema: z.ZodType): Tool {
@@ -143,6 +146,16 @@ export function chatTools(
       TOOL_NAMES.sendMessage,
       'Sends a message to the person now, in a bubble of its own, while you keep working: before a long task, or between its steps, say what you are doing. Your final answer is still written as your reply, after the messages you sent.',
       SendMessageInputSchema,
+    ),
+    artemisTool(
+      TOOL_NAMES.react,
+      "Reacts to the person's last message with one emoji, shown under its bubble: a laugh, a thanks, a heart. It is not a message: alone, it is a reply; with your answer, it goes with it.",
+      ReactionInputSchema,
+    ),
+    artemisTool(
+      TOOL_NAMES.staySilent,
+      'Ends your turn without a message. Call it last, after `react` alone when a reaction is all you give, or when there is nothing to say. Once called, your turn is over.',
+      StaySilentInputSchema,
     ),
     ...(images
       ? [

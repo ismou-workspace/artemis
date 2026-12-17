@@ -5,7 +5,6 @@ import {
   fileIdOf,
   isRunning,
   reactionOf,
-  segmentsOf,
   type Turn,
   useAttachments,
   useConversationCompaction,
@@ -68,15 +67,15 @@ function turnsOf(messages: readonly ArtemisUIMessage[]): ArtemisUIMessage[][] {
 }
 
 /**
- * The reaction each person's message got: the emoji its answer opens with, which shows on the
- * message it answers (by its id).
+ * The reaction each person's message got: the emoji its answer reacts with (`react`), which shows
+ * on the message it answers (by its id).
  */
 function reactionsOf(messages: readonly ArtemisUIMessage[]): ReadonlyMap<string, string> {
   const reactions = new Map<string, string>();
   for (const message of messages) {
     const answered = message.metadata?.parentId;
     if (message.role !== 'assistant' || !answered) continue;
-    const emoji = reactionOf(segmentsOf(message.parts), isRunning(message));
+    const emoji = reactionOf(message.parts);
     if (emoji) reactions.set(answered, emoji);
   }
   return reactions;

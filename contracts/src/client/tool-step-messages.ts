@@ -15,6 +15,8 @@ const en = {
   memoryRenamed: (from: string, to: string) => `Renamed ${from} to ${to} in its memory`,
   drewImage: (name: string) => `Drew ${name}`,
   used: (tool: string) => `Used ${tool}`,
+  reacted: (emoji: string) => `Reacted ${emoji}`,
+  stayedSilent: 'Stayed silent',
   exitCode: (code: number) => `Ended with code ${code}.`,
   /** A type's plural, lowercase, when it isn't known: "entities". */
   entities: 'entities',
@@ -47,6 +49,8 @@ const fr: ToolStepMessages = {
   memoryRenamed: (from: string, to: string) => `${from} renommé en ${to} en mémoire`,
   drewImage: (name: string) => `Création de l’image ${name}`,
   used: (tool: string) => `Utilisation de ${tool}`,
+  reacted: (emoji: string) => `Réaction ${emoji}`,
+  stayedSilent: 'Silence',
   exitCode: (code: number) => `La commande s’est terminée avec le code ${code}.`,
   entities: 'éléments',
   foundEntities: (plural: string) => `Consultation de vos ${plural}`,

@@ -1,4 +1,8 @@
-import { FILE_LINK_SCHEME, TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
+import {
+  FILE_LINK_SCHEME,
+  ReactionInputSchema,
+  TOOL_NAMES,
+} from '@ismou-workspace/artemis-contracts';
 import type { CompactionScope } from '../compaction/compaction.service';
 import { createCompactionTools } from '../compaction/compaction-tools';
 import type { ConversationFileService } from '../files/conversation-file.service';
@@ -15,6 +19,7 @@ import {
   type GenerateImageInput,
   GenerateImageInputSchema,
   SendMessageInputSchema,
+  StaySilentInputSchema,
 } from './chat-tools';
 import { createEntityTools, type EntityToolsOptions } from './entity-tool-runner';
 import { type ToolHandler, withInput } from './tool-input';
@@ -155,6 +160,10 @@ export function createToolRunner({
     [TOOL_NAMES.generateImage]: withInput(GenerateImageInputSchema, generateImage),
     // The message reaches the person as the call's input shows it: nothing more to do here.
     [TOOL_NAMES.sendMessage]: withInput(SendMessageInputSchema, () => succeeded('Sent.')),
+    // The reaction shows under the person's message as the call's input shows it: nothing more to do.
+    [TOOL_NAMES.react]: withInput(ReactionInputSchema, () => succeeded('Reacted.')),
+    // The answer ends after this step (see the answer writer): nothing more to do here.
+    [TOOL_NAMES.staySilent]: withInput(StaySilentInputSchema, () => succeeded('Silent.')),
     ...(entities && createEntityTools(entities)),
   };
   const compactionHandlers = (): Readonly<Record<string, ToolHandler>> => {

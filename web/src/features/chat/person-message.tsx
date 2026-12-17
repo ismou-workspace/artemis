@@ -11,7 +11,6 @@ import { useLocale } from '@ismou-workspace/translations/react';
 import {
   AppLogo,
   AttachmentChip,
-  Badge,
   Button,
   ChatBubble,
   ChatMessage,
@@ -79,6 +78,23 @@ function MessageEditor({ text: initialText, onCancel, onSend }: MessageEditorPro
   );
 }
 
+/**
+ * Artemis's reaction to a message: its emoji in a round panel, half over the bottom edge of the
+ * bubble, at its end side. The wrapper of the bubble leaves room under it for the lower half.
+ */
+function ReactionBadge({ emoji, label }: { emoji: string; label: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className="absolute end-3 bottom-0 flex size-6 items-center justify-center rounded-full bg-panel text-sm leading-none"
+    >
+      {emoji}
+    </span>
+  );
+}
+
 export interface PersonMessageViewProps {
   message: ArtemisUIMessage;
   /** Opened from the search: marked for a moment. */
@@ -87,7 +103,7 @@ export interface PersonMessageViewProps {
   busy: boolean;
   /** The message just sent: its bubble rises out of the composer. */
   arriving?: boolean;
-  /** The emoji Artemis reacts with to this message (its answer's first message, one emoji). */
+  /** The emoji Artemis reacts with to this message (its answer's `react` call). */
   reaction?: string;
   onEdit: (text: string) => void;
   onSelectVersion: (messageId: string) => void;
@@ -95,7 +111,7 @@ export interface PersonMessageViewProps {
 
 /**
  * What the person wrote, with their files. Its bubble's right-click menu copies it, edits it, and
- * shows its other versions. Artemis's reaction, when it gave one, sits under the bubble.
+ * shows its other versions. Artemis's reaction, when it gave one, hangs over the bubble's bottom edge.
  */
 export function PersonMessageView({
   message,
@@ -167,20 +183,24 @@ export function PersonMessageView({
           }}
         />
       ) : (
-        text && (
-          <ContextMenu label={t.messageActions} actions={actions}>
-            <ChatBubble tabIndex={0} arriving={arriving}>
-              {text}
-            </ChatBubble>
-          </ContextMenu>
+        (text || reaction) && (
+          <div
+            className={
+              reaction
+                ? 'relative flex min-w-0 flex-col items-end pb-3'
+                : 'flex min-w-0 flex-col items-end'
+            }
+          >
+            {text && (
+              <ContextMenu label={t.messageActions} actions={actions}>
+                <ChatBubble tabIndex={0} arriving={arriving}>
+                  {text}
+                </ChatBubble>
+              </ContextMenu>
+            )}
+            {reaction && <ReactionBadge emoji={reaction} label={t.reaction} />}
+          </div>
         )
-      )}
-      {reaction && (
-        <Inline justify="end">
-          <Badge variant="outline" aria-label={t.reaction} title={t.reaction}>
-            {reaction}
-          </Badge>
-        </Inline>
       )}
     </ChatMessage>
   );

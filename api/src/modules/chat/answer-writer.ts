@@ -4,7 +4,7 @@ import type {
   ToolResultBlockParam,
   ToolUseBlock,
 } from '@anthropic-ai/sdk/resources/messages';
-import type { ToolResult } from '@ismou-workspace/artemis-contracts';
+import { TOOL_NAMES, type ToolResult } from '@ismou-workspace/artemis-contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
 import type {
   CompactionScope,
@@ -430,9 +430,15 @@ export function createAnswerWriter({
           await runTools(calls, tools, parts, handle, running);
           content.steps.push(running);
           // What the person wrote meanwhile joins the answer before Melious is asked again.
-          joinSteers(running, handle.drainSteers(), parts, handle);
+          const meanwhile = handle.drainSteers();
+          joinSteers(running, meanwhile, parts, handle);
           running = undefined;
           save('running', null);
+          // Silent: the turn ends here, unless the person wrote meanwhile (Melious answers them first).
+          if (meanwhile.length === 0 && calls.some((call) => call.name === TOOL_NAMES.staySilent)) {
+            end = { status: 'complete', error: null };
+            break;
+          }
         }
       } catch (error) {
         const step = running

@@ -219,6 +219,10 @@ export const TOOL_NAMES = {
   generateImage: 'generate_image',
   /** A message sent to the person while the answer goes on: shown as a message of its own. */
   sendMessage: 'send_message',
+  /** A reaction to the person's last message, one emoji: shown under its bubble. */
+  react: 'react',
+  /** Ends the answer without a message: alone after `react`, or when there is nothing to say. */
+  staySilent: 'stay_silent',
   /** The person's entities of a type, through the core (`search` narrows them). */
   findEntities: 'find_entities',
   readEntity: 'read_entity',
