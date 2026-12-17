@@ -43,7 +43,11 @@ export function useMainConversation() {
     queryKey: conversationQueryKeys.main(),
     queryFn: async ({ signal }) => {
       const conversation = await fetchMainConversation(signal);
-      queryClient.setQueryData(conversationQueryKeys.detail(conversation.id), conversation);
+      // Seeds the conversation's own query, never overwrites it: it may hold something newer.
+      const detail = conversationQueryKeys.detail(conversation.id);
+      if (queryClient.getQueryData(detail) === undefined) {
+        queryClient.setQueryData(detail, conversation);
+      }
       return conversation;
     },
   });

@@ -12,6 +12,7 @@ import {
   AppLogo,
   AttachmentChip,
   Button,
+  Caption,
   ChatBubble,
   ChatMessage,
   ContextMenu,
@@ -103,6 +104,8 @@ export interface PersonMessageViewProps {
   busy: boolean;
   /** The message just sent: its bubble rises out of the composer. */
   arriving?: boolean;
+  /** The server took the message and its answer is on its way: "seen", under the bubble. */
+  seen?: boolean;
   /** The emoji Artemis reacts with to this message (its answer's `react` call). */
   reaction?: string;
   onEdit: (text: string) => void;
@@ -118,6 +121,7 @@ export function PersonMessageView({
   focused = false,
   busy,
   arriving = false,
+  seen = false,
   reaction,
   onEdit,
   onSelectVersion,
@@ -202,6 +206,7 @@ export function PersonMessageView({
           </div>
         )
       )}
+      {seen && <Caption className="self-end motion-safe:animate-soft-in">{t.seen}</Caption>}
     </ChatMessage>
   );
 }

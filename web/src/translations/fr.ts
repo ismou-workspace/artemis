@@ -144,6 +144,8 @@ export const fr: Translation<ArtemisMessages> = {
       thinking: 'Réflexion…',
       working: 'Travail en cours…',
     },
+    /** Under the message just sent, once Artemis got it. */
+    seen: 'Vu',
     steerPending: 'Envoyé à Artemis, pris en compte à sa prochaine étape',
     tools: TOOL_STEP_MESSAGES.fr,
     confirmation: {

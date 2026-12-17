@@ -152,6 +152,8 @@ export const en = {
       working: 'Working…',
     },
     /** A message sent while an answer is written: shown until the answer takes it in. */
+    /** Under the message just sent, once Artemis got it. */
+    seen: 'Seen',
     steerPending: 'Sent to Artemis, taken into account at its next step',
     tools: TOOL_STEP_MESSAGES.en,
     /** A change the person confirms before it is made. */

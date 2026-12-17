@@ -113,10 +113,42 @@ function pendingReplyTo(parentId: string | null): ArtemisUIMessage {
 
 /**
  * A message's key on screen. An answer is keyed by the message it answers, so its pending reply
- * and its written answer are the same element: the typing bubble becomes the text in place.
+ * and its written answer are the same element: the typing bubble becomes the text in place. A
+ * message sent from this view keeps the key it was shown with (`adopted`: the server's id to that
+ * key) once the server holds it: it never remounts.
  */
-function keyOf(message: ArtemisUIMessage): string {
-  return message.role === 'user' ? message.id : `reply-${message.metadata?.parentId ?? message.id}`;
+function keyOf(message: ArtemisUIMessage, adopted: ReadonlyMap<string, string>): string {
+  if (message.role === 'user') return adopted.get(message.id) ?? message.id;
+  const answered = message.metadata?.parentId;
+  return `reply-${(answered ? adopted.get(answered) : undefined) ?? answered ?? message.id}`;
+}
+
+/** A message just sent, shown at once, before the server holds it. */
+interface SentMessage {
+  key: string;
+  parentId: string | null;
+  message: ArtemisUIMessage;
+  /** The person's messages the conversation held when it was sent: none of them is it. */
+  before: ReadonlySet<string>;
+}
+
+function sentMessageOf(
+  parentId: string | null,
+  text: string,
+  before: ReadonlySet<string>,
+): SentMessage {
+  const key = `sent-${crypto.randomUUID()}`;
+  return {
+    key,
+    parentId,
+    before,
+    message: {
+      id: key,
+      role: 'user',
+      parts: text === '' ? [] : [{ type: 'text', text }],
+      metadata: { parentId, versionIds: [key], createdAt: new Date().toISOString() },
+    },
+  };
 }
 
 const nothing = () => undefined;
@@ -151,10 +183,27 @@ export function ConversationChat({
 }: ConversationChatProps) {
   const messages = useMessages();
   const t = messages.chat;
-  const kept = conversation?.messages ?? [];
+  const held = conversation?.messages ?? [];
+  // A message sent from this view shows at once; once the server holds it, it stands in its
+  // place, under the key it had (no remount, no replayed entrance).
+  const [sent, setSent] = React.useState<SentMessage>();
+  const adopted = React.useRef(new Map<string, string>());
+  const arrived = sent
+    ? held.find(
+        (message) =>
+          message.role === 'user' &&
+          !sent.before.has(message.id) &&
+          (message.metadata?.parentId ?? null) === sent.parentId,
+      )
+    : undefined;
+  if (sent && arrived) adopted.current.set(arrived.id, sent.key);
+  React.useEffect(() => {
+    if (arrived) setSent(undefined);
+  }, [arrived]);
+  const kept = sent && !arrived ? [...held, sent.message] : held;
   // The answer being written shows as it is written. Sent, and not begun yet, a pending reply
   // stands in for it: the same element once the text comes.
-  const { running, answer } = useTurn(conversationId, isRunning(kept.at(-1)));
+  const { running, answer } = useTurn(conversationId, isRunning(held.at(-1)));
   const written = withAnswer(kept, answer);
   const awaiting = running && written.at(-1)?.role !== 'assistant';
   const shown = awaiting ? [...written, pendingReplyTo(written.at(-1)?.id ?? null)] : written;
@@ -173,15 +222,17 @@ export function ConversationChat({
   const developer = useDeveloperMode();
   const compaction = useConversationCompaction(
     conversationId,
-    kept.at(-1)?.id,
+    held.at(-1)?.id,
     running,
     developer && conversation !== undefined,
   );
   const spanEnds = new Map((compaction.data?.spans ?? []).map((span) => [span.endMessageId, span]));
   const measuredTokens =
-    kept.findLast((message) => message.role === 'assistant')?.metadata?.promptTokens ?? null;
+    held.findLast((message) => message.role === 'assistant')?.metadata?.promptTokens ?? null;
 
   const start = (input: TurnInput) => send.mutate(input);
+  // The server took the message once its answer is followed: "seen".
+  const seen = running && !send.isPending;
   const showVersion = (messageId: string) => selectBranch.mutate({ conversationId, messageId });
   // Only a message sent from this view rises out of the composer; the thread's own stay still.
   const [sentHere, setSentHere] = React.useState(false);
@@ -206,15 +257,23 @@ export function ConversationChat({
       sendSteer(composed);
       return;
     }
+    // The previous message is still on its way: this one would answer nothing yet.
+    if (send.isPending) return Promise.reject(new Error('sending'));
     const { text, fileIds, entities: attached } = composed;
+    const parentId = last?.id ?? null;
     setSentHere(true);
-    start({
-      kind: 'message',
-      parentId: last?.id ?? null,
-      text,
-      fileIds,
-      entities: attached,
-    });
+    setSent(
+      sentMessageOf(
+        parentId,
+        text,
+        new Set(held.filter((m) => m.role === 'user').map((m) => m.id)),
+      ),
+    );
+    send.mutate(
+      { kind: 'message', parentId, text, fileIds, entities: attached },
+      { onError: () => setSent(undefined) },
+    );
+    return undefined;
   };
   return (
     <FileDropZone
@@ -240,7 +299,7 @@ export function ConversationChat({
               onSend={sendMessage}
               onStop={() => stop.mutate(conversationId)}
               placeholder={placeholder}
-              disabled={!canSend || send.isPending}
+              disabled={!canSend}
               autoFocus
               contextGauge={
                 developer && (
@@ -253,15 +312,16 @@ export function ConversationChat({
         intro={shown.length === 0 ? intro : undefined}
       >
         {turnsOf(shown).map((turn) => (
-          <Stack key={turn[0] ? keyOf(turn[0]) : ''} gap="xs">
+          <Stack key={turn[0] ? keyOf(turn[0], adopted.current) : ''} gap="xs">
             {turn.flatMap((message) => {
               const element =
                 message.role === 'user' ? (
                   <PersonMessageView
-                    key={keyOf(message)}
+                    key={keyOf(message, adopted.current)}
                     message={message}
                     focused={message.id === focused}
                     arriving={sentHere && message.id === lastPerson}
+                    seen={seen && message.id === lastPerson}
                     reaction={reactions.get(message.id)}
                     busy={busy || !canSend}
                     onSelectVersion={showVersion}
@@ -269,7 +329,7 @@ export function ConversationChat({
                   />
                 ) : (
                   <AssistantMessageView
-                    key={keyOf(message)}
+                    key={keyOf(message, adopted.current)}
                     conversationId={conversationId}
                     message={message}
                     focused={message.id === focused}

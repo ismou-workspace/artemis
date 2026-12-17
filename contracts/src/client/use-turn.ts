@@ -75,10 +75,11 @@ export function useSendTurn(
       await streams.send(id, input);
       return id;
     },
-    onSuccess: async (id) => {
+    onSuccess: (id) => {
       if (conversationId === undefined) onStarted(id);
-      // The message sent, and the answer begun, as the server keeps them.
-      await refresh(id);
+      // The message sent, and the answer begun, as the server keeps them: read meanwhile, the
+      // composer is not held for it.
+      void refresh(id);
     },
   });
 }
