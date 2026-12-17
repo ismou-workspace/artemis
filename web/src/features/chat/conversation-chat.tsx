@@ -105,7 +105,7 @@ function pendingReplyTo(parentId: string | null): ArtemisUIMessage {
     metadata: {
       parentId,
       versionIds: [id],
-      createdAt: new Date().toISOString(),
+      createdAt: '',
       status: 'running',
     },
   };
@@ -204,18 +204,22 @@ export function ConversationChat({
   // The answer being written shows as it is written. Sent, and not begun yet, a pending reply
   // stands in for it: the same element once the text comes.
   const { running, answer } = useTurn(conversationId, isRunning(held.at(-1)));
-  const written = withAnswer(kept, answer);
-  const awaiting = running && written.at(-1)?.role !== 'assistant';
-  const shown = awaiting ? [...written, pendingReplyTo(written.at(-1)?.id ?? null)] : written;
-  const reactions = reactionsOf(shown);
-  const last = shown.at(-1);
-
   const attachments = useAttachments();
   const entities = useEntityAttachments();
   const send = useSendTurn(conversationId, nothing);
   const stop = useStopTurn();
   const selectBranch = useSelectBranch();
+  // From the moment a message is sent, not from the server's reply: the typing bubble comes with
+  // the message, in the same frame, so the thread grows once.
   const busy = running || send.isPending;
+  const written = withAnswer(kept, answer);
+  const awaiting = busy && written.at(-1)?.role !== 'assistant';
+  const awaitedParent = written.at(-1)?.id ?? null;
+  // A stable object per message answered: nothing downstream sees it change as the turn goes on.
+  const pending = React.useMemo(() => pendingReplyTo(awaitedParent), [awaitedParent]);
+  const shown = awaiting ? [...written, pending] : written;
+  const reactions = reactionsOf(shown);
+  const last = shown.at(-1);
   const focused = useMessageFocus(conversation, running);
   // Developer mode: each compacted span ends after its last message, where its separator goes; the
   // composer shows how far the prompt is from its next compaction.
@@ -230,13 +234,26 @@ export function ConversationChat({
   const measuredTokens =
     held.findLast((message) => message.role === 'assistant')?.metadata?.promptTokens ?? null;
 
-  const start = (input: TurnInput) => send.mutate(input);
-  // The server took the message once its answer is followed: "seen".
-  const seen = running && !send.isPending;
-  const showVersion = (messageId: string) => selectBranch.mutate({ conversationId, messageId });
+  const { mutate: sendTurn } = send;
+  const { mutate: selectVersion } = selectBranch;
+  const editMessage = React.useCallback(
+    (message: ArtemisUIMessage, text: string) => sendTurn(editOf(message, text)),
+    [sendTurn],
+  );
+  const retryMessage = React.useCallback(
+    (messageId: string) => sendTurn({ kind: 'retry', messageId }),
+    [sendTurn],
+  );
+  // The server took the message once its answer is followed, or came: "seen", on the last one.
+  const seen = (running && !send.isPending) || shown.at(-1)?.role === 'assistant';
+  const showVersion = React.useCallback(
+    (messageId: string) => selectVersion({ conversationId, messageId }),
+    [selectVersion, conversationId],
+  );
   // Only a message sent from this view rises out of the composer; the thread's own stay still.
   const [sentHere, setSentHere] = React.useState(false);
-  const lastPerson = shown.filter((message) => message.role === 'user').at(-1)?.id;
+  const personMessages = shown.filter((message) => message.role === 'user').length;
+  const lastPerson = shown.findLast((message) => message.role === 'user')?.id;
   // What is sent while the answer is written: a steer, shown after the answer until the answer
   // takes it in (its `data-steer` part). Nothing is pending once no answer is written.
   const [pendingSteers, setPendingSteers] = React.useState<PendingSteer[]>([]);
@@ -282,10 +299,11 @@ export function ConversationChat({
       onDrop={(picked) => attachments.add(picked.map(({ file }) => pickedFile(file)))}
     >
       <ChatThread
-        // A new message (sent, or the answer's first) scrolls to the end; the same messages, the
-        // answer completing included, do not move the thread.
-        followKey={`${conversationId}:${shown.length}:${pendingSteers.length}`}
-        header={header?.({ running, answer })}
+        // What the person sends takes the thread to the end, even from further up; what Artemis
+        // writes follows only a thread already at its end, and tells a reader it came (`arrivalKey`).
+        followKey={`${conversationId}:${personMessages}:${pendingSteers.length}`}
+        arrivalKey={shown.length + (answer?.parts.length ?? 0)}
+        header={header?.({ running: busy, answer })}
         composer={
           <Stack gap="sm">
             <ErrorAlert
@@ -325,7 +343,7 @@ export function ConversationChat({
                     reaction={reactions.get(message.id)}
                     busy={busy || !canSend}
                     onSelectVersion={showVersion}
-                    onEdit={(text) => start(editOf(message, text))}
+                    onEdit={editMessage}
                   />
                 ) : (
                   <AssistantMessageView
@@ -335,7 +353,7 @@ export function ConversationChat({
                     focused={message.id === focused}
                     busy={busy || !canSend}
                     onSelectVersion={showVersion}
-                    onRetry={() => start({ kind: 'retry', messageId: message.id })}
+                    onRetry={retryMessage}
                   />
                 );
               const span = spanEnds.get(message.id);

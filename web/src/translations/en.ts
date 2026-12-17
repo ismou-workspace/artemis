@@ -150,6 +150,7 @@ export const en = {
       drawing: 'Drawing a picture…',
       thinking: 'Thinking…',
       working: 'Working…',
+      writing: 'Writing…',
     },
     /** A message sent while an answer is written: shown until the answer takes it in. */
     /** Under the message just sent, once Artemis got it. */

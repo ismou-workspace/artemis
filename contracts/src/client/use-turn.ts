@@ -3,7 +3,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { ArtemisUIMessage, TurnInput } from '../index.ts';
 import { stopTurn } from './conversations.api.ts';
 import { type TurnStreams, turnStreamsOf } from './turn-streams.ts';
-import { useRefreshConversation } from './use-conversations.ts';
+import { conversationQueryKeys, useRefreshConversation } from './use-conversations.ts';
 
 /** The answers this client follows as they are written. */
 export function useTurnStreams(): TurnStreams {
@@ -68,7 +68,7 @@ export function useSendTurn(
   onStarted: (conversationId: string) => void,
 ) {
   const streams = useTurnStreams();
-  const refresh = useRefreshConversation();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: TurnInput) => {
       const id = conversationId ?? crypto.randomUUID();
@@ -77,9 +77,10 @@ export function useSendTurn(
     },
     onSuccess: (id) => {
       if (conversationId === undefined) onStarted(id);
-      // The message sent, and the answer begun, as the server keeps them: read meanwhile, the
-      // composer is not held for it.
-      void refresh(id);
+      // The conversation is not read while its answer is written: the stream tells it, and the page
+      // reads the conversation once the answer ends (a read in between would only re-render the
+      // thread for what it already shows). The list shows the conversation, and its new place.
+      void queryClient.invalidateQueries({ queryKey: conversationQueryKeys.list() });
     },
   });
 }

@@ -21,7 +21,7 @@ import {
   useCopy,
 } from '@ismou-workspace/ui';
 import { ArrowClockwiseIcon, CopyIcon, ListBulletsIcon } from '@phosphor-icons/react';
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useMessages } from '../../translations';
 import { StepsDialog } from './answer-activity';
 import { type AnswerItem, answerItemsOf } from './answer-items';
@@ -41,7 +41,8 @@ export interface AssistantMessageViewProps {
   focused?: boolean;
   /** An answer is being written in the conversation: nothing may change meanwhile. */
   busy: boolean;
-  onRetry: () => void;
+  /** Writes the answer again: told which one, so the same function serves every answer. */
+  onRetry: (messageId: string) => void;
   onSelectVersion: (messageId: string) => void;
 }
 
@@ -50,7 +51,7 @@ export interface AssistantMessageViewProps {
  * place of the text not yet written, and a right-click menu on each bubble (copy the whole answer,
  * write it again, see its steps, its versions).
  */
-export function AssistantMessageView({
+export const AssistantMessageView = memo(function AssistantMessageView({
   conversationId,
   message,
   focused = false,
@@ -95,7 +96,7 @@ export function AssistantMessageView({
             label: t.regenerate,
             icon: <ArrowClockwiseIcon />,
             disabled: busy,
-            onSelect: onRetry,
+            onSelect: () => onRetry(message.id),
           },
         ]),
     ...(steps.length > 0
@@ -184,4 +185,4 @@ export function AssistantMessageView({
       />
     </>
   );
-}
+});

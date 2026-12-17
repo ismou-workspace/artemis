@@ -6,7 +6,7 @@ import {
 import { faviconUrl, fileContentUrl } from '@ismou-workspace/artemis-contracts/client';
 import { SourceBadge } from '@ismou-workspace/ui';
 import { Markdown, type MarkdownLink } from '@ismou-workspace/ui/markdown';
-import { useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { VISUAL_BLOCKS } from '../visuals/visual-blocks';
 import { unwrapCitations } from './answer-citations';
 
@@ -29,48 +29,76 @@ export interface AnswerMarkdownProps {
   streaming?: boolean;
 }
 
-/** What the assistant wrote: Markdown with its visuals, its sources and its files. */
-export function AnswerMarkdown({ text, sources, files, streaming = false }: AnswerMarkdownProps) {
-  const renderLink = useCallback(
-    ({ href }: MarkdownLink) => {
-      const source = sources.get(href);
-      return source ? (
-        <SourceBadge
-          href={source.url}
-          title={source.title ?? undefined}
-          iconUrl={faviconUrl(source.url)}
-          // Outlined, not filled: it reads on the muted bubble and on the panel's white card alike.
-          className="border bg-transparent"
-        />
-      ) : undefined;
-    },
-    [sources],
-  );
-  // The citations show as badges alone: the parentheses and commas the model wrote around them go.
-  const shown = useMemo(() => unwrapCitations(text, sources.keys()), [text, sources]);
-  /*
-   * A file the answer made is linked by its name, and becomes the file's address (none while it
-   * isn't kept yet). Pictures of other sites are dropped (they would tell those sites who reads
-   * the answer): the visuals show the web's pictures instead, through Artemis.
-   */
-  const transformUrl = useCallback(
-    (url: string, key: 'href' | 'src') => {
-      if (url.startsWith(FILE_LINK_SCHEME)) {
-        const file = files.get(fileNameOf(url));
-        return file ? fileContentUrl(file.id) : '';
-      }
-      return key === 'src' ? '' : url;
-    },
-    [files],
-  );
-  return (
-    <Markdown
-      blocks={VISUAL_BLOCKS}
-      renderLink={renderLink}
-      transformUrl={transformUrl}
-      streaming={streaming}
-    >
-      {shown}
-    </Markdown>
-  );
+/** Whether two maps hold the same entries, each compared by its fields (they are rebuilt per chunk). */
+function sameEntries<Entry extends object>(
+  a: ReadonlyMap<string, Entry>,
+  b: ReadonlyMap<string, Entry>,
+): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [key, entry] of a) {
+    const other = b.get(key);
+    if (!other) return false;
+    for (const field of Object.keys(entry) as (keyof Entry)[]) {
+      if (entry[field] !== other[field]) return false;
+    }
+  }
+  return true;
 }
+
+/**
+ * What the assistant wrote: Markdown with its visuals, its sources and its files. Drawn again only
+ * when its text, its sources or its files changed: a streamed answer rebuilds them for each chunk,
+ * and the bubbles already written must not be parsed again for it.
+ */
+export const AnswerMarkdown = memo(
+  function AnswerMarkdown({ text, sources, files, streaming = false }: AnswerMarkdownProps) {
+    const renderLink = useCallback(
+      ({ href }: MarkdownLink) => {
+        const source = sources.get(href);
+        return source ? (
+          <SourceBadge
+            href={source.url}
+            title={source.title ?? undefined}
+            iconUrl={faviconUrl(source.url)}
+            // Outlined, not filled: it reads on the muted bubble and on the panel's white card alike.
+            className="border bg-transparent"
+          />
+        ) : undefined;
+      },
+      [sources],
+    );
+    // The citations show as badges alone: the parentheses and commas the model wrote around them go.
+    const shown = useMemo(() => unwrapCitations(text, sources.keys()), [text, sources]);
+    /*
+     * A file the answer made is linked by its name, and becomes the file's address (none while it
+     * isn't kept yet). Pictures of other sites are dropped (they would tell those sites who reads
+     * the answer): the visuals show the web's pictures instead, through Artemis.
+     */
+    const transformUrl = useCallback(
+      (url: string, key: 'href' | 'src') => {
+        if (url.startsWith(FILE_LINK_SCHEME)) {
+          const file = files.get(fileNameOf(url));
+          return file ? fileContentUrl(file.id) : '';
+        }
+        return key === 'src' ? '' : url;
+      },
+      [files],
+    );
+    return (
+      <Markdown
+        blocks={VISUAL_BLOCKS}
+        renderLink={renderLink}
+        transformUrl={transformUrl}
+        streaming={streaming}
+      >
+        {shown}
+      </Markdown>
+    );
+  },
+  (before, after) =>
+    before.text === after.text &&
+    before.streaming === after.streaming &&
+    sameEntries(before.sources, after.sources) &&
+    sameEntries(before.files, after.files),
+);

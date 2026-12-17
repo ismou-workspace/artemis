@@ -27,6 +27,15 @@ interface Entry {
   release?: ReturnType<typeof setTimeout>;
 }
 
+export interface TurnStreamsOptions {
+  /**
+   * Tells the pages of what was written at most once per animation frame, not at each chunk: a
+   * page then renders once per frame however fast the text comes. Pages open on the answer
+   * (`get`) always read the latest state. Off by default (tests read every state).
+   */
+  coalesce?: boolean;
+}
+
 const delay = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 /**
@@ -36,7 +45,10 @@ const delay = (milliseconds: number) => new Promise((resolve) => setTimeout(reso
  * stream cut short); it stays open while a page shows its conversation (`keep`). Once it ends,
  * the conversation is read again (the server is the truth), then the stream is let go.
  */
-export function createTurnStreams(queryClient: QueryClient) {
+export function createTurnStreams(
+  queryClient: QueryClient,
+  { coalesce = false }: TurnStreamsOptions = {},
+) {
   const entries = new Map<string, Entry>();
   const keepers = new Map<string, number>();
   const listeners = new Map<string, Set<() => void>>();
@@ -44,20 +56,50 @@ export function createTurnStreams(queryClient: QueryClient) {
   const notify = (conversationId: string) => {
     for (const listener of listeners.get(conversationId) ?? []) listener();
   };
+  // The conversations whose pages are to be told at the next frame (`coalesce`).
+  const scheduled = new Map<string, number>();
+  const frameOf = (callback: () => void) =>
+    typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame(callback)
+      : (setTimeout(callback, 16) as unknown as number);
+  const cancelFrame = (handle: number) =>
+    typeof cancelAnimationFrame === 'function'
+      ? cancelAnimationFrame(handle)
+      : clearTimeout(handle);
+  /** Tells the pages now (what ends or starts an answer), or at the next frame (what is written). */
+  const announce = (conversationId: string, now: boolean) => {
+    if (!coalesce || now) {
+      const handle = scheduled.get(conversationId);
+      if (handle !== undefined) cancelFrame(handle);
+      scheduled.delete(conversationId);
+      notify(conversationId);
+      return;
+    }
+    if (scheduled.has(conversationId)) return;
+    scheduled.set(
+      conversationId,
+      frameOf(() => {
+        scheduled.delete(conversationId);
+        notify(conversationId);
+      }),
+    );
+  };
   const refresh = (conversationId: string) =>
     refreshConversation(queryClient, conversationId).catch(() => undefined);
 
-  const update = (conversationId: string, entry: Entry, state: TurnStream) => {
+  const update = (conversationId: string, entry: Entry, state: TurnStream, now = false) => {
     if (entries.get(conversationId) !== entry) return;
+    // The first state of an answer shows at once; the next ones, once per frame.
+    const first = entry.state.answer === undefined;
     entry.state = state;
-    notify(conversationId);
+    announce(conversationId, now || first || state.answer === undefined);
   };
 
   const remove = (conversationId: string, entry: Entry) => {
     if (entries.get(conversationId) !== entry) return;
     clearTimeout(entry.release);
     entries.delete(conversationId);
-    notify(conversationId);
+    announce(conversationId, true);
   };
 
   /** Lets the stream go once no page has kept its conversation for a moment. */
@@ -114,7 +156,7 @@ export function createTurnStreams(queryClient: QueryClient) {
   function open(conversationId: string, entry: Entry) {
     entries.get(conversationId)?.abort.abort();
     entries.set(conversationId, entry);
-    notify(conversationId);
+    announce(conversationId, true);
     releaseUnkept(conversationId);
   }
 
@@ -188,7 +230,7 @@ const streamsByClient = new WeakMap<QueryClient, TurnStreams>();
 export function turnStreamsOf(queryClient: QueryClient): TurnStreams {
   let streams = streamsByClient.get(queryClient);
   if (!streams) {
-    streams = createTurnStreams(queryClient);
+    streams = createTurnStreams(queryClient, { coalesce: true });
     streamsByClient.set(queryClient, streams);
   }
   return streams;

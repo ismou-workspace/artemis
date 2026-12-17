@@ -51,10 +51,14 @@ describe('the status line of a running answer', () => {
     );
   });
 
-  it('says working for a step that ended, a finished thought, or a text being written', () => {
+  it('says working for a step that ended, or a finished thought', () => {
     expect(currentStepLabel([tool('web_search', false)], t)).toBe('Working…');
     expect(currentStepLabel([reasoning('done')], t)).toBe('Working…');
-    expect(currentStepLabel([tool('web_search', false), text], t)).toBe('Working…');
+  });
+
+  it('says writing while a text is written', () => {
+    expect(currentStepLabel([tool('web_search', false), text], t)).toBe('Writing…');
+    expect(currentStepLabel([text, tool('web_search', true)], t)).toBe('Searching the web…');
   });
 
   it('says working for a tool it does not name, and before any step', () => {

@@ -24,7 +24,7 @@ import {
 } from '@ismou-workspace/ui';
 import { appPath } from '@ismou-workspace/web-kit';
 import { CheckIcon, CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { useMessages } from '../../translations';
 import { versionsAction } from './message-versions';
 
@@ -92,7 +92,7 @@ function ReactionBadge({ emoji, label }: { emoji: string; label: string }) {
       aria-label={label}
       title={label}
       style={{ animationDelay: '250ms' }}
-      className="absolute start-3 bottom-0 flex items-center justify-center rounded-full border-2 border-panel bg-muted px-2 py-1 text-sm leading-none motion-safe:animate-bubble-spring"
+      className="absolute start-3 top-full flex -translate-y-3 items-center justify-center rounded-full border-2 border-panel bg-muted px-2 py-1 text-sm leading-none motion-safe:animate-bubble-spring"
     >
       {emoji}
     </span>
@@ -107,11 +107,15 @@ export interface PersonMessageViewProps {
   busy: boolean;
   /** The message just sent: its bubble rises out of the composer. */
   arriving?: boolean;
-  /** The server took the message and its answer is on its way: "seen", under the bubble. */
+  /**
+   * The server took the message and its answer is on its way, or came: "seen", under the bubble's
+   * end. It hangs in the room between this message and the next, so it moves nothing.
+   */
   seen?: boolean;
   /** The emoji Artemis reacts with to this message (its answer's `react` call). */
   reaction?: string;
-  onEdit: (text: string) => void;
+  /** The message edited and sent again (the one function for every message: the views stay still). */
+  onEdit: (message: ArtemisUIMessage, text: string) => void;
   onSelectVersion: (messageId: string) => void;
 }
 
@@ -119,7 +123,7 @@ export interface PersonMessageViewProps {
  * What the person wrote, with their files. Its bubble's right-click menu copies it, edits it, and
  * shows its other versions. Artemis's reaction, when it gave one, hangs over the bubble's bottom edge.
  */
-export function PersonMessageView({
+export const PersonMessageView = memo(function PersonMessageView({
   message,
   focused = false,
   busy,
@@ -186,18 +190,14 @@ export function PersonMessageView({
           onCancel={() => setEditing(false)}
           onSend={(text) => {
             setEditing(false);
-            onEdit(text);
+            onEdit(message, text);
           }}
         />
       ) : (
         (text || reaction) && (
-          <div
-            className={
-              reaction
-                ? 'relative flex max-w-bubble min-w-0 flex-col items-end self-end pb-4'
-                : 'flex min-w-0 flex-col items-end'
-            }
-          >
+          // The same box whatever comes: a reaction or a receipt hang under it, in the room between
+          // messages, so neither changes its width nor pushes what follows.
+          <div className="relative flex max-w-bubble min-w-0 flex-col items-end self-end">
             {text && (
               <ContextMenu label={t.messageActions} actions={actions}>
                 <ChatBubble tabIndex={0} arriving={arriving} className="max-w-full">
@@ -206,10 +206,14 @@ export function PersonMessageView({
               </ContextMenu>
             )}
             {reaction && <ReactionBadge emoji={reaction} label={t.reaction} />}
+            {seen && text && (
+              <Caption className="absolute end-0 top-full pt-1 leading-4 motion-safe:animate-receipt-in">
+                {t.seen}
+              </Caption>
+            )}
           </div>
         )
       )}
-      {seen && <Caption className="self-end motion-safe:animate-soft-in">{t.seen}</Caption>}
     </ChatMessage>
   );
-}
+});

@@ -143,6 +143,7 @@ export const fr: Translation<ArtemisMessages> = {
       drawing: 'Création d’une image…',
       thinking: 'Réflexion…',
       working: 'Travail en cours…',
+      writing: 'Rédaction…',
     },
     /** Under the message just sent, once Artemis got it. */
     seen: 'Vu',

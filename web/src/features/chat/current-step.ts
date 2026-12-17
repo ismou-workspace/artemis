@@ -18,9 +18,12 @@ const CODE_TOOLS = new Set<string>([
 
 /**
  * What an answer being written is doing now, in a few words: from its last step (a thought or a
- * tool) while it is still going on. A step that has ended, or none yet, reads as "working".
+ * tool) while it is still going on, "writing" while a text is. A step that has ended, or none
+ * yet, reads as "working".
  */
 export function currentStepLabel(parts: readonly ArtemisUIMessagePart[], t: StepMessages): string {
+  const lastPart = parts.at(-1);
+  if (lastPart?.type === 'text' && lastPart.state === 'streaming') return t.writing;
   const last = parts.findLast((part) => part.type === 'reasoning' || isToolPart(part));
   if (last?.type === 'reasoning') return last.state === 'streaming' ? t.thinking : t.working;
   if (last && isToolPart(last) && toolStatusOf(last) === 'running') {
