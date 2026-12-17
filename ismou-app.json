@@ -8,7 +8,7 @@
   "platform": "0.9.0",
   "runtime": 1,
   "bundle": {
-    "url": "https://github.com/ismou-workspace/artemis/releases/download/v0.14.0/ismou-artemis-0.14.0.tar.gz",
-    "sha256": "c6286704ece41c10964ebd4530d95348ff4b442d2f5f0b70eb49419648168287"
+    "url": "https://github.com/ismou-workspace/artemis/releases/download/v0.15.0/ismou-artemis-0.15.0.tar.gz",
+    "sha256": "63cb090565571226699b757db80f8ba12a10910ff64cfaf96184da89fee78153"
   }
 }
