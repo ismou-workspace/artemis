@@ -12,7 +12,7 @@ import {
 import { createQueryClient } from '@ismou-workspace/web-kit';
 import { stubFetch } from '@ismou-workspace/web-kit/testing';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -220,5 +220,26 @@ describe('the composer while an answer is written', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
 
     expect(onStop).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the composer sending a message', () => {
+  it('keeps the text while the message is refused, and clears it once one is accepted', async () => {
+    const onSend = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('refused'))
+      .mockResolvedValueOnce(undefined);
+    renderComposer({ onSend });
+    const text = await screen.findByPlaceholderText('Ask Artemis anything');
+
+    fireEvent.change(text, { target: { value: 'Is the garden open?' } });
+    fireEvent.keyDown(text, { key: 'Enter' });
+    await act(async () => {});
+    expect(text).toHaveProperty('value', 'Is the garden open?');
+
+    fireEvent.keyDown(text, { key: 'Enter' });
+    await act(async () => {});
+    expect(text).toHaveProperty('value', '');
+    expect(onSend).toHaveBeenCalledTimes(2);
   });
 });

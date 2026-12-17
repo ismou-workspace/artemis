@@ -11,9 +11,11 @@ import { ArtemisPanel } from '../../../src/features/assistant/artemis-panel';
  * the panel's readers, re-rendered when the server moves on.
  */
 const fake = vi.hoisted(() => ({
-  mutate: vi.fn(),
+  send: vi.fn(),
   stop: vi.fn(),
   pending: false,
+  /** The id the server gives a side conversation started by the panel. */
+  newSideId: 'side-1',
   turns: {} as Record<string, { running: boolean; answer?: unknown }>,
   conversations: {} as Record<string, { id: string; messages: Message[] }>,
   readers: new Set<() => void>(),
@@ -45,7 +47,18 @@ vi.mock('@ismou-workspace/artemis-contracts/client', async (importOriginal) => {
       useReader();
       return { data: fake.conversations.main };
     },
-    useSendTurn: () => ({ mutate: fake.mutate, isPending: fake.pending, error: null }),
+    // As the real hook: a question to no conversation starts one, and `onStarted` is told its id
+    // once the server accepted it.
+    useSendTurn: (conversationId: string | undefined, onStarted: (id: string) => void) => ({
+      mutateAsync: (input: unknown) => {
+        const id = conversationId ?? fake.newSideId;
+        return fake.send(id, input).then(() => {
+          if (conversationId === undefined) onStarted(id);
+        });
+      },
+      isPending: fake.pending,
+      error: null,
+    }),
     // As the real hook: the answer is followed only while it is written. Once its stream has
     // ended, the conversation keeps it (`useConversation`) and the turn shows no answer.
     useTurn: (conversationId?: string) => {
@@ -75,7 +88,7 @@ vi.mock('../../../src/features/chat/message-composer', async () => {
       placeholder?: string;
       disabled?: boolean;
       running?: boolean;
-      onSend: (message: { text: string; fileIds: string[]; entities: unknown[] }) => void;
+      onSend: (message: { text: string; fileIds: string[]; entities: unknown[] }) => unknown;
     }) =>
       React.createElement('input', {
         'aria-label': 'Composer',
@@ -84,8 +97,14 @@ vi.mock('../../../src/features/chat/message-composer', async () => {
         disabled: props.disabled,
         onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
           if (event.key !== 'Enter') return;
-          props.onSend({ text: event.currentTarget.value, fileIds: [], entities: [] });
-          event.currentTarget.value = '';
+          const input = event.currentTarget;
+          const sent = props.onSend({ text: input.value, fileIds: [], entities: [] });
+          // As the real composer: cleared once the question is accepted, kept when it is refused.
+          const clear = () => {
+            input.value = '';
+          };
+          if (sent instanceof Promise) sent.then(clear, () => undefined);
+          else clear();
         },
       }),
   };
@@ -99,7 +118,7 @@ function answer(text: string, status: 'running' | 'complete' = 'complete') {
   };
 }
 
-/** The server moves the main conversation's turn on, and the panel shows it. */
+/** The server moves a conversation's turn on, and the panel shows it. */
 function setTurn(conversationId: string, turn: { running: boolean; answer?: unknown }) {
   fake.turns[conversationId] = turn;
   act(() => {
@@ -108,11 +127,11 @@ function setTurn(conversationId: string, turn: { running: boolean; answer?: unkn
 }
 
 /**
- * The question is answered: the main conversation keeps the question and its answer (as the server
- * reads it again), and the turn's stream has ended, so the turn shows no answer any more.
+ * The question is answered: the conversation keeps the question and its answer (as the server reads
+ * it again), and the turn's stream has ended, so the turn shows no answer any more.
  */
-function finish(text: string) {
-  const messages = fake.conversations.main?.messages ?? [];
+function finish(text: string, conversationId = 'main') {
+  const messages = fake.conversations[conversationId]?.messages ?? [];
   const after = messages.at(-1)?.id ?? null;
   const question: Message = {
     id: `question-${messages.length}`,
@@ -126,8 +145,12 @@ function finish(text: string) {
     metadata: { parentId: question.id, status: 'complete', error: null },
     parts: [{ type: 'text', text }],
   };
-  fake.conversations.main = { id: 'main', messages: [...messages, question, reply] };
-  setTurn('main', { running: false });
+  fake.conversations[conversationId] = {
+    id: conversationId,
+    messages: [...messages, question, reply],
+  };
+  if (conversationId === 'main') fake.conversations.main = fake.conversations[conversationId];
+  setTurn(conversationId, { running: false });
 }
 
 function renderPanel(props: { embedded?: boolean; onClose?: () => void } = {}) {
@@ -150,6 +173,8 @@ async function ask(text: string) {
   const input = await screen.findByRole('textbox', { name: 'Composer' });
   fireEvent.change(input, { target: { value: text } });
   fireEvent.keyDown(input, { key: 'Enter' });
+  // The composer clears once the question is accepted: after the send settles.
+  await act(async () => {});
   return input;
 }
 
@@ -160,12 +185,13 @@ beforeEach(() => {
   fake.conversations = { main: { id: 'main', messages: [] } };
   fake.pending = false;
   fake.readers.clear();
+  fake.send.mockImplementation(() => Promise.resolve());
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  fake.mutate.mockReset();
+  fake.send.mockReset();
   fake.stop.mockReset();
 });
 
@@ -175,9 +201,9 @@ describe('the Artemis panel', () => {
 
     const input = await ask('When is the dentist?');
 
-    expect(fake.mutate).toHaveBeenCalledWith(
+    expect(fake.send).toHaveBeenCalledWith(
+      'main',
       expect.objectContaining({ kind: 'message', parentId: null, text: 'When is the dentist?' }),
-      expect.anything(),
     );
     expect(input).toHaveProperty('value', '');
   });
@@ -204,9 +230,9 @@ describe('the Artemis panel', () => {
 
     await ask('And tomorrow?');
 
-    expect(fake.mutate).toHaveBeenCalledWith(
+    expect(fake.send).toHaveBeenCalledWith(
+      'main',
       expect.objectContaining({ parentId: 'answer-1', text: 'And tomorrow?' }),
-      expect.anything(),
     );
   });
 
@@ -299,9 +325,9 @@ describe('the Artemis panel', () => {
     await ask('Second?');
     // The card of the last question goes until its answer comes.
     expect(screen.queryByText('First answer')).toBeNull();
-    expect(fake.mutate).toHaveBeenLastCalledWith(
+    expect(fake.send).toHaveBeenLastCalledWith(
+      'main',
       expect.objectContaining({ text: 'Second?', parentId: 'answer-0' }),
-      expect.anything(),
     );
 
     finish('Second answer');
@@ -315,10 +341,9 @@ describe('the Artemis panel', () => {
     expect(await screen.findByText('First answer')).toBeTruthy();
 
     // The server refuses the next question: its stream never starts.
-    fake.mutate.mockImplementationOnce((_input: unknown, options?: { onError?: () => void }) =>
-      options?.onError?.(),
-    );
+    fake.send.mockImplementationOnce(() => Promise.reject(new Error('refused')));
     await ask('Second?');
+    await act(async () => {});
 
     expect(screen.getByText('First answer')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Follow up' }));
@@ -336,17 +361,67 @@ describe('the Artemis panel', () => {
     expect(fake.stop).not.toHaveBeenCalled();
   });
 
-  it('sends what is written while the main conversation writes an answer, as a steer', async () => {
-    renderPanel();
+  it('while the main conversation writes an answer, the question starts a side conversation and the panel follows its answer', async () => {
+    const { router } = renderPanel();
     setTurn('main', { running: true, answer: answer('', 'running') });
 
     const input = await ask('Also the garden?');
+    await act(async () => {});
 
     expect(input.getAttribute('data-running')).toBe('true');
-    expect(fake.mutate).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'steer', text: 'Also the garden?' }),
+    expect(fake.send).toHaveBeenCalledWith(
+      'side-1',
+      expect.objectContaining({ kind: 'message', parentId: null, text: 'Also the garden?' }),
     );
-    expect(fake.mutate).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'message' }));
+    expect(fake.send).not.toHaveBeenCalledWith('main', expect.anything());
+
+    // The side conversation's answer is the one the card shows, while the main one writes on.
+    setTurn('side-1', { running: true, answer: answer('In the garden', 'running') });
+    expect(screen.getByText('In the garden')).toBeTruthy();
+    expect(followUp()).toBeNull();
+
+    // The main conversation ends meanwhile: the side answer goes on in the panel.
+    setTurn('main', { running: false });
+    setTurn('side-1', { running: true, answer: answer('In the garden, by the wall', 'running') });
+    expect(screen.getByText('In the garden, by the wall')).toBeTruthy();
+
+    finish('In the garden, by the wall.', 'side-1');
+    expect(await screen.findByRole('button', { name: 'Follow up' })).toBeTruthy();
+    expect(screen.getByText('In the garden, by the wall.')).toBeTruthy();
+
+    // Follow up opens the side conversation that answered, closing the panel.
+    fireEvent.click(screen.getByRole('button', { name: 'Follow up' }));
+    expect(router.state.location.pathname).toBe('/conversations/side-1');
+  });
+
+  it('once its side answer has ended, the next question goes back to the main conversation', async () => {
+    renderPanel();
+    setTurn('main', { running: true, answer: answer('', 'running') });
+    await ask('Also the garden?');
+    await act(async () => {});
+    finish('Yes.', 'side-1');
+    setTurn('main', { running: false });
+    await screen.findByRole('button', { name: 'Follow up' });
+
+    await ask('And the shed?');
+
+    expect(fake.send).toHaveBeenLastCalledWith(
+      'main',
+      expect.objectContaining({ kind: 'message', text: 'And the shed?' }),
+    );
+  });
+
+  it('a side question refused keeps the text in the composer, and shows no card', async () => {
+    renderPanel();
+    setTurn('main', { running: true, answer: answer('', 'running') });
+    fake.send.mockImplementationOnce(() => Promise.reject(new Error('refused')));
+
+    const input = await ask('Also the garden?');
+    await act(async () => {});
+
+    expect(input).toHaveProperty('value', 'Also the garden?');
+    expect(screen.queryByLabelText('Artemis’s answer')).toBeNull();
+    expect(followUp()).toBeNull();
   });
 
   it('closes on Escape', async () => {

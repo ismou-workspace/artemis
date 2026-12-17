@@ -88,7 +88,8 @@ export interface MessageComposerProps {
    * page sends it as a steer, taken into the answer).
    */
   running: boolean;
-  onSend: (message: ComposedMessage) => void;
+  /** A promise is kept by the composer: rejected, the text and what is attached stay to send again. */
+  onSend: (message: ComposedMessage) => unknown;
   onStop: () => void;
   /** Sending is impossible (Melious is not set up), or under way. */
   disabled?: boolean;
@@ -142,10 +143,20 @@ export function MessageComposer({
 
   function submit() {
     if (!something || !attachments.ready || disabled) return;
-    onSend({ text: text.trim(), fileIds: attachments.fileIds, entities: entities.attached });
-    setText('');
-    attachments.clear();
-    entities.clear();
+    const message = {
+      text: text.trim(),
+      fileIds: attachments.fileIds,
+      entities: entities.attached,
+    };
+    const clear = () => {
+      setText('');
+      attachments.clear();
+      entities.clear();
+    };
+    const sent = onSend(message);
+    // Cleared once accepted: a refused message stays in the composer.
+    if (sent instanceof Promise) sent.then(clear, () => undefined);
+    else clear();
   }
 
   return (

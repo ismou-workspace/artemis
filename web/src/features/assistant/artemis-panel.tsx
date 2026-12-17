@@ -27,7 +27,7 @@ import {
 import { appPath } from '@ismou-workspace/web-kit';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { ARTEMIS_WEB_PATHS } from '../../app.paths';
+import { ARTEMIS_WEB_PATHS, conversationPath } from '../../app.paths';
 import { useMessages } from '../../translations';
 import { AnswerMarkdown } from '../chat/answer-markdown';
 import { type ComposedMessage, MessageComposer } from '../chat/message-composer';
@@ -61,7 +61,7 @@ export interface ArtemisPanelProps {
   onExited?: () => void;
 }
 
-/** The reply to the question that followed `after` (the main conversation's last message, then). */
+/** The reply to the question that followed `after` (the conversation's last message, then). */
 function replyTo(
   messages: readonly ArtemisUIMessage[],
   after: string | null,
@@ -78,10 +78,13 @@ function replyTo(
 const nothing = () => undefined;
 
 /**
- * Artemis's panel: one question, one answer, in the main conversation. Sent, the composer clears and
- * the mascot thinks; the answer's text arrives in a card under the composer, and once complete,
- * `Follow up` opens the main chat (in a new tab when the panel is embedded), closing the panel.
- * The card is the answer to the panel's own question, never the main chat's last message.
+ * Artemis's panel: one question, one answer. Sent while the main conversation is idle, the question
+ * goes after its last message. Sent while the main conversation writes its answer, the question
+ * starts a side conversation of its own, and the panel follows that answer. Sent, the composer
+ * clears and the mascot thinks; the answer's text arrives in a card under the composer, and once
+ * complete, `Follow up` opens the conversation that answered (in a new tab when the panel is
+ * embedded), closing the panel. The card is the answer to the panel's own question, never another
+ * message's.
  */
 export function ArtemisPanel({
   open,
@@ -101,17 +104,31 @@ export function ArtemisPanel({
   const conversationId = main.data?.id;
   const conversation = useConversation(conversationId).data;
   const messages = conversation?.messages ?? [];
-  const turn = useTurn(conversationId, isRunning(messages.at(-1)));
-  const { running } = turn;
-  // The question the panel sent, and the message it followed: none until the panel asks.
-  const [asked, setAsked] = useState<{ after: string | null }>();
-  // The answer as it is written, then as the main conversation keeps it (read again once it ends).
-  const answer = asked ? (turn.answer ?? replyTo(messages, asked.after)) : undefined;
-  const send = useSendTurn(conversationId, nothing);
+  const mainTurn = useTurn(conversationId, isRunning(messages.at(-1)));
+  // The side conversation the panel last started a question in: its answer is followed while the
+  // panel shows it, and it is listed in the sidebar like any side chat.
+  const [sideChat, setSideChat] = useState<string>();
+  const sideMessages = useConversation(sideChat).data?.messages ?? [];
+  const sideTurn = useTurn(sideChat, isRunning(sideMessages.at(-1)));
+  // The question the panel sent, and the conversation it is answered in (the side one, or the main
+  // one after the message it followed): none until the panel asks.
+  const [asked, setAsked] = useState<{ side: boolean; after: string | null }>();
+  const followed = asked?.side ? sideTurn : mainTurn;
+  const followedMessages = asked?.side ? sideMessages : messages;
+  // The answer as it is written, then as the conversation keeps it (read again once it ends).
+  const answer = asked ? (followed.answer ?? replyTo(followedMessages, asked.after)) : undefined;
+  // A side conversation exists once its first question is accepted: the panel follows its answer.
+  const sideStarted = (id: string) => {
+    setSideChat(id);
+    setAsked({ side: true, after: null });
+  };
+  const sendMain = useSendTurn(conversationId, nothing);
+  const sendSide = useSendTurn(undefined, sideStarted);
   const stop = useStopTurn();
   const attachments = useAttachments();
   const entities = useEntityAttachments();
-  usePageActionWaits(conversationId, turn.answer?.parts, page?.pageId, runPageAction);
+  usePageActionWaits(conversationId, mainTurn.answer?.parts, page?.pageId, runPageAction);
+  usePageActionWaits(sideChat, sideTurn.answer?.parts, page?.pageId, runPageAction);
 
   const parts = useMemo(() => answer?.parts ?? [], [answer]);
   const texts = useMemo(
@@ -125,43 +142,41 @@ export function ArtemisPanel({
   // Its card shows once it has something to show: its text, its files, how it ended.
   const showable =
     answer !== undefined && (texts.length > 0 || files.size > 0 || failed || status === 'stopped');
-  const complete = answer !== undefined && !running;
-  const thinking = send.isPending || (running && texts.length === 0);
-  const busy = send.isPending || running;
+  const complete = answer !== undefined && !followed.running;
+  const sending = sendMain.isPending || sendSide.isPending;
+  const writing = mainTurn.running || sideTurn.running;
+  const thinking = sending || (followed.running && texts.length === 0);
+  const busy = sending || writing;
 
   // Reported whatever the panel's state: the button that opens it thinks while an answer is written.
   useEffect(() => {
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
 
-  // A question goes after the main conversation's last message. A refused one leaves the card of the
-  // last answer in place.
+  // The question goes to the main conversation, after its last message, unless it is writing its
+  // answer: then to a side conversation of its own. A refused question leaves the card of the last
+  // answer in place, and rejects, so the composer keeps the text to send again.
   const sendQuestion = ({ text, fileIds, entities: attached }: ComposedMessage) => {
     if (!conversationId) return;
-    // While the answer is written, what the person sends joins it, between its steps.
-    if (running) {
-      send.mutate({ kind: 'steer', text, fileIds, entities: attached });
-      return;
+    const question = { text, fileIds, entities: attached, page };
+    if (mainTurn.running) {
+      return sendSide.mutateAsync({ kind: 'message', parentId: null, ...question });
     }
     const previous = asked;
     const after = messages.at(-1)?.id ?? null;
-    setAsked({ after });
-    send.mutate(
-      {
-        kind: 'message',
-        parentId: after,
-        text,
-        fileIds,
-        entities: attached,
-        page,
-      },
-      { onError: () => setAsked(previous) },
-    );
+    setAsked({ side: false, after });
+    return sendMain
+      .mutateAsync({ kind: 'message', parentId: after, ...question })
+      .catch((error) => {
+        setAsked(previous);
+        throw error;
+      });
   };
 
   const followUp = () => {
-    if (embedded) window.open(appPath(ARTEMIS_WEB_PATHS.home), '_blank', 'noopener');
-    else navigate(ARTEMIS_WEB_PATHS.home);
+    const path = asked?.side && sideChat ? conversationPath(sideChat) : ARTEMIS_WEB_PATHS.home;
+    if (embedded) window.open(appPath(path), '_blank', 'noopener');
+    else navigate(path);
     onClose();
   };
 
@@ -185,18 +200,22 @@ export function ArtemisPanel({
             ))}
           </Inline>
         )}
-        <ErrorAlert title={t.chat.sendFailed} error={send.error ?? stop.error} />
+        <ErrorAlert
+          title={t.chat.sendFailed}
+          error={sendMain.error ?? sendSide.error ?? stop.error}
+        />
         <MessageComposer
           attachments={attachments}
           entities={entities}
           placeholder={thinking ? t.assistant.thinking : t.assistant.placeholder}
           focusRequest={focusRequest}
-          running={running}
+          running={writing}
           onSend={sendQuestion}
           onStop={() => {
-            if (conversationId) stop.mutate(conversationId);
+            if (mainTurn.running && conversationId) stop.mutate(conversationId);
+            if (sideTurn.running && sideChat) stop.mutate(sideChat);
           }}
-          disabled={!canSend || !conversation || send.isPending}
+          disabled={!canSend || !conversation || sending}
           autoFocus
         />
         {showable && answer && (
@@ -214,7 +233,7 @@ export function ArtemisPanel({
                       text={segment.text}
                       sources={sources}
                       files={files}
-                      streaming={running && index === texts.length - 1}
+                      streaming={followed.running && index === texts.length - 1}
                     />
                   ))}
                   {status === 'stopped' && <Caption>{t.chat.stopped}</Caption>}
