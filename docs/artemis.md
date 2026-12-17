@@ -36,7 +36,7 @@ A message sent while an answer is written is a steer: `POST /api/conversations/:
 
 Each account has one main conversation (`conversations.is_main`, one per account by a partial unique index): the home of the Artemis app. `GET /api/conversations/main` (`ARTEMIS_API_PATHS.mainConversation`) returns it, created empty at its first read (`ensureMain`). Its hosted tools are fetched first, so the read answers `503` while no Melious key is set. Every other conversation is a side conversation: its client names it (a UUID), and its first message posted to `turns` under that id starts it. Until then, `GET` of that id answers 404, which a client shows as a chat not started yet.
 
-The persona is the assistant's personality: a Markdown file of the account's memory, `/memories/persona.md` (`MEMORY_PERSONA_PATH`), edited in Artemis › Settings › Memory like any other file. Until the account writes its own, the default one stands (`api/src/modules/memory/persona.md`, copied next to the bundle); an empty file is no persona. It is written whole in the system context (`<persona>`), with a revision that goes up when its text changes.
+The persona is the assistant's personality: a Markdown file of the account's memory, `/memories/persona.md` (`MEMORY_PERSONA_PATH`), edited in Artemis › Settings › Memory like any other file. Until the account writes its own, the default one stands (`api/src/modules/memory/persona.md`, copied next to the bundle): it is stored as the account's file from the first touch of its memory (the memory tool, the system context or the list), so it is listed like the others; erased, it comes back as the default one. An empty file is no persona. It is written whole in the system context (`<persona>`), with a revision that goes up when its text changes.
 
 ## Search
 
@@ -78,15 +78,20 @@ GLM 5.3 Flash (`CHAT_MODEL`) answers and names conversations. Artemis uses Melio
 
 Each answer keeps how long the prompt of its latest request was (`promptTokens`, cached tokens included); past that size, a quiet note under the composer says so (`LongConversationNote`), which people dismiss for that conversation (their browser remembers).
 
+## Messages
+
+An answer is shown as messages: each paragraph (a blank line ends it), each visual, and each message the assistant sends with `send_message` while it works (the tool's input, kept as the answer's part). An answer whose first message is one emoji alone is a reaction: it shows under the person's message it answers, not as a message of its own (`reactionOf`, `contracts/src/client/answer-reaction.ts`). A reaction-only answer leaves no message.
+
 ## Tools
 
-| Tool             | What                                                                         | Runs at |
-| ---------------- | ---------------------------------------------------------------------------- | ------- |
-| `web_search`     | searches the web through Melious's hosted tool API                           | Melious |
-| `web_fetch`      | reads a web page through Melious's hosted tool API                           | Melious |
-| `code_execution` | runs code through Melious's hosted tool API (no persistent filesystem)       | Melious |
-| `memory`         | reads and writes the person's memory, when it is on                          | Artemis |
-| `generate_image` | draws a picture, or changes pictures of the conversation, when OpenAI is set | Artemis |
+| Tool             | What                                                                           | Runs at |
+| ---------------- | ------------------------------------------------------------------------------ | ------- |
+| `web_search`     | searches the web through Melious's hosted tool API                             | Melious |
+| `web_fetch`      | reads a web page through Melious's hosted tool API                             | Melious |
+| `code_execution` | runs code through Melious's hosted tool API (no persistent filesystem)         | Melious |
+| `memory`         | reads and writes the person's memory, when it is on                            | Artemis |
+| `generate_image` | draws a picture, or changes pictures of the conversation, when OpenAI is set   | Artemis |
+| `send_message`   | sends a message to the person while the answer goes on, in a bubble of its own | Artemis |
 
 | Tool                   | What                                                                                         | Runs at |
 | ---------------------- | -------------------------------------------------------------------------------------------- | ------- |

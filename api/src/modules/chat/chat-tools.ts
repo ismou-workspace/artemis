@@ -51,6 +51,19 @@ export const GenerateImageInputSchema = z.object({
 
 export type GenerateImageInput = z.output<typeof GenerateImageInputSchema>;
 
+/** What `send_message` takes: one message, shown to the person as it is written. */
+export const SendMessageInputSchema = z.object({
+  text: z
+    .string()
+    .min(1)
+    .max(4000)
+    .describe(
+      'The message, in Markdown: what the person reads in a bubble of its own. Short, like an SMS.',
+    ),
+});
+
+export type SendMessageInput = z.output<typeof SendMessageInputSchema>;
+
 /** A tool of Artemis's, its input described by `schema`. */
 function artemisTool(name: string, description: string, schema: z.ZodType): Tool {
   const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
@@ -126,6 +139,11 @@ export function chatTools(
   return [
     ...meliousTools,
     artemisTool(TOOL_NAMES.memory, "Reads or updates the person's memory.", MemoryCommandSchema),
+    artemisTool(
+      TOOL_NAMES.sendMessage,
+      'Sends a message to the person now, in a bubble of its own, while you keep working: before a long task, or between its steps, say what you are doing. Your final answer is still written as your reply, after the messages you sent.',
+      SendMessageInputSchema,
+    ),
     ...(images
       ? [
           artemisTool(

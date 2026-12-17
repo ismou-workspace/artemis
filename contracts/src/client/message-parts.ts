@@ -6,8 +6,10 @@ import {
   type MessageEntity,
   type Source,
   type SteerData,
+  TOOL_NAMES,
   type ToolPart,
   type ToolResult,
+  toolNameOf,
   type Wait,
 } from '../index.ts';
 
@@ -54,6 +56,18 @@ export function toolInputOf(part: ToolPart): Readonly<Record<string, unknown>> {
 }
 
 /**
+ * What a `send_message` call says, once its input came whole; `undefined` for any other part, and
+ * for a call that says nothing.
+ */
+export function sentMessageOf(part: ToolPart): string | undefined {
+  if (toolNameOf(part) !== TOOL_NAMES.sendMessage || part.state === 'input-streaming') {
+    return undefined;
+  }
+  const { text } = toolInputOf(part);
+  return typeof text === 'string' && text.trim() !== '' ? text.trim() : undefined;
+}
+
+/**
  * A text as it reads, the pages it cites after it (before its closing spaces): links that show
  * as sources.
  */
@@ -75,6 +89,11 @@ export function segmentsOf(parts: readonly ArtemisUIMessagePart[]): Segment[] {
     const last = segments.at(-1);
     if (part.type === 'text') {
       const text = citedText(part.text, citationsAfter(parts, start));
+      if (last?.kind === 'text') last.text += text;
+      else segments.push({ kind: 'text', start, text });
+    } else if (isToolPart(part) && sentMessageOf(part) !== undefined) {
+      // A message sent while the answer goes on reads as a text of its own: a blank line ends it.
+      const text = `\n\n${sentMessageOf(part)}\n\n`;
       if (last?.kind === 'text') last.text += text;
       else segments.push({ kind: 'text', start, text });
     } else if (part.type === 'reasoning' || isToolPart(part)) {
@@ -138,7 +157,11 @@ export function confirmationsOf(parts: readonly ArtemisUIMessagePart[]) {
 /** What a message says in words: an answer's texts, or what the person wrote. */
 export function textOf(parts: readonly ArtemisUIMessagePart[]): string {
   return parts
-    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .flatMap((part): string[] => {
+      if (part.type === 'text') return [part.text];
+      const sent = isToolPart(part) ? sentMessageOf(part) : undefined;
+      return sent === undefined ? [] : [sent];
+    })
     .join('\n\n')
     .trim();
 }

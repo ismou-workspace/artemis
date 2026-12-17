@@ -111,6 +111,7 @@ describe('turns', () => {
       TOOL_NAMES.webFetch,
       TOOL_NAMES.codeExecution,
       TOOL_NAMES.memory,
+      TOOL_NAMES.sendMessage,
       TOOL_NAMES.findEntities,
       TOOL_NAMES.readEntity,
       TOOL_NAMES.readEntityFile,

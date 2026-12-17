@@ -57,4 +57,23 @@ describe('the bubbles of an answer', () => {
   it('drops a steer with no text', () => {
     expect(items([text('Here.'), steer('   ')], false)).toEqual(['Here.']);
   });
+
+  it('leaves out the reaction the answer opens with: it shows on the person’s message', () => {
+    expect(items([text('😂\n\nHa, indeed.')], false)).toEqual(['Ha, indeed.']);
+    expect(items([text('😂')], false)).toEqual([]);
+  });
+
+  it('shows a message sent with send_message in a bubble of its own', () => {
+    const sent = {
+      type: 'tool-send_message',
+      toolCallId: 'message-1',
+      state: 'input-available',
+      input: { text: 'Checking the weather.' },
+    } as unknown as ArtemisUIMessagePart;
+    expect(items([text('Let me look.'), sent, step, text('Sunny.')], false)).toEqual([
+      'Let me look.',
+      'Checking the weather.',
+      'Sunny.',
+    ]);
+  });
 });

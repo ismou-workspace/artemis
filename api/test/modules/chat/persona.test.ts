@@ -117,9 +117,13 @@ describe('the persona', () => {
       ada,
     );
     expect(erased.status).toBe(204);
+    // Erased, the persona is the default one again: the next look at the memory writes it back.
     const after = (await (await test.call('GET', ARTEMIS_API_PATHS.memoryFiles, ada)).json()) as {
+      id: string;
       path: string;
     }[];
-    expect(after.map(({ path }) => path)).not.toContain('/memories/persona.md');
+    const restored = after.find(({ path }) => path === '/memories/persona.md');
+    expect(restored).toBeDefined();
+    expect(restored?.id).not.toBe(persona?.id);
   });
 });

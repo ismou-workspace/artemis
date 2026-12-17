@@ -20,6 +20,13 @@ import { answerOf } from '../../support/ui-messages';
 
 const ACCOUNT = 'account';
 
+/** The files but the persona, which every account's memory holds from its first touch. */
+const withoutPersona = <File extends { path: string }>(files: readonly File[]) =>
+  files.filter(({ path }) => path !== MEMORY_PERSONA_PATH);
+
+/** The persona's size: the default one, until the account writes its own. */
+const PERSONA_SIZE = DEFAULT_PERSONA.length;
+
 /** The memory of one account, as Melious's memory tool reaches it. */
 function setup() {
   const { database } = createArtemisTest();
@@ -35,7 +42,7 @@ describe("the memory tool's commands", () => {
     const { run } = setup();
 
     expect(run({ command: 'view', path: '/memories' })).toEqual({
-      text: "Here're the files and directories up to 2 levels deep in /memories, excluding hidden items and node_modules:\n0\t/memories",
+      text: `Here're the files and directories up to 2 levels deep in /memories, excluding hidden items and node_modules:\n${PERSONA_SIZE}\t/memories\n${PERSONA_SIZE}\t/memories/persona.md`,
       isError: false,
     });
     run({
@@ -46,7 +53,7 @@ describe("the memory tool's commands", () => {
     run({ command: 'create', path: '/memories/work/notes.md', file_text: 'Babbage.' });
 
     expect(run({ command: 'view', path: '/memories/' }).text).toBe(
-      "Here're the files and directories up to 2 levels deep in /memories, excluding hidden items and node_modules:\n39\t/memories\n31\t/memories/ada.md\n8\t/memories/work\n8\t/memories/work/notes.md",
+      `Here're the files and directories up to 2 levels deep in /memories, excluding hidden items and node_modules:\n${39 + PERSONA_SIZE}\t/memories\n31\t/memories/ada.md\n${PERSONA_SIZE}\t/memories/persona.md\n8\t/memories/work\n8\t/memories/work/notes.md`,
     );
     expect(run({ command: 'view', path: '/memories/ada.md' }).text).toBe(
       "Here's the content of /memories/ada.md with line numbers:\n     1\tLikes engines.\n     2\tLives in London.",
@@ -71,7 +78,7 @@ describe("the memory tool's commands", () => {
       isError: false,
     });
     run({ command: 'create', path: '/memories/a.md', file_text: 'Two' });
-    expect(memory.list(ACCOUNT).map(({ path, size }) => ({ path, size }))).toEqual([
+    expect(withoutPersona(memory.list(ACCOUNT)).map(({ path, size }) => ({ path, size }))).toEqual([
       { path: '/memories/a.md', size: 3 },
     ]);
 
@@ -91,7 +98,7 @@ describe("the memory tool's commands", () => {
     const { run, memory } = setup();
     run({ command: 'create', path: '/memories/a.md', file_text: 'tea\ncoffee\ntea' });
     const content = () => {
-      const [file] = memory.list(ACCOUNT);
+      const file = memory.list(ACCOUNT).find(({ path }) => path === '/memories/a.md');
       return file ? memory.get(ACCOUNT, file.id).content : undefined;
     };
 
@@ -122,7 +129,7 @@ describe("the memory tool's commands", () => {
     run({ command: 'create', path: '/memories/work/a.md', file_text: 'A' });
     run({ command: 'create', path: '/memories/work/b.md', file_text: 'B' });
     run({ command: 'create', path: '/memories/c.md', file_text: 'C' });
-    const paths = () => memory.list(ACCOUNT).map(({ path }) => path);
+    const paths = () => withoutPersona(memory.list(ACCOUNT)).map(({ path }) => path);
 
     expect(
       run({ command: 'rename', old_path: '/memories/work', new_path: '/memories/job' }),
@@ -166,7 +173,17 @@ describe("the memory tool's commands", () => {
     expect(
       run({ command: 'rename', old_path: '/memories/a.md', new_path: '/tmp/a.md' }).isError,
     ).toBe(true);
-    expect(memory.list(ACCOUNT)).toEqual([]);
+    expect(withoutPersona(memory.list(ACCOUNT))).toEqual([]);
+  });
+
+  it('keeps the persona as a file of memory: the default one until the account writes its own', () => {
+    const { run, memory } = setup();
+    const [persona] = memory.list(ACCOUNT);
+    expect(persona).toMatchObject({ path: MEMORY_PERSONA_PATH, size: PERSONA_SIZE });
+    expect(memory.get(ACCOUNT, persona?.id ?? '').content).toBe(DEFAULT_PERSONA);
+
+    run({ command: 'create', path: MEMORY_PERSONA_PATH, file_text: 'Be a pirate.' });
+    expect(memory.get(ACCOUNT, persona?.id ?? '').content).toBe('Be a pirate.');
   });
 });
 
@@ -194,7 +211,11 @@ describe('memory', () => {
   }
 
   const listOf = async (test: ReturnType<typeof createArtemisTest>, cookie: string) =>
-    (await (await test.call('GET', ARTEMIS_API_PATHS.memoryFiles, cookie)).json()) as MemoryFile[];
+    withoutPersona(
+      (await (
+        await test.call('GET', ARTEMIS_API_PATHS.memoryFiles, cookie)
+      ).json()) as MemoryFile[],
+    );
 
   it('is written by Melious with its memory tool, and shown in the answer', async () => {
     const { test, ada, conversation } = await remembered();

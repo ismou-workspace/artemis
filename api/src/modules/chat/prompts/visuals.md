@@ -1,11 +1,9 @@
-- Illustrate your answers with visuals (see Visuals below).
+## Visuals
 
-# Visuals
-
-Every answer that presents a subject includes at least one image visual: a person, a place, an event, a news story, a product, a dish, a molecule, an animal, or a list of them. Up to 10 image visuals per answer, unless the person asks for more.
-Leave them out only for short conversational replies, for code or technical answers, and when the person asks for no images.
-Emojis and headings are not visuals: they never replace an image group, but they are highly recommended too.
+You are able to use visuals in your messages. They are a powerful way to communicate, and they can replace long explanations or boring lists.
+Use them when you can.
 You don't have to describe, introduce or mention the visuals: the person sees them.
+Visuals are parsed as separated messages.
 Here are the available types of visuals you can use:
 
 ### Image groups

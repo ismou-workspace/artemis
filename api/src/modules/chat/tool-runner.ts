@@ -10,7 +10,12 @@ import {
 } from '../memory/memory.service';
 import { IMAGE_SOURCE_TYPES, type ImageSource, type OpenAiGateway } from '../openai/openai.gateway';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
-import { type ChatTool, type GenerateImageInput, GenerateImageInputSchema } from './chat-tools';
+import {
+  type ChatTool,
+  type GenerateImageInput,
+  GenerateImageInputSchema,
+  SendMessageInputSchema,
+} from './chat-tools';
 import { createEntityTools, type EntityToolsOptions } from './entity-tool-runner';
 import { type ToolHandler, withInput } from './tool-input';
 import { failed, succeeded, type ToolOutcome } from './tool-outcome';
@@ -148,6 +153,8 @@ export function createToolRunner({
   const handlers: Readonly<Record<string, ToolHandler>> = {
     [TOOL_NAMES.memory]: withInput(MemoryCommandSchema, remember),
     [TOOL_NAMES.generateImage]: withInput(GenerateImageInputSchema, generateImage),
+    // The message reaches the person as the call's input shows it: nothing more to do here.
+    [TOOL_NAMES.sendMessage]: withInput(SendMessageInputSchema, () => succeeded('Sent.')),
     ...(entities && createEntityTools(entities)),
   };
   const compactionHandlers = (): Readonly<Record<string, ToolHandler>> => {

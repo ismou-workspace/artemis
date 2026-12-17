@@ -53,6 +53,7 @@ export const fr: Translation<ArtemisMessages> = {
     edit: 'Modifier',
     answerActions: 'Actions pour cette réponse',
     messageActions: 'Actions pour ce message',
+    reaction: 'Réaction d’Artemis',
     copyFullAnswer: 'Copier la réponse entière',
     regenerate: 'Régénérer',
     seeSteps: 'Voir les étapes',

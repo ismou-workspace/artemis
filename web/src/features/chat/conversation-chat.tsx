@@ -4,6 +4,8 @@ import {
   attachedFilesOf,
   fileIdOf,
   isRunning,
+  reactionOf,
+  segmentsOf,
   type Turn,
   useAttachments,
   useConversationCompaction,
@@ -63,6 +65,21 @@ function turnsOf(messages: readonly ArtemisUIMessage[]): ArtemisUIMessage[][] {
     else turns.push([message]);
   }
   return turns;
+}
+
+/**
+ * The reaction each person's message got: the emoji its answer opens with, which shows on the
+ * message it answers (by its id).
+ */
+function reactionsOf(messages: readonly ArtemisUIMessage[]): ReadonlyMap<string, string> {
+  const reactions = new Map<string, string>();
+  for (const message of messages) {
+    const answered = message.metadata?.parentId;
+    if (message.role !== 'assistant' || !answered) continue;
+    const emoji = reactionOf(segmentsOf(message.parts), isRunning(message));
+    if (emoji) reactions.set(answered, emoji);
+  }
+  return reactions;
 }
 
 /**
@@ -142,6 +159,7 @@ export function ConversationChat({
   const written = withAnswer(kept, answer);
   const awaiting = running && written.at(-1)?.role !== 'assistant';
   const shown = awaiting ? [...written, pendingReplyTo(written.at(-1)?.id ?? null)] : written;
+  const reactions = reactionsOf(shown);
   const last = shown.at(-1);
 
   const attachments = useAttachments();
@@ -245,6 +263,7 @@ export function ConversationChat({
                     message={message}
                     focused={message.id === focused}
                     arriving={sentHere && message.id === lastPerson}
+                    reaction={reactions.get(message.id)}
                     busy={busy || !canSend}
                     onSelectVersion={showVersion}
                     onEdit={(text) => start(editOf(message, text))}

@@ -11,6 +11,7 @@ import { useLocale } from '@ismou-workspace/translations/react';
 import {
   AppLogo,
   AttachmentChip,
+  Badge,
   Button,
   ChatBubble,
   ChatMessage,
@@ -86,19 +87,22 @@ export interface PersonMessageViewProps {
   busy: boolean;
   /** The message just sent: its bubble rises out of the composer. */
   arriving?: boolean;
+  /** The emoji Artemis reacts with to this message (its answer's first message, one emoji). */
+  reaction?: string;
   onEdit: (text: string) => void;
   onSelectVersion: (messageId: string) => void;
 }
 
 /**
  * What the person wrote, with their files. Its bubble's right-click menu copies it, edits it, and
- * shows its other versions.
+ * shows its other versions. Artemis's reaction, when it gave one, sits under the bubble.
  */
 export function PersonMessageView({
   message,
   focused = false,
   busy,
   arriving = false,
+  reaction,
   onEdit,
   onSelectVersion,
 }: PersonMessageViewProps) {
@@ -170,6 +174,13 @@ export function PersonMessageView({
             </ChatBubble>
           </ContextMenu>
         )
+      )}
+      {reaction && (
+        <Inline justify="end">
+          <Badge variant="outline" aria-label={t.reaction} title={t.reaction}>
+            {reaction}
+          </Badge>
+        </Inline>
       )}
     </ChatMessage>
   );

@@ -118,6 +118,8 @@ export function AssistantMessageView({
   const shown: AnswerItem[] = running
     ? [...items, { kind: 'reply', key: `reply-${replies}`, bubble: null }]
     : items;
+  // An answer that is only a reaction leaves no message here: the reaction shows on the person's.
+  if (shown.length === 0 && files.size === 0 && !running && status === 'complete') return null;
 
   return (
     <>

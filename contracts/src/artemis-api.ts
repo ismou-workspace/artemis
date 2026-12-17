@@ -217,6 +217,8 @@ export const TOOL_NAMES = {
   memory: 'memory',
   /** A picture drawn, or edited, by OpenAI's GPT Image. */
   generateImage: 'generate_image',
+  /** A message sent to the person while the answer goes on: shown as a message of its own. */
+  sendMessage: 'send_message',
   /** The person's entities of a type, through the core (`search` narrows them). */
   findEntities: 'find_entities',
   readEntity: 'read_entity',

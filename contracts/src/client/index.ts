@@ -1,6 +1,7 @@
 /* The client of Artemis's API, for its web client and its mobile app alike (see the SDK's Clients). */
 
 export { type AnswerBubble, answerBubbles, type BlockKind } from './answer-bubbles.ts';
+export { reactionOf } from './answer-reaction.ts';
 export { fetchConversationCompaction } from './compaction.api.ts';
 export {
   answerWait,
@@ -45,6 +46,7 @@ export {
   type ReasoningPart,
   type Segment,
   segmentsOf,
+  sentMessageOf,
   sourcesOf,
   type ToolStatus,
   textOf,

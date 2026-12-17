@@ -59,6 +59,8 @@ export const en = {
     /** The right-click menu of an answer's bubbles, and of a message's. */
     answerActions: 'Actions for this answer',
     messageActions: 'Actions for this message',
+    /** The emoji Artemis reacts with to a message of the person's. */
+    reaction: 'Reaction from Artemis',
     copyFullAnswer: 'Copy full answer',
     regenerate: 'Regenerate',
     seeSteps: 'See steps',

@@ -129,6 +129,16 @@ export function createMemoryService({ files }: MemoryServiceOptions) {
   const isFolder = (accountId: string, path: string) =>
     path === MEMORY_ROOT || filesUnder(accountId, path).length > 0;
 
+  /**
+   * The persona is a file of memory from the first touch of the account's memory: the default one,
+   * until the account writes its own. Every way in (the tool, the system context, the list) does it.
+   */
+  const ensurePersona = (accountId: string) => {
+    if (!files.findByPath(accountId, MEMORY_PERSONA_PATH)) {
+      files.put(accountId, MEMORY_PERSONA_PATH, DEFAULT_PERSONA);
+    }
+  };
+
   const missing = (path: string) =>
     refused(`The path ${path} does not exist. Please provide a valid path.`);
 
@@ -277,6 +287,7 @@ export function createMemoryService({ files }: MemoryServiceOptions) {
           `Error: ${outside ?? paths[0]} is not in ${MEMORY_ROOT}: every path of memory is.`,
         );
       }
+      ensurePersona(accountId);
       switch (command.command) {
         case 'view':
           return view(accountId, path, command.view_range);
@@ -295,6 +306,7 @@ export function createMemoryService({ files }: MemoryServiceOptions) {
 
     /** What the person's memory holds now: its persona and profile, and where the rest lies. */
     current(accountId: string): MemoryState {
+      ensurePersona(accountId);
       const all = files.listByAccount(accountId);
       const persona = all.find((file) => file.path === MEMORY_PERSONA_PATH)?.content.trim();
       const reserved = [MEMORY_PERSONA_PATH, MEMORY_PROFILE_PATH];
@@ -306,8 +318,12 @@ export function createMemoryService({ files }: MemoryServiceOptions) {
       };
     },
 
-    /** The account's files of memory, by path. */
+    /**
+     * The account's files of memory, by path. The persona is one of them from the first look at the
+     * memory: the default one, until the account writes its own (`current` reads it the same way).
+     */
     list(accountId: string): MemoryFile[] {
+      ensurePersona(accountId);
       return files.listByAccount(accountId).map(toMemoryFile);
     },
 

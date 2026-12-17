@@ -85,11 +85,14 @@ describe('account deletion', () => {
     expect(
       await (await test.call('GET', ARTEMIS_API_PATHS.conversations, adaAgain)).json(),
     ).toEqual([]);
+    // A new account's memory holds only the default persona: nothing of the deleted one.
     expect(
-      (await (
-        await test.call('GET', ARTEMIS_API_PATHS.memoryFiles, adaAgain)
-      ).json()) as MemoryFile[],
-    ).toEqual([]);
+      (
+        (await (
+          await test.call('GET', ARTEMIS_API_PATHS.memoryFiles, adaAgain)
+        ).json()) as MemoryFile[]
+      ).map(({ path }) => path),
+    ).toEqual(['/memories/persona.md']);
     expect(
       (await (
         await test.call('GET', ARTEMIS_API_PATHS.preferences, adaAgain)
