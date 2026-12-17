@@ -16,13 +16,13 @@ The app only assembles `@ismou-workspace/ui` components; anything visual used tw
 
 ## Toolchain
 
-Node 26 LTS (`.node-version`), pnpm 11. On this Windows machine Node 26 isn't the default; run pnpm from PowerShell, prefixing commands with:
+Node 26 LTS (`.node-version`), pnpm 11. On this Windows machine Node 26 isn't the default. In Git Bash, `source ../scripts/env.sh` (the workspace folder's) puts it first, and pnpm works; in PowerShell, prefix commands with:
 
 ```powershell
 $env:PATH="$env:APPDATA\fnm\node-versions\v26.14.0\installation;$env:PATH"
 ```
 
-The Git Bash shell can't run pnpm (its PATH points at the wrong Node): use it for git and file work only.
+The workspace folder also has `scripts/status.sh` (every repository's state), `scripts/ship.sh` (push `main`, then the tag) and `scripts/bump-catalog.sh`; see its `CLAUDE.md`.
 
 ## Commands
 
@@ -46,7 +46,7 @@ The Git Bash shell can't run pnpm (its PATH points at the wrong Node): use it fo
 - Tests reach no outside service: `createArtemisTest` (`api/test/support`) gives a fake Melious API, Brave, OpenAI, the web, the core storage and the core's entities (`fake-entity-core.ts`).
 - One model answers (`CHAT_MODEL`, GLM 5.3 Flash): a conversation keeps its model and prompt. Every answer is written at the same effort (`high`, `ANSWER_EFFORT`), chosen by nobody.
 - Chat uses Melious's Anthropic-compatible Messages wire protocol through the Anthropic SDK pointed at Melious's base URL; Artemis does not call Anthropic.
-- Releasing: set the version in `ismou-app.json`, commit, then tag it (`v0.2.0`) and push the tag (see `README.md`).
+- Releasing: set the version in `ismou-app.json`, commit, then tag it (`v0.2.0`) and push the tag (see `README.md`). How a change crosses repositories, and what to check before publishing: the SDK's [releasing](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/releasing.md).
 - The GitHub remotes are SHA-256 repositories: a fresh clone is fine, but a repository created with `git init` must use `--object-format=sha256` to push there.
 
 ## Settings
