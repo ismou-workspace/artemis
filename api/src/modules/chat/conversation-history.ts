@@ -82,7 +82,9 @@ export function historyFor(
   };
   for (const message of path) {
     if (message.author !== 'person') {
-      appendSteps(settled(message.content.steps));
+      // Every answer of the path is given the way its own request had it: the tool results of its
+      // older requests cleared, as the answer being written gets them.
+      appendSteps(clearStaleSteps(settled(message.content.steps)));
       continue;
     }
     if (compacted && message.id === compacted.firstKept) {

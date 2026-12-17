@@ -48,11 +48,15 @@ export interface Turn {
   tokens: number;
 }
 
+/**
+ * A turn's size, estimated as the prompt sends it: the answer's tool results past its newest
+ * requests are cleared (`clearStaleSteps`), so they weigh what they weigh in the request.
+ */
 function tokensOf(person: PersonMessageRecord, answer: AnswerRecord): number {
   return estimateTokens(
     JSON.stringify([
       person.content,
-      answer.content.steps.map((step) => [step.blocks, step.results]),
+      clearStaleSteps(answer.content.steps).map((step) => [step.blocks, step.results]),
     ]),
   );
 }
@@ -83,24 +87,32 @@ export function promptEstimate(turns: readonly Turn[], summaryTokens: number): n
 
 /**
  * The turns a chunk covers, or `undefined` when no cut is possible. The newest full turn is always
- * kept; the tail grows back from it to `keepTokens`. With a single full turn there is nothing to
- * compact. A chunk is capped at `capChunkTokens`, and must reach `minChunkTokens`.
+ * kept, with the older turns that fit beside it in `keepTokens`: a turn that does not fit is not
+ * kept, however large it is. A chunk is the longest run of the oldest turns within
+ * `capChunkTokens`; a run too small to summarize extends to the first turn that makes it worth one,
+ * even past the cap, since a turn left out of every run would never be compacted.
  */
 export function cutOf(turns: readonly Turn[]): Turn[] | undefined {
   const newest = turns.at(-1);
   if (turns.length < 2 || !newest) return undefined;
   let tail = turns.length - 1;
   let kept = newest.tokens;
-  while (tail > 0 && kept < COMPACTION.keepTokens) {
+  while (tail > 0 && kept + (turns[tail - 1]?.tokens ?? 0) <= COMPACTION.keepTokens) {
     tail--;
     kept += turns[tail]?.tokens ?? 0;
   }
   if (tail === 0) return undefined;
   let size = 0;
   let count = 0;
-  for (const turn of turns.slice(0, tail)) {
+  while (count < tail) {
+    const turn = turns[count];
+    if (!turn) break;
     if (count > 0 && size + turn.tokens > COMPACTION.capChunkTokens) break;
     size += turn.tokens;
+    count++;
+  }
+  while (size < COMPACTION.minChunkTokens && count < tail) {
+    size += turns[count]?.tokens ?? 0;
     count++;
   }
   if (size < COMPACTION.minChunkTokens) return undefined;

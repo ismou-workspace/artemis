@@ -165,3 +165,25 @@ describe('the history sent to Melious', () => {
     );
   });
 });
+
+describe('the tool results of past answers', () => {
+  it('clears the results of an answer older than its last two requests, as the one written gets them', () => {
+    const result = (id: string) => ({
+      type: 'tool_result' as const,
+      tool_use_id: id,
+      content: 'x'.repeat(500),
+    });
+    const step = (id: string) => ({
+      blocks: [{ type: 'tool_use', id, name: 'web_fetch', input: {} } as unknown as ContentBlock],
+      results: [result(id)],
+      outputs: {},
+      times: [],
+    });
+    const past = answer([step('a'), step('b'), step('c')]);
+    const history = historyFor([person({ text: 'hi' }), past]);
+    const serialized = JSON.stringify(history);
+    expect(serialized).toContain('[cleared:');
+    // The two newest requests keep their results in full.
+    expect(serialized.match(/x{500}/g)?.length).toBe(2);
+  });
+});
