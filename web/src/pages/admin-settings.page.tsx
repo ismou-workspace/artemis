@@ -14,8 +14,11 @@ function ServiceForms() {
   if (services.isError) return <ErrorAlert title={t.loadFailed} error={services.error} />;
   if (!services.data) return <Skeleton className="h-48 w-full rounded-lg" />;
   return services.data.map((setting) => (
-    // Saved: the fields start again from what the server says.
-    <ServiceForm key={`${setting.service}:${setting.updatedAt ?? 'none'}`} setting={setting} />
+    // Saved or removed: the fields start again from what the server says.
+    <ServiceForm
+      key={`${setting.service}:${setting.keys.map((saved) => saved.id).join()}`}
+      setting={setting}
+    />
   ));
 }
 

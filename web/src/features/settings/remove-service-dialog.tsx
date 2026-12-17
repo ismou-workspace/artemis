@@ -2,6 +2,7 @@ import type { Service } from '@ismou-workspace/artemis-contracts';
 import { useRemoveService } from '@ismou-workspace/artemis-contracts/client';
 import {
   Button,
+  Caption,
   Dialog,
   DialogClose,
   DialogContent,
@@ -15,12 +16,19 @@ import { useMessages } from '../../translations';
 
 export interface RemoveServiceDialogProps {
   service: Service;
+  /** The keys the service has: all of them are removed. */
+  keyCount: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-/** Removes an outside service: what it adds stops until it is set again. */
-export function RemoveServiceDialog({ service, open, onOpenChange }: RemoveServiceDialogProps) {
+/** Removes an outside service, with all its keys: what it adds stops until it is set again. */
+export function RemoveServiceDialog({
+  service,
+  keyCount,
+  open,
+  onOpenChange,
+}: RemoveServiceDialogProps) {
   const t = useMessages();
   const messages = t.settings.services;
   const remove = useRemoveService();
@@ -37,6 +45,7 @@ export function RemoveServiceDialog({ service, open, onOpenChange }: RemoveServi
           <DialogTitle>{messages.removeTitle(messages.names[service])}</DialogTitle>
           <DialogDescription>{messages.removeDescriptions[service]}</DialogDescription>
         </DialogHeader>
+        {keyCount > 0 && <Caption>{messages.removeKeys(keyCount)}</Caption>}
         <ErrorAlert title={messages.removeFailed} error={remove.error} />
         <DialogFooter>
           <DialogClose asChild>
