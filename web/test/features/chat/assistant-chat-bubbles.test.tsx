@@ -142,6 +142,36 @@ describe('an answer of Artemis', () => {
     );
   });
 
+  it('keeps "Seen" beside a reaction, unless the message is too short to hold both', () => {
+    const message = (text: string) =>
+      ({
+        id: 'question',
+        role: 'user',
+        parts: [{ type: 'text', text }],
+        metadata: { status: 'complete' },
+      }) as unknown as ArtemisUIMessage;
+    const view = (text: string) => (
+      <PersonMessageView
+        message={message(text)}
+        seen
+        reaction="👍"
+        onEdit={() => {}}
+        onSelectVersion={() => {}}
+      />
+    );
+
+    const long = renderInClient(view('When do I water the roses?'));
+    const longReaction = long.getByRole('img', { name: 'Reaction from Artemis' });
+    expect(long.getByText('Seen').parentElement).toBe(longReaction.parentElement);
+    long.unmount();
+
+    const short = renderInClient(view('Ok'));
+    const shortReaction = short.getByRole('img', { name: 'Reaction from Artemis' });
+    const seenRow = short.getByText('Seen').parentElement;
+    expect(seenRow).not.toBe(shortReaction.parentElement);
+    expect(seenRow?.className).toContain('justify-end');
+  });
+
   it('writes a message as a whole: a typing bubble stands while its paragraph is written', () => {
     const { container, rerender } = renderInClient(answerView(answerOf('', 'running')));
 

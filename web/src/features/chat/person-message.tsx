@@ -98,6 +98,18 @@ function ReactionBadge({ emoji, label }: { emoji: string; label: string }) {
   );
 }
 
+/** "Seen" under a person's message: it slides in once, at the end of the receipt row. */
+function SeenCaption({ label }: { label: string }) {
+  return (
+    <Caption className="ms-auto shrink-0 whitespace-nowrap leading-4 motion-safe:animate-receipt-in">
+      {label}
+    </Caption>
+  );
+}
+
+/** Under this many characters, a message's bubble is too narrow to hold its reaction and "Seen" side by side. */
+const CRAMPED_TEXT_LENGTH = 10;
+
 export interface PersonMessageViewProps {
   message: ArtemisUIMessage;
   /** Opened from the search: marked for a moment. */
@@ -132,6 +144,8 @@ export const PersonMessageView = memo(function PersonMessageView({
   const { copied, copy } = useCopy();
   const [editing, setEditing] = useState(false);
   const text = textOf(message.parts);
+  const cramped =
+    Boolean(reaction) && text.trim().length > 0 && text.trim().length < CRAMPED_TEXT_LENGTH;
   const files = attachedFilesOf(message.parts);
   const entities = attachedEntitiesOf(message.parts);
 
@@ -201,12 +215,14 @@ export const PersonMessageView = memo(function PersonMessageView({
             {/* The receipt row: always there under a message's text, of a fixed height. */}
             <div className="flex h-4 w-full min-w-0 items-start gap-2">
               {reaction && <ReactionBadge emoji={reaction} label={t.reaction} />}
-              {seen && (
-                <Caption className="ms-auto shrink-0 whitespace-nowrap leading-4 motion-safe:animate-receipt-in">
-                  {t.seen}
-                </Caption>
-              )}
+              {seen && !cramped && <SeenCaption label={t.seen} />}
             </div>
+            {/* A short message with a reaction has no room for both: "Seen" drops to its own line. */}
+            {cramped && (
+              <div className="flex h-4 w-full min-w-0 justify-end">
+                {seen && <SeenCaption label={t.seen} />}
+              </div>
+            )}
           </div>
         )
       )}
