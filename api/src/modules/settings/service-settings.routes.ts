@@ -20,6 +20,8 @@ export interface ServiceSettingsRoutesOptions {
 
 const ServiceParamsSchema = z.object({ service: ServiceSchema });
 
+const ServiceKeyParamsSchema = z.object({ service: ServiceSchema, keyId: z.string().min(1) });
+
 /**
  * The outside services Artemis reaches: what every account learns of them (which ones it can
  * use), and what administrators see and set of them (never a key, only its last characters).
@@ -58,6 +60,15 @@ export function createServiceSettingsRoutes({
       (context) => {
         settingsService.clear(context.req.valid('param').service);
         return context.body(null, 204);
+      },
+    )
+    .delete(
+      ARTEMIS_API_PATHS.serviceKey,
+      requireAdministrator,
+      validate('param', ServiceKeyParamsSchema),
+      (context) => {
+        const { service, keyId } = context.req.valid('param');
+        return context.json(settingsService.removeKey(service, keyId) satisfies ServiceSetting);
       },
     );
 }

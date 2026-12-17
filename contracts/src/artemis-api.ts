@@ -81,8 +81,10 @@ export const ARTEMIS_API_PATHS = {
   skill: '/api/skills/:skillId',
   /** GET → `ServiceSetting[]`, for administrators of the platform's apps only. */
   services: '/api/settings/services',
-  /** PUT `ServiceInput` → `ServiceSetting`; DELETE → 204: one outside service. */
+  /** PUT `ServiceInput` → `ServiceSetting`: a key added (or replaced, for one-key services); DELETE → 204: every key of one outside service. */
   service: '/api/settings/services/:service',
+  /** DELETE → `ServiceSetting`: one key of an outside service, by its id. */
+  serviceKey: '/api/settings/services/:service/keys/:keyId',
   /** GET `?query=&count=` → `ImageResult[]`: pictures found on the web. */
   imageSearch: '/api/visuals/images',
   /** GET → a picture found on the web, served by Artemis (never fetched by the browser). */
@@ -320,11 +322,6 @@ export const WaitAnswerSchema = z.discriminatedUnion('kind', [
 
 export type WaitAnswer = z.infer<typeof WaitAnswerSchema>;
 
-/**
- * The prompt length beyond which Artemis discreetly suggests starting a new conversation.
- */
-export const LONG_PROMPT_TOKENS = 100_000;
-
 export const ANSWER_STATUSES = ['running', 'complete', 'stopped', 'failed'] as const;
 
 export type AnswerStatus = (typeof ANSWER_STATUSES)[number];
@@ -551,13 +548,28 @@ export type Service = z.infer<typeof ServiceSchema>;
 /** The shortest key a service is given. */
 export const MIN_SERVICE_KEY_LENGTH = 8;
 
-/** One outside service, as administrators see it: its key never shows again, its end does. */
+/**
+ * How many keys each outside service takes. Brave Search takes three: one with no credits left
+ * hands over to the next, so the credit error only comes when all of them are spent.
+ */
+export const SERVICE_KEY_LIMITS: Record<Service, number> = { melious: 1, brave: 3, openai: 1 };
+
+/** One key of an outside service, as administrators see it: its key never shows again, its end does. */
+export const ServiceKeySchema = z.object({
+  id: z.string(),
+  /** The last characters of the key, to recognize it. */
+  keyHint: z.string(),
+  updatedAt: z.iso.datetime(),
+});
+
+export type ServiceKey = z.infer<typeof ServiceKeySchema>;
+
+/** One outside service, as administrators see it: its keys in the order Artemis uses them. */
 export const ServiceSettingSchema = z.object({
   service: ServiceSchema,
-  configured: z.boolean(),
-  /** The last characters of its key, to recognize it. */
-  keyHint: z.string().nullable(),
-  updatedAt: z.iso.datetime().nullable(),
+  keys: z.array(ServiceKeySchema),
+  /** How many keys the service takes (`SERVICE_KEY_LIMITS`). */
+  limit: z.number().int().positive(),
 });
 
 export type ServiceSetting = z.infer<typeof ServiceSettingSchema>;

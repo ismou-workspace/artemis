@@ -141,6 +141,7 @@ export {
 } from './use-search.ts';
 export {
   useRemoveService,
+  useRemoveServiceKey,
   useSaveService,
   useServices,
 } from './use-services.ts';

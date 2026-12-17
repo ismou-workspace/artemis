@@ -27,3 +27,13 @@ export function saveService(service: Service, input: ServiceInput) {
 export function removeService(service: Service) {
   return fetchNoContent(fillPath(ARTEMIS_API_PATHS.service, { service }), { method: 'DELETE' });
 }
+
+export function removeServiceKey(service: Service, keyId: string) {
+  return fetchJson(
+    fillPath(ARTEMIS_API_PATHS.serviceKey, { service, keyId }),
+    ServiceSettingSchema,
+    {
+      method: 'DELETE',
+    },
+  );
+}

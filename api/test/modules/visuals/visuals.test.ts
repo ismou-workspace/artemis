@@ -179,3 +179,47 @@ describe('site icons', () => {
     expect(test.web.requested).not.toContain('https://localhost/favicon.ico');
   });
 });
+
+describe('the keys of Brave Search', () => {
+  const SECOND_KEY = 'brave-second-key-1111';
+  const THIRD_KEY = 'brave-third-key-2222';
+  const FIRST_KEY = 'brave-test-key-9012';
+
+  /** Artemis's first key (from the environment), with two more set by an administrator. */
+  async function withThreeKeys() {
+    const { test, ada } = setup();
+    const administrator = test.signedIn(undefined, true);
+    const brave = fillPath(ARTEMIS_API_PATHS.service, { service: 'brave' });
+    expect((await test.call('PUT', brave, administrator, { key: SECOND_KEY })).status).toBe(200);
+    expect((await test.call('PUT', brave, administrator, { key: THIRD_KEY })).status).toBe(200);
+    return { test, ada };
+  }
+
+  it('hands over to the next key when one has no credits left, and keeps the one that works', async () => {
+    const { test, ada } = await withThreeKeys();
+    test.brave.spent.add(FIRST_KEY);
+
+    expect((await test.call('GET', imagesPath('first query'), ada)).status).toBe(200);
+    expect(test.brave.keys.slice(-2)).toEqual([FIRST_KEY, SECOND_KEY]);
+
+    // The next search goes straight to the key that works.
+    expect((await test.call('GET', imagesPath('second query'), ada)).status).toBe(200);
+    expect(test.brave.keys.at(-1)).toBe(SECOND_KEY);
+  });
+
+  it('hands back to the first key after the last one, and answers the credit error only when all are spent', async () => {
+    const { test, ada } = await withThreeKeys();
+    test.brave.spent.add(FIRST_KEY).add(SECOND_KEY);
+    expect((await test.call('GET', imagesPath('third query'), ada)).status).toBe(200);
+    expect(test.brave.keys.at(-1)).toBe(THIRD_KEY);
+
+    // The third is spent too: the search hands back to the first, which has credits again.
+    test.brave.spent.add(THIRD_KEY);
+    test.brave.spent.delete(FIRST_KEY);
+    expect((await test.call('GET', imagesPath('fourth query'), ada)).status).toBe(200);
+    expect(test.brave.keys.at(-1)).toBe(FIRST_KEY);
+
+    test.brave.spent.add(FIRST_KEY);
+    expect((await test.call('GET', imagesPath('fifth query'), ada)).status).toBe(502);
+  });
+});

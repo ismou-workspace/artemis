@@ -5,6 +5,9 @@ const BRAVE_API_URL = 'https://api.search.brave.com/res/v1';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
+/** What a `429` says when its quota, not its rate, is spent. */
+const QUOTA_SPENT = /quota|credit/i;
+
 const BraveImageResponseSchema = z.object({
   results: z.array(
     z.object({
@@ -44,6 +47,16 @@ export interface FoundLink {
   url: string;
 }
 
+/**
+ * A key with no credits left: Brave Search answers `402`, or a `429` saying the quota is spent.
+ * Visuals hands over to the next key on it; a rate limit is not this (it passes).
+ */
+export class BraveCreditsExhausted extends Error {
+  constructor() {
+    super('Brave Search has no credits left on this key.');
+  }
+}
+
 export interface BraveGatewayOptions {
   /** Outbound HTTP to Brave Search (tests). Defaults to the global `fetch`. */
   fetch?: typeof globalThis.fetch;
@@ -63,6 +76,12 @@ export function createBraveGateway({ fetch = globalThis.fetch }: BraveGatewayOpt
       headers: { accept: 'application/json', 'x-subscription-token': apiKey },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
+    if (
+      response.status === 402 ||
+      (response.status === 429 && QUOTA_SPENT.test(await response.text()))
+    ) {
+      throw new BraveCreditsExhausted();
+    }
     if (response.status === 401 || response.status === 403) {
       throw new HTTPException(502, {
         message: "Brave Search refused Artemis's key: an administrator checks it in the settings.",

@@ -43,7 +43,7 @@ import { createPreferencesService } from './modules/preferences/preferences.serv
 import { createMessageSearchRepository } from './modules/search/message-search.repository';
 import { createSearchRoutes } from './modules/search/search.routes';
 import { createSearchService } from './modules/search/search.service';
-import { createServiceCredentialRepository } from './modules/settings/service-credential.repository';
+import { createServiceKeyRepository } from './modules/settings/service-key.repository';
 import { createServiceSettingsRoutes } from './modules/settings/service-settings.routes';
 import { createServiceSettingsService } from './modules/settings/service-settings.service';
 import { createSkillRepository } from './modules/skills/skill.repository';
@@ -121,7 +121,7 @@ export function createArtemisApp({
 }: ArtemisAppOptions) {
   const log = logger ?? createSilentLogger();
   const settingsService = createServiceSettingsService({
-    credentials: createServiceCredentialRepository(database, secrets),
+    keys: createServiceKeyRepository(database, secrets),
   });
   settingsService.seed(config.serviceSeeds);
 

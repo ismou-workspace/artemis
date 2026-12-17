@@ -10,7 +10,7 @@ export { conversationFiles } from '../modules/files/conversation-file.entity';
 export { memoryFiles } from '../modules/memory/memory-file.entity';
 export { accountPreferences } from '../modules/preferences/account-preference.entity';
 export { messageSearchEntries } from '../modules/search/message-search-entry.entity';
-export { serviceCredentials } from '../modules/settings/service-credential.entity';
+export { serviceKeys } from '../modules/settings/service-key.entity';
 export { skills } from '../modules/skills/skill.entity';
 export { webLookups } from '../modules/visuals/web-lookup.entity';
 export { webPictures } from '../modules/visuals/web-picture.entity';

@@ -9,7 +9,7 @@ import { fillPath } from '@ismou-workspace/contracts';
 import { createSecretBox, SECRET_KEY_BYTES } from '@ismou-workspace/server-kit';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { serviceCredentials } from '../../../src/modules/settings/service-credential.entity';
+import { serviceKeys } from '../../../src/modules/settings/service-key.entity';
 import { createArtemisTest } from '../../support/artemis-test-app';
 
 const BRAVE_KEY = 'brave-another-key-4321';
@@ -37,8 +37,12 @@ describe("Artemis's outside services", () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     const listed = await services();
     expect(listed.map((entry) => entry.service)).toEqual([...SERVICES]);
-    expect(listed[0]).toMatchObject({ service: 'melious', configured: true, keyHint: '1234' });
-    expect(listed.slice(1).every((entry) => !entry.configured)).toBe(true);
+    expect(listed[0]).toMatchObject({
+      service: 'melious',
+      limit: 1,
+      keys: [{ keyHint: '1234' }],
+    });
+    expect(listed.slice(1).every((entry) => entry.keys.length === 0)).toBe(true);
     expect(JSON.stringify(listed)).not.toContain('melious-test-key-1234');
   });
 
@@ -71,21 +75,21 @@ describe("Artemis's outside services", () => {
     expect(saved.status).toBe(200);
     expect(await saved.json()).toMatchObject({
       service: 'brave',
-      configured: true,
-      keyHint: '4321',
+      limit: 3,
+      keys: [{ keyHint: '4321' }],
     });
 
     await test.call('PUT', servicePath('melious'), administrator, {
       key: '  melious-another-key-5678  ',
     });
-    expect(await setting('melious')).toMatchObject({ configured: true, keyHint: '5678' });
+    expect(await setting('melious')).toMatchObject({ keys: [{ keyHint: '5678' }] });
   });
 
-  it('keeps the keys sealed in its database; one it can no longer open counts as unset', async () => {
+  it('keeps the keys sealed in its database; one it can no longer open is left out', async () => {
     const { test, administrator, setting } = setup();
     await test.call('PUT', servicePath('brave'), administrator, { key: BRAVE_KEY });
 
-    const rows = test.database.select().from(serviceCredentials).all();
+    const rows = test.database.select().from(serviceKeys).all();
     expect(rows.map(({ service }) => service).sort()).toEqual(['brave', 'melious']);
     for (const { key } of rows) {
       expect(key).toMatch(/^v1\./);
@@ -94,11 +98,44 @@ describe("Artemis's outside services", () => {
 
     const otherKey = createSecretBox(randomBytes(SECRET_KEY_BYTES)).seal(BRAVE_KEY);
     test.database
-      .update(serviceCredentials)
+      .update(serviceKeys)
       .set({ key: otherKey })
-      .where(eq(serviceCredentials.service, 'brave'))
+      .where(eq(serviceKeys.service, 'brave'))
       .run();
-    expect(await setting('brave')).toMatchObject({ configured: false, keyHint: null });
+    expect(await setting('brave')).toMatchObject({ keys: [] });
+  });
+
+  it('takes three keys for Brave Search, refuses a fourth, and removes one by its id', async () => {
+    const { test, administrator, setting } = setup();
+    const path = servicePath('brave');
+    await test.call('PUT', path, administrator, { key: BRAVE_KEY });
+    await test.call('PUT', path, administrator, { key: 'brave-third-key-3333' });
+    expect(
+      (await test.call('PUT', path, administrator, { key: 'brave-fourth-key-4444' })).status,
+    ).toBe(200);
+    expect((await setting('brave'))?.keys).toHaveLength(3);
+
+    const full = await test.call('PUT', path, administrator, { key: 'brave-fifth-key-5555' });
+    expect(full.status).toBe(409);
+
+    const [, removable] = (await setting('brave'))?.keys ?? [];
+    const removed = await test.call(
+      'DELETE',
+      fillPath(ARTEMIS_API_PATHS.serviceKey, { service: 'brave', keyId: removable?.id ?? '' }),
+      administrator,
+    );
+    expect(removed.status).toBe(200);
+    expect((await removed.json()) as ServiceSetting).toMatchObject({ limit: 3 });
+    expect((await setting('brave'))?.keys).toHaveLength(2);
+    expect(
+      (
+        await test.call(
+          'DELETE',
+          fillPath(ARTEMIS_API_PATHS.serviceKey, { service: 'brave', keyId: 'nope' }),
+          administrator,
+        )
+      ).status,
+    ).toBe(404);
   });
 
   it('refuses a key missing or too short, and services Artemis has not', async () => {
@@ -115,7 +152,7 @@ describe("Artemis's outside services", () => {
     const { test, administrator, setting } = setup();
 
     expect((await test.call('DELETE', servicePath('melious'), administrator)).status).toBe(204);
-    expect((await setting('melious'))?.configured).toBe(false);
+    expect((await setting('melious'))?.keys).toEqual([]);
     const turn = await test.post(test.signedIn(), {
       kind: 'message',
       parentId: null,

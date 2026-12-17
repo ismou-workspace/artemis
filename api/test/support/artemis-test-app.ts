@@ -393,9 +393,18 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
 
   const brave = {
     requests: [] as URL[],
-    fetch: (async (input) => {
+    /** The key each request was sent with, in order. */
+    keys: [] as string[],
+    /** Keys with no credits left: Brave answers `402` to them. */
+    spent: new Set<string>(),
+    fetch: (async (input, init) => {
       const url = new URL(String(input));
       brave.requests.push(url);
+      const key = new Headers(init?.headers).get('x-subscription-token') ?? '';
+      brave.keys.push(key);
+      if (brave.spent.has(key)) {
+        return new Response(JSON.stringify({ error: { code: 'QUOTA_LIMITED' } }), { status: 402 });
+      }
       if (url.pathname.endsWith('/images/search')) {
         return Response.json({
           results: [

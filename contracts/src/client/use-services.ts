@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Service, ServiceInput } from '../index.ts';
-import { fetchServices, removeService, saveService } from './settings.api.ts';
+import { fetchServices, removeService, removeServiceKey, saveService } from './settings.api.ts';
 import { CAPABILITIES_QUERY_KEY } from './use-capabilities.ts';
 
 const SERVICES_QUERY_KEY = ['services'] as const;
@@ -35,4 +35,14 @@ export function useSaveService() {
 export function useRemoveService() {
   const refresh = useRefresh();
   return useMutation({ mutationFn: removeService, onSuccess: refresh });
+}
+
+/** One key of a service, removed: the service's keys are read again. */
+export function useRemoveServiceKey() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ service, keyId }: { service: Service; keyId: string }) =>
+      removeServiceKey(service, keyId),
+    onSuccess: refresh,
+  });
 }
