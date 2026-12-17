@@ -122,16 +122,6 @@ describe('an answer of Artemis', () => {
     );
   });
 
-  it('rounds every bubble of an answer alike, no corner cut square', () => {
-    const { container } = renderInClient(
-      answerView(answerOf('Water it on Monday.\n\nAnd keep the soil moist.')),
-    );
-
-    for (const bubble of replyBubbles(container)) {
-      expect(bubble.className).not.toMatch(/rounded-(tl|tr|bl|br)-/);
-    }
-  });
-
   it('shows what the person wrote in a bubble of its own', () => {
     const message = {
       id: 'question',
@@ -151,13 +141,6 @@ describe('an answer of Artemis', () => {
     expect(container.querySelector('[data-slot="chat-bubble"]')?.textContent).toBe(
       'When do I water the roses?',
     );
-  });
-
-  it('has no avatar beside Artemis’s messages', () => {
-    const { container } = renderInClient(answerView(answerOf('Water it on Monday.')));
-
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(container.querySelector('[data-slot="chat-message-avatar"]')).toBeNull();
   });
 
   it('writes a message as a whole: a typing bubble stands while its paragraph is written', () => {

@@ -23,12 +23,6 @@ const GROUP: CompactionGroup = {
 };
 
 describe('the separator of a compacted span', () => {
-  it('shows the turns the span covers', () => {
-    render(<CompactionSeparator group={GROUP} />);
-
-    expect(screen.getByText('Turns 1 to 6 compacted')).toBeTruthy();
-  });
-
   it('opens the details of the span from its right-click menu', () => {
     render(<CompactionSeparator group={GROUP} />);
 

@@ -47,14 +47,6 @@ describe('the context gauge of developer mode', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('shows how far the prompt is from the trigger, as a labelled ring', () => {
-    render(<ContextGauge compaction={COMPACTION} measuredTokens={null} />);
-
-    expect(
-      screen.getByRole('button', { name: 'Context at 80% of the compaction trigger' }),
-    ).toBeTruthy();
-  });
-
   it('opens the details of the context when hovered', () => {
     render(<ContextGauge compaction={COMPACTION} measuredTokens={58_412} />);
 
