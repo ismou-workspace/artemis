@@ -1,6 +1,7 @@
 import type { ConversationCompaction } from '@ismou-workspace/artemis-contracts';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
+  Button,
   Caption,
   DescriptionItem,
   DescriptionList,
@@ -9,6 +10,7 @@ import {
   Stack,
   Text,
 } from '@ismou-workspace/ui';
+import { ListBulletsIcon } from '@phosphor-icons/react';
 import { useMemo } from 'react';
 import { useMessages } from '../../translations';
 
@@ -45,13 +47,19 @@ export interface ContextDetailsProps {
   compaction: ConversationCompaction;
   /** The count the provider gave for the last answer's prompt, once there is one. */
   measuredTokens: number | null;
+  /** Opens the list of the compacted spans, when there is one to open. */
+  onShowCompactions?: () => void;
 }
 
 /**
  * How the conversation's prompt stands against its next compaction: its size in tokens, how far it
  * is from the trigger, what the prompt is made of, and what compaction has done so far.
  */
-export function ContextDetails({ compaction, measuredTokens }: ContextDetailsProps) {
+export function ContextDetails({
+  compaction,
+  measuredTokens,
+  onShowCompactions,
+}: ContextDetailsProps) {
   const t = useMessages().chat.context;
   const numbers = useNumbers();
   const { status, budget, spans } = compaction;
@@ -145,6 +153,13 @@ export function ContextDetails({ compaction, measuredTokens }: ContextDetailsPro
         </DescriptionItem>
         <DescriptionItem label={t.rows.status}>{t.status[status]}</DescriptionItem>
       </DescriptionList>
+
+      {onShowCompactions && spans.length > 0 && (
+        <Button variant="outline" size="sm" onClick={onShowCompactions}>
+          <ListBulletsIcon />
+          {t.showCompactions}
+        </Button>
+      )}
 
       <Stack gap="xs">
         <Caption>{t.estimated}</Caption>

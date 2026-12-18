@@ -20,14 +20,8 @@ import { InfoIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useMessages } from '../../translations';
 
-export interface CompactionDetailsDialogProps {
-  group: CompactionGroup;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}
-
-/** A compacted span in full: what its summaries say, and each tool call its turns made. */
-function CompactionDetailsDialog({ group, open, onOpenChange }: CompactionDetailsDialogProps) {
+/** A compacted span in full: its facts, what its summaries say, and each tool call its turns made. */
+export function CompactionBody({ group }: { group: CompactionGroup }) {
   const t = useMessages().chat.compaction;
   const locale = useLocale();
   const created = new Intl.DateTimeFormat(locale, {
@@ -36,55 +30,66 @@ function CompactionDetailsDialog({ group, open, onOpenChange }: CompactionDetail
   }).format(new Date(group.createdAt));
 
   return (
+    <Stack gap="md">
+      <DescriptionList>
+        <DescriptionItem label={t.id}>{group.id}</DescriptionItem>
+        <DescriptionItem
+          label={t.turns}
+        >{`${group.firstTurn} – ${group.lastTurn}`}</DescriptionItem>
+        <DescriptionItem label={t.model}>{group.model}</DescriptionItem>
+        <DescriptionItem label={t.tokens}>
+          {t.tokenCount(group.inputTokens, group.outputTokens)}
+        </DescriptionItem>
+        <DescriptionItem label={t.createdAt}>
+          <time dateTime={group.createdAt}>{created}</time>
+        </DescriptionItem>
+        <DescriptionItem label={t.keywords}>{group.keywords.join(', ')}</DescriptionItem>
+      </DescriptionList>
+      <Stack gap="xs">
+        <SectionLabel>{t.small}</SectionLabel>
+        <Text>{group.small}</Text>
+      </Stack>
+      <Stack gap="xs">
+        <SectionLabel>{t.detailed}</SectionLabel>
+        <div className="max-h-96 overflow-y-auto whitespace-pre-wrap text-sm">{group.detailed}</div>
+      </Stack>
+      <Stack gap="xs">
+        <SectionLabel>{t.ledger}</SectionLabel>
+        {group.ledger.length === 0 ? (
+          <Caption>{t.noLedger}</Caption>
+        ) : (
+          <DescriptionList>
+            {group.ledger.map((entry, index) => (
+              <DescriptionItem
+                // The ledger is kept in order and never changes: its position is its key.
+                key={`${entry.turn}-${index}`}
+                label={`${entry.turn} · ${entry.tool}`}
+              >
+                {`${entry.input} → ${entry.outcome}`}
+              </DescriptionItem>
+            ))}
+          </DescriptionList>
+        )}
+      </Stack>
+    </Stack>
+  );
+}
+
+interface CompactionDetailsDialogProps {
+  group: CompactionGroup;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+function CompactionDetailsDialog({ group, open, onOpenChange }: CompactionDetailsDialogProps) {
+  const t = useMessages().chat.compaction;
+  return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{t.detailsTitle}</DialogTitle>
         </DialogHeader>
-        <Stack gap="md">
-          <DescriptionList>
-            <DescriptionItem label={t.id}>{group.id}</DescriptionItem>
-            <DescriptionItem
-              label={t.turns}
-            >{`${group.firstTurn} – ${group.lastTurn}`}</DescriptionItem>
-            <DescriptionItem label={t.model}>{group.model}</DescriptionItem>
-            <DescriptionItem label={t.tokens}>
-              {t.tokenCount(group.inputTokens, group.outputTokens)}
-            </DescriptionItem>
-            <DescriptionItem label={t.createdAt}>
-              <time dateTime={group.createdAt}>{created}</time>
-            </DescriptionItem>
-            <DescriptionItem label={t.keywords}>{group.keywords.join(', ')}</DescriptionItem>
-          </DescriptionList>
-          <Stack gap="xs">
-            <SectionLabel>{t.small}</SectionLabel>
-            <Text>{group.small}</Text>
-          </Stack>
-          <Stack gap="xs">
-            <SectionLabel>{t.detailed}</SectionLabel>
-            <div className="max-h-96 overflow-y-auto whitespace-pre-wrap text-sm">
-              {group.detailed}
-            </div>
-          </Stack>
-          <Stack gap="xs">
-            <SectionLabel>{t.ledger}</SectionLabel>
-            {group.ledger.length === 0 ? (
-              <Caption>{t.noLedger}</Caption>
-            ) : (
-              <DescriptionList>
-                {group.ledger.map((entry, index) => (
-                  <DescriptionItem
-                    // The ledger is kept in order and never changes: its position is its key.
-                    key={`${entry.turn}-${index}`}
-                    label={`${entry.turn} · ${entry.tool}`}
-                  >
-                    {`${entry.input} → ${entry.outcome}`}
-                  </DescriptionItem>
-                ))}
-              </DescriptionList>
-            )}
-          </Stack>
-        </Stack>
+        <CompactionBody group={group} />
       </DialogContent>
     </Dialog>
   );

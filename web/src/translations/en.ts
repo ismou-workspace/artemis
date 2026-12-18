@@ -83,6 +83,18 @@ export const en = {
       ledger: 'Tool calls',
       noLedger: 'No tool call in these turns.',
     },
+    /** Developer mode: every compacted span of the conversation, from the context window's details. */
+    compactions: {
+      title: 'Compactions',
+      none: 'No compaction yet.',
+      listLabel: 'Compacted spans of this conversation',
+      viewLabel: 'View',
+      views: {
+        compaction: 'Compaction',
+        small: 'Short',
+        detailed: 'Detailed',
+      },
+    },
     /** Developer mode: how far the conversation's prompt is from its next compaction. */
     context: {
       label: 'Context window',
@@ -112,6 +124,7 @@ export const en = {
       none: 'None yet',
       estimated: 'Estimated from the text, as compaction counts it.',
       measured: (tokens: string) => `Last answer measured ${tokens} tokens`,
+      showCompactions: 'View compactions',
     },
     versions: 'Versions',
     version: (number: number) => `Version ${number}`,

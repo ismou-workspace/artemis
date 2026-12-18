@@ -3,6 +3,7 @@ import { Popover, PopoverContent, PopoverTrigger, ProgressRing } from '@ismou-wo
 import { GaugeIcon } from '@phosphor-icons/react';
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
 import { useMessages } from '../../translations';
+import { CompactionsDialog } from './compactions-dialog';
 import { ContextDetails, useNumbers } from './context-details';
 
 /** How long the pointer may be away before the details close: the way to them stays open. */
@@ -23,6 +24,8 @@ export function ContextGauge({ compaction, measuredTokens }: ContextGaugeProps) 
   const t = useMessages().chat.context;
   const numbers = useNumbers();
   const [open, setOpen] = useState(false);
+  // The list of the compacted spans is a dialog of its own: it outlives the details closing.
+  const [listing, setListing] = useState(false);
   const closing = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(closing.current), []);
@@ -36,6 +39,10 @@ export function ContextGauge({ compaction, measuredTokens }: ContextGaugeProps) 
     window.clearTimeout(closing.current);
     setOpen(true);
   };
+  const closeNow = () => {
+    window.clearTimeout(closing.current);
+    setOpen(false);
+  };
   const closeSoon = () => {
     window.clearTimeout(closing.current);
     closing.current = window.setTimeout(() => setOpen(false), CLOSE_DELAY_MS);
@@ -46,42 +53,52 @@ export function ContextGauge({ compaction, measuredTokens }: ContextGaugeProps) 
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={label}
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={label}
+            onPointerEnter={onMouse(openNow)}
+            onPointerLeave={onMouse(closeSoon)}
+            // A click opens the details and keeps them open: the mark's own toggle would close them.
+            onClick={(event) => {
+              event.preventDefault();
+              openNow();
+            }}
+            className="focus-ring flex size-7 shrink-0 items-center justify-center rounded-full outline-none transition-colors hover:bg-muted"
+          >
+            <span aria-hidden="true" className="flex">
+              <ProgressRing
+                value={percent}
+                label={label}
+                tone={status === 'paused' ? 'danger' : 'primary'}
+              >
+                <GaugeIcon />
+              </ProgressRing>
+            </span>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          side="top"
+          align="end"
+          className="w-80 p-4"
+          // The details open over the composer, which keeps the focus: typing goes on.
+          onOpenAutoFocus={(event) => event.preventDefault()}
           onPointerEnter={onMouse(openNow)}
           onPointerLeave={onMouse(closeSoon)}
-          // A click opens the details and keeps them open: the mark's own toggle would close them.
-          onClick={(event) => {
-            event.preventDefault();
-            openNow();
-          }}
-          className="focus-ring flex size-7 shrink-0 items-center justify-center rounded-full outline-none transition-colors hover:bg-muted"
         >
-          <span aria-hidden="true" className="flex">
-            <ProgressRing
-              value={percent}
-              label={label}
-              tone={status === 'paused' ? 'danger' : 'primary'}
-            >
-              <GaugeIcon />
-            </ProgressRing>
-          </span>
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="end"
-        className="w-80 p-4"
-        // The details open over the composer, which keeps the focus: typing goes on.
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        onPointerEnter={onMouse(openNow)}
-        onPointerLeave={onMouse(closeSoon)}
-      >
-        <ContextDetails compaction={compaction} measuredTokens={measuredTokens} />
-      </PopoverContent>
-    </Popover>
+          <ContextDetails
+            compaction={compaction}
+            measuredTokens={measuredTokens}
+            onShowCompactions={() => {
+              closeNow();
+              setListing(true);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+      <CompactionsDialog spans={compaction.spans} open={listing} onOpenChange={setListing} />
+    </>
   );
 }

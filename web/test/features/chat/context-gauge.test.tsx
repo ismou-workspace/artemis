@@ -1,5 +1,5 @@
 import type { ConversationCompaction } from '@ismou-workspace/artemis-contracts';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ContextGauge } from '../../../src/features/chat/context-gauge';
 
@@ -87,5 +87,16 @@ describe('the context gauge of developer mode', () => {
 
     fireEvent.pointerLeave(mark);
     await waitFor(() => expect(screen.queryByText('12K to go')).toBeNull());
+  });
+
+  it('opens the list of the compactions from the details', () => {
+    render(<ContextGauge compaction={COMPACTION} measuredTokens={null} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Context at 80%/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'View compactions' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Compactions')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: /Turns 1 to 3 compacted/ })).toBeTruthy();
   });
 });

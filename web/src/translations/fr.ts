@@ -76,6 +76,18 @@ export const fr: Translation<ArtemisMessages> = {
       ledger: 'Appels d’outils',
       noLedger: 'Aucun appel d’outil dans ces tours.',
     },
+    /** Mode développeur : tous les blocs compactés de la conversation, depuis le détail du contexte. */
+    compactions: {
+      title: 'Compactages',
+      none: 'Aucun compactage pour l’instant.',
+      listLabel: 'Blocs compactés de cette conversation',
+      viewLabel: 'Affichage',
+      views: {
+        compaction: 'Compactage',
+        small: 'Simplifiée',
+        detailed: 'Détaillée',
+      },
+    },
     /** Mode développeur : à quelle distance le prompt de la conversation est de son prochain compactage. */
     context: {
       label: 'Fenêtre de contexte',
@@ -105,6 +117,7 @@ export const fr: Translation<ArtemisMessages> = {
       none: 'Aucun pour l’instant',
       estimated: 'Estimé à partir du texte, comme le compactage le compte.',
       measured: (tokens: string) => `La dernière réponse a mesuré ${tokens} tokens`,
+      showCompactions: 'Voir les compactages',
     },
     versions: 'Versions',
     version: (number: number) => `Version ${number}`,
