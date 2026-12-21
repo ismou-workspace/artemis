@@ -139,6 +139,10 @@ export function describeToolStep(
       return { icon: 'type', title: t.describedType(plural(inputType(part))) };
     case TOOL_NAMES.createEntity:
       return { icon: 'create', title: t.createdEntity(plural(inputType(part))) };
+    case TOOL_NAMES.draftEmail:
+      return { icon: 'create', title: t.draftedEmail };
+    case TOOL_NAMES.sendEmail:
+      return { icon: 'create', title: t.sentEmail };
     case TOOL_NAMES.updateEntity:
       return { icon: 'update', title: t.updatedEntity(plural(inputType(part))) };
     case TOOL_NAMES.deleteEntity:

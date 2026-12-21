@@ -167,6 +167,7 @@ export const fr: Translation<ArtemisMessages> = {
         create: 'Ajouter ceci ?',
         update: 'Modifier ceci ?',
         delete: 'Supprimer ceci ?',
+        send: 'Envoyer cet e-mail ?',
       },
       allow: 'Autoriser',
       deny: 'Refuser',

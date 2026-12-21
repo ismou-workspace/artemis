@@ -118,6 +118,64 @@ export const DeleteEntityInputSchema = z.object({
 
 export type DeleteEntityInput = z.output<typeof DeleteEntityInputSchema>;
 
+/** The words of an email: Mail fills everything else (sender, dates, ids, folders, threading). */
+const MailWordsShape = {
+  to: z.array(z.email()).max(100).default([]).describe('The addresses it goes to.'),
+  cc: z.array(z.email()).max(100).default([]),
+  bcc: z.array(z.email()).max(100).default([]),
+  subject: z.string().max(1000).default(''),
+  body: z
+    .string()
+    .max(100_000)
+    .default('')
+    .describe('Plain text: a blank line starts a paragraph. Not Markdown, not HTML.'),
+  replyTo: z
+    .string()
+    .min(1)
+    .max(500)
+    .nullable()
+    .default(null)
+    .describe('The id of an email of the same mailbox it answers; null for a new conversation.'),
+};
+
+/** The mailbox an email is written in, as `find_entities` gave it (`mail.mailbox`). */
+const MailboxRefSchema = z.object({
+  providerId: z.string().min(1).max(100),
+  ownerId: z.string().min(1).max(100),
+  id: z.string().min(1).max(500),
+});
+
+export const DraftEmailInputSchema = z.object({
+  mailbox: MailboxRefSchema,
+  via: ViaSchema,
+  ...MailWordsShape,
+  confirm: ConfirmSchema,
+});
+
+export type DraftEmailInput = z.output<typeof DraftEmailInputSchema>;
+
+export const SendEmailInputSchema = z.object({
+  mailbox: MailboxRefSchema,
+  via: ViaSchema,
+  draft: z
+    .string()
+    .min(1)
+    .max(500)
+    .nullable()
+    .default(null)
+    .describe(
+      'The id of a draft of this mailbox to send as it is saved (its words below are then ignored); null to write and send an email at once.',
+    ),
+  at: z.iso
+    .datetime({ offset: true })
+    .nullable()
+    .default(null)
+    .describe('A saved draft only: when to send it (ISO 8601); null sends it now.'),
+  ...MailWordsShape,
+});
+
+export type SendEmailInput = z.output<typeof SendEmailInputSchema>;
+
 export const PageActionInputSchema = z.object({
   action: PageActionNameSchema.describe('An action of the <page> block.'),
   input: z
@@ -166,7 +224,7 @@ export function entityTools(): Tool[] {
     ),
     artemisTool(
       TOOL_NAMES.createEntity,
-      `Creates an entity of a type at one of its providers.${CONFIRMED}`,
+      `Creates an entity of a type at one of its providers. Emails are not created here: write them with \`draft_email\` and \`send_email\`.${CONFIRMED}`,
       CreateEntityInputSchema,
     ),
     artemisTool(
@@ -175,6 +233,16 @@ export function entityTools(): Tool[] {
       UpdateEntityInputSchema,
     ),
     artemisTool(TOOL_NAMES.deleteEntity, `Deletes an entity.${CONFIRMED}`, DeleteEntityInputSchema),
+    artemisTool(
+      TOOL_NAMES.draftEmail,
+      `Saves an email draft in one of the person's mailboxes (\`mail.mailbox\`, from \`find_entities\`): only its words, Mail fills the rest. Nothing is sent.${CONFIRMED}`,
+      DraftEmailInputSchema,
+    ),
+    artemisTool(
+      TOOL_NAMES.sendEmail,
+      'Sends an email from one of the person’s mailboxes: either one written now (to, subject, body), or a saved draft (`draft`, maybe later with `at`). A sent email cannot be taken back: the person always allows it first, on their screen, whatever `confirm` says, so call it without asking in text, then say what was done (or not).',
+      SendEmailInputSchema,
+    ),
     artemisTool(
       TOOL_NAMES.pageAction,
       'Runs an action of the page the person writes from (the <page> block lists them): it changes what the page shows, never data. Answers what the page said.',

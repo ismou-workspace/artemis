@@ -143,6 +143,47 @@ export function createEntityGateway({ core }: EntityGatewayOptions) {
       return json(session, path, EntityResultSchema, jsonBody('POST', data));
     },
 
+    /** Creates an entity from a form, for the providers taking one (a draft with its files). */
+    createForm(
+      session: AppSession,
+      { type, providerId }: Pick<EntityRef, 'type' | 'providerId'>,
+      form: FormData,
+      parent: { ownerId: string; id: string } | null,
+      via: EntityPointer | null,
+    ): Promise<EntityResult> {
+      const path = withParams(fillPath(CORE_API_PATHS.providerEntities, { type, providerId }), {
+        ...viaParam(via),
+        [ENTITY_PARAMS.parent]: parent ? formatOwnedId(parent) : undefined,
+      });
+      return json(session, path, EntityResultSchema, { method: 'POST', body: form });
+    },
+
+    /** Runs an operation of the entity (POST): a form, or JSON; the provider's answer, parsed. */
+    async operate(
+      session: AppSession,
+      ref: EntityRef,
+      operation: string,
+      body: FormData | Record<string, unknown>,
+      via: EntityPointer | null,
+    ): Promise<unknown> {
+      const path = withParams(
+        fillPath(CORE_API_PATHS.entityOperation, {
+          type: ref.type,
+          providerId: ref.providerId,
+          ownerId: ref.ownerId,
+          entityId: ref.id,
+          operation,
+        }),
+        viaParam(via),
+      );
+      const response = await send(
+        session,
+        path,
+        body instanceof FormData ? { method: 'POST', body } : jsonBody('POST', body),
+      );
+      return response.json().catch(() => null);
+    },
+
     update(
       session: AppSession,
       ref: EntityRef,

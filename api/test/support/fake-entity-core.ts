@@ -17,6 +17,7 @@ const messagesOf = (name: string, plural: string) => ({
   permissions: {
     read: permissionMessages('See'),
     write: permissionMessages('Change'),
+    send: permissionMessages('Send'),
     share: permissionMessages('Share'),
   },
   operations: {},
@@ -52,6 +53,30 @@ export const ITEM_TYPE: EntityTypeDefinition = defineEntityType({
   messages: { en: messagesOf('Item', 'Items'), fr: messagesOf('Élément', 'Éléments') },
 });
 
+/** A mailbox: sending from it writes and sends an email at once. */
+export const MAILBOX_TYPE: EntityTypeDefinition = defineEntityType({
+  id: 'mail.mailbox',
+  version: 1,
+  parent: null,
+  titleFields: ['address'],
+  data: z.object({ address: z.string() }),
+  permissions: { read: null, write: 'read', send: 'write', share: 'send' },
+  operations: { list: 'read', read: 'read', create: 'write', send: 'send' },
+  messages: { en: messagesOf('Mailbox', 'Mailboxes'), fr: messagesOf('Boîte mail', 'Boîtes mail') },
+});
+
+/** An email, in a mailbox: Mail takes a draft as a form, and fills the rest. */
+export const EMAIL_TYPE: EntityTypeDefinition = defineEntityType({
+  id: 'mail.email',
+  version: 1,
+  parent: 'mail.mailbox',
+  titleFields: ['subject'],
+  data: z.object({ subject: z.string(), from: z.string() }),
+  permissions: { read: null, write: 'read', send: 'write', share: 'send' },
+  operations: { list: 'read', read: 'read', create: 'write', send: 'send' },
+  messages: { en: messagesOf('Email', 'Emails'), fr: messagesOf('E-mail', 'E-mails') },
+});
+
 const providerOf = (id: string, name: string, type: EntityTypeDefinition): EntityTypeProvider => ({
   id,
   name,
@@ -76,10 +101,12 @@ export interface EntityCall {
  */
 export function createFakeEntityCore() {
   const state = {
-    types: [EVENT_TYPE, ITEM_TYPE],
+    types: [EVENT_TYPE, ITEM_TYPE, MAILBOX_TYPE, EMAIL_TYPE],
     providers: [
       { type: EVENT_TYPE.id, provider: providerOf('calendar', 'Calendar', EVENT_TYPE) },
       { type: ITEM_TYPE.id, provider: providerOf('drive', 'Drive', ITEM_TYPE) },
+      { type: MAILBOX_TYPE.id, provider: providerOf('mail', 'Mail', MAILBOX_TYPE) },
+      { type: EMAIL_TYPE.id, provider: providerOf('mail', 'Mail', EMAIL_TYPE) },
     ],
     entities: [] as Entity[],
     /** A file entity's bytes, by its id. */
@@ -111,9 +138,13 @@ export function createFakeEntityCore() {
   const routes = new Hono()
     .use(async (context, next) => {
       const url = new URL(context.req.url);
-      const body = context.req.header('content-type')?.includes('json')
+      const contentType = context.req.header('content-type') ?? '';
+      // A form's draft is read as Mail reads it: its `draft` part, as JSON.
+      const body = contentType.includes('json')
         ? await context.req.raw.clone().json()
-        : undefined;
+        : contentType.includes('multipart')
+          ? { draft: JSON.parse(String((await context.req.raw.clone().formData()).get('draft'))) }
+          : undefined;
       state.calls.push({
         method: context.req.method,
         path: url.pathname,
@@ -169,8 +200,15 @@ export function createFakeEntityCore() {
       state.entities = state.entities.filter((each) => each !== entity);
       return context.body(null, 204);
     })
+    .post(CORE_API_PATHS.entityOperation, async (context) => {
+      const sent = state.calls.at(-1)?.body as { at?: string | null } | undefined;
+      return context.json(
+        sent?.at ? { id: 'email-9', state: 'scheduled' } : { id: 'email-9', state: 'sent' },
+      );
+    })
     .post(CORE_API_PATHS.providerEntities, async (context) => {
       const { type, providerId } = context.req.param();
+      const form = context.req.header('content-type')?.includes('multipart');
       const entity: Entity = {
         type,
         providerId,
@@ -180,7 +218,9 @@ export function createFakeEntityCore() {
         url: null,
         createdAt: null,
         updatedAt: null,
-        data: await context.req.json(),
+        data: form
+          ? ((state.calls.at(-1)?.body ?? {}) as { draft?: unknown }).draft
+          : await context.req.json(),
         access: { permissions: ['read', 'write', 'share'], via: null },
       };
       state.entities.push(entity);

@@ -27,6 +27,8 @@ const en = {
   describedType: (plural: string) => `Looked at what ${plural} hold`,
   createdEntity: (plural: string) => `Added to your ${plural}`,
   updatedEntity: (plural: string) => `Changed one of your ${plural}`,
+  draftedEmail: 'Saved an email draft',
+  sentEmail: 'Sent an email',
   deletedEntity: (plural: string) => `Deleted one of your ${plural}`,
   ranPageAction: (action: string) => `Acted on the page: ${action}`,
 };
@@ -61,6 +63,8 @@ const fr: ToolStepMessages = {
   describedType: (plural: string) => `Examen du contenu des ${plural}`,
   createdEntity: (plural: string) => `Ajout à vos ${plural}`,
   updatedEntity: (plural: string) => `Modification d’un élément de vos ${plural}`,
+  draftedEmail: 'Brouillon d’e-mail enregistré',
+  sentEmail: 'E-mail envoyé',
   deletedEntity: (plural: string) => `Suppression d’un élément de vos ${plural}`,
   ranPageAction: (action: string) => `Action sur la page : ${action}`,
 };

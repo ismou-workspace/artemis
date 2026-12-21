@@ -68,9 +68,9 @@ export function ChangeConfirmation({
         <DescriptionList>
           {change.fields.map((field) => (
             <DescriptionItem key={field.name} label={field.name}>
-              {change.operation === 'create'
-                ? shown(field.after, t.empty)
-                : `${shown(field.before, t.empty)} → ${shown(field.after, t.empty)}`}
+              {change.operation === 'update'
+                ? `${shown(field.before, t.empty)} → ${shown(field.after, t.empty)}`
+                : shown(field.after, t.empty)}
             </DescriptionItem>
           ))}
         </DescriptionList>

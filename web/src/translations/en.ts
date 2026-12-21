@@ -176,6 +176,7 @@ export const en = {
         create: 'Add this?',
         update: 'Change this?',
         delete: 'Delete this?',
+        send: 'Send this email?',
       } satisfies Record<EntityChangeOperation, string>,
       allow: 'Allow',
       deny: 'Deny',
