@@ -81,8 +81,8 @@ function MessageEditor({ text: initialText, onCancel, onSend }: MessageEditorPro
 
 /**
  * Artemis's reaction to a message: its emoji in a small pill like its own bubbles (muted, padded
- * twice as wide as high), ringed in the panel's colour, over the bottom edge of the bubble, at its
- * start side. It pops in a beat after the bubble.
+ * twice as wide as high), ringed in the panel's colour. Its place is the bubble's: the caller
+ * hangs it over the bubble's bottom edge, at its start side. It pops in a beat after the bubble.
  */
 function ReactionBadge({ emoji, label }: { emoji: string; label: string }) {
   return (
@@ -91,7 +91,7 @@ function ReactionBadge({ emoji, label }: { emoji: string; label: string }) {
       aria-label={label}
       title={label}
       style={{ animationDelay: '250ms' }}
-      className="-translate-y-1/2 flex shrink-0 items-center justify-center rounded-full border-2 border-panel bg-muted px-2 py-1 text-sm leading-none motion-safe:animate-bubble-spring"
+      className="flex shrink-0 items-center justify-center rounded-full border-2 border-panel bg-muted px-2 py-1 text-sm leading-none motion-safe:animate-bubble-spring"
     >
       {emoji}
     </span>
@@ -206,15 +206,24 @@ export const PersonMessageView = memo(function PersonMessageView({
         (text || reaction) && (
           <div className="flex min-w-0 max-w-bubble flex-col items-end self-end">
             {text && (
-              <MessageMenu label={t.messageActions} actionsFor={actionsFor}>
-                <ChatBubble tabIndex={0} arriving={arriving} className="max-w-full">
-                  {text}
-                </ChatBubble>
-              </MessageMenu>
+              // The bubble's own box, so the reaction hangs on its bottom edge, not the column's.
+              <div className="relative max-w-full">
+                <MessageMenu label={t.messageActions} actionsFor={actionsFor}>
+                  <ChatBubble tabIndex={0} arriving={arriving} className="max-w-full">
+                    {text}
+                  </ChatBubble>
+                </MessageMenu>
+                {reaction && (
+                  // A third of the pill over the bubble's bottom edge, 12px in from its start side.
+                  <div className="absolute start-3 top-full -translate-y-2.5">
+                    <ReactionBadge emoji={reaction} label={t.reaction} />
+                  </div>
+                )}
+              </div>
             )}
             {/* The receipt row: always there under a message's text, of a fixed height. */}
             <div className="flex h-4 w-full min-w-0 items-start gap-2">
-              {reaction && <ReactionBadge emoji={reaction} label={t.reaction} />}
+              {reaction && !text && <ReactionBadge emoji={reaction} label={t.reaction} />}
               {seen && !cramped && <SeenCaption label={t.seen} />}
             </div>
             {/* A short message with a reaction has no room for both: "Seen" drops to its own line. */}

@@ -2,7 +2,7 @@
   "id": "artemis",
   "name": "Artemis",
   "description": "An assistant to talk with: it searches the web, runs code, draws pictures, reads and changes your workspace's data, and remembers you. Its main chat and side chats keep your conversations.",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "icon": "icon.svg",
   "format": 3,
   "platform": "0.9.3",

@@ -142,7 +142,7 @@ describe('an answer of Artemis', () => {
     );
   });
 
-  it('keeps "Seen" beside a reaction, unless the message is too short to hold both', () => {
+  it('hangs a reaction on the bubble itself, and keeps "Seen" apart, unless the message is too short to hold both', () => {
     const message = (text: string) =>
       ({
         id: 'question',
@@ -162,7 +162,10 @@ describe('an answer of Artemis', () => {
 
     const long = renderInClient(view('When do I water the roses?'));
     const longReaction = long.getByRole('img', { name: 'Reaction from Artemis' });
-    expect(long.getByText('Seen').parentElement).toBe(longReaction.parentElement);
+    const bubble = long.container.querySelector('[data-slot="chat-bubble"]');
+    // The reaction's box holds the bubble: it hangs over the bubble's edge, not the column's.
+    expect(longReaction.parentElement?.parentElement?.contains(bubble)).toBe(true);
+    expect(long.getByText('Seen').parentElement).not.toBe(longReaction.parentElement);
     long.unmount();
 
     const short = renderInClient(view('Ok'));
