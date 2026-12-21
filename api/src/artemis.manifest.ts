@@ -12,9 +12,9 @@ export const artemisManifest: AppManifestDeclaration = {
     "An assistant to talk with: it searches the web, runs code, draws pictures, reads and changes your workspace's data, and remembers you. Its main chat and side chats keep your conversations.",
   // Signing in needs the account (its name, its language). Conversations are Artemis's own: each
   // account's, never shared, so they are no entities. As the assistant, Artemis reads and changes
-  // the person's entities of every type (a change allowed by the person first when it asks), and
+  // the person's entities of every type (a change allowed by the person first when it asks), and sends emails (`*:send`, always allowed first), and
   // its page shows in every app's dock.
-  permissions: ['account:read', '*:read', '*:write'],
+  permissions: ['account:read', '*:read', '*:write', '*:send'],
   types: [],
   assistant: { embed: EMBED_PATH },
 };

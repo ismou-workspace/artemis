@@ -15,7 +15,7 @@ describe('Artemis', () => {
     expect(manifest.name).toBe('Artemis');
     // Listed in the app switcher: only apps that are not leave `listed` false.
     expect(manifest.listed).not.toBe(false);
-    expect(manifest.permissions).toEqual(['account:read', '*:read', '*:write']);
+    expect(manifest.permissions).toEqual(['account:read', '*:read', '*:write', '*:send']);
     expect(manifest.assistant).toEqual({ embed: '/embed' });
     expect(manifest.types).toEqual([]);
     expect(manifest.provides).toEqual({});

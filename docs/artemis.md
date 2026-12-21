@@ -4,7 +4,7 @@ Artemis answers with the model administrators choose among those their keys give
 
 ## What it declares
 
-Its manifest asks for `account:read` (signing in needs the account: its name, its language), and `*:read` and `*:write`: the entities of every type, as the person consents to them at sign-in (see the SDK's [Assistant](https://github.com/ismou-workspace/sdk/blob/main/docs/architecture/assistant.md)). It declares `assistant: { embed: '/embed' }`: the page every app's dock frames. Conversations, their files, preferences and memories are each account's own, never shared: they are no entities (`types: []`). Its files (attachments) lie on the core storage, as private files of the app.
+Its manifest asks for `account:read` (signing in needs the account: its name, its language), and `*:read`, `*:write` and `*:send` (sending emails): the entities of every type, as the person consents to them at sign-in (see the SDK's [Assistant](https://github.com/ismou-workspace/sdk/blob/main/docs/architecture/assistant.md)). It declares `assistant: { embed: '/embed' }`: the page every app's dock frames. Conversations, their files, preferences and memories are each account's own, never shared: they are no entities (`types: []`). Its files (attachments) lie on the core storage, as private files of the app.
 
 ## Conversations
 
