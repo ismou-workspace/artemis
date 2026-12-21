@@ -87,7 +87,14 @@ describe('promptTokensOf', () => {
         cache_creation_input_tokens: 3,
       } as never),
     ).toBe(213);
-    expect(promptTokensOf({ input_tokens: 10 } as never)).toBe(10);
+    expect(
+      promptTokensOf({
+        input_tokens: 10,
+        output_tokens: 1,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+      }),
+    ).toBe(10);
   });
 });
 

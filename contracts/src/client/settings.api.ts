@@ -4,6 +4,8 @@ import { z } from 'zod';
 import {
   ARTEMIS_API_PATHS,
   CapabilitiesSchema,
+  type ModelSelectionInput,
+  ModelSettingsSchema,
   type Service,
   type ServiceInput,
   ServiceSettingSchema,
@@ -11,6 +13,14 @@ import {
 
 export function fetchCapabilities(signal?: AbortSignal) {
   return fetchJson(ARTEMIS_API_PATHS.capabilities, CapabilitiesSchema, { signal });
+}
+
+export function fetchModelSettings(signal?: AbortSignal) {
+  return fetchJson(ARTEMIS_API_PATHS.models, ModelSettingsSchema, { signal });
+}
+
+export function saveModelSelection(input: ModelSelectionInput) {
+  return fetchJson(ARTEMIS_API_PATHS.models, ModelSettingsSchema, { method: 'PUT', body: input });
 }
 
 export function fetchServices(signal?: AbortSignal) {

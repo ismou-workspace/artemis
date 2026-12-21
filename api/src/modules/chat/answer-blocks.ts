@@ -1,10 +1,6 @@
-import type { APIError } from '@anthropic-ai/sdk';
-import type {
-  ContentBlock,
-  Message as MeliousMessage,
-  Usage,
-} from '@anthropic-ai/sdk/resources/messages';
+import type { ContentBlock } from '@anthropic-ai/sdk/resources/messages';
 import type { AnswerStep, BlockTime } from '../conversations/message-content';
+import type { AnswerMessage, AnswerUsage, ModelRequestError } from '../models/answer-stream';
 import { NO_RESULT } from './server-tool-results';
 
 /*
@@ -27,29 +23,26 @@ export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promi
   });
 }
 
-/** What Melious refused, as people are told it. */
-export function meliousError(error: APIError): string {
+/** What a provider refused, as people are told it. */
+export function modelError(error: ModelRequestError): string {
+  const { provider } = error;
   switch (error.status) {
     case 401:
     case 403:
-      return "Melious refused Artemis's key: an administrator checks it in Artemis's settings.";
+      return `${provider} refused Artemis's key: an administrator checks it in Artemis's settings.`;
     case 413:
-      return 'This conversation, with its files, is too large for Melious.';
+      return `This conversation, with its files, is too large for ${provider}.`;
     case 429:
     case 529:
-      return 'Melious is busy: try again in a moment.';
+      return `${provider} is busy: try again in a moment.`;
     default:
-      return `Melious could not answer (error ${error.status ?? 'unknown'}).`;
+      return `${provider} could not answer (error ${error.status ?? 'unknown'}).`;
   }
 }
 
 /** How long a request's prompt was, in tokens: what Melious read fresh, from its cache, and into it. */
-export function promptTokensOf(usage: Usage): number {
-  return (
-    usage.input_tokens +
-    (usage.cache_read_input_tokens ?? 0) +
-    (usage.cache_creation_input_tokens ?? 0)
-  );
+export function promptTokensOf(usage: AnswerUsage): number {
+  return usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens;
 }
 
 /** Blocks Melious wrote, each beside the time it was written (`times[i]` is `blocks[i]`'s). */
@@ -95,7 +88,7 @@ export function answerable({ blocks, times }: TimedBlocks): TimedBlocks {
 
 /** The blocks worth keeping of a request cut short: whole ones, and the text written so far. */
 export function keptBlocks(
-  message: MeliousMessage | undefined,
+  message: Pick<AnswerMessage, 'content'> | undefined,
   completed: ReadonlySet<number>,
   times: readonly (BlockTime | null)[],
 ): TimedBlocks {

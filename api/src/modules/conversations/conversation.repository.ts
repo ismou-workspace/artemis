@@ -11,6 +11,8 @@ export interface ConversationRecord {
   title: string | null;
   /** The account's main conversation, the one the assistant's page shows. */
   isMain: boolean;
+  /** Its model, `provider:id`; `null` before there were several providers (Melious's GLM). */
+  model: string | null;
   systemPrompt: string;
   /** The secret the system context is tagged with; `null` for a conversation started before it. */
   secret: string | null;
@@ -24,7 +26,7 @@ export interface ConversationRecord {
 
 export type NewConversation = Pick<
   ConversationRecord,
-  'id' | 'accountId' | 'isMain' | 'systemPrompt' | 'secret' | 'tools' | 'skills'
+  'id' | 'accountId' | 'isMain' | 'model' | 'systemPrompt' | 'secret' | 'tools' | 'skills'
 >;
 
 /** A conversation as listed: what its summary needs, its answer's state aside. */

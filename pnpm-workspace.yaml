@@ -13,6 +13,9 @@ catalog:
   "@ismou-workspace/tsconfig": ^0.5.0
   "@ismou-workspace/ui": ^0.9.3
   "@ismou-workspace/web-kit": ^0.5.5
+  "@ai-sdk/anthropic": 4.0.126
+  "@ai-sdk/mistral": 4.0.105
+  "@ai-sdk/openai": 4.0.142
   "@anthropic-ai/sdk": 1.17.0
   "@biomejs/biome": 2.6.9
   "@phosphor-icons/react": 2.1.10
@@ -57,3 +60,7 @@ minimumReleaseAgeExclude:
   - "tailwind-merge@3.7.3"
   - "@vitejs/plugin-react@6.3.1"
   - "vite@8.4.1"
+  - "@ai-sdk/anthropic@4.0.126"
+  - "@ai-sdk/mistral@4.0.105"
+  - "@ai-sdk/openai@4.0.142"
+  - "@ai-sdk/provider-utils@5.0.97"

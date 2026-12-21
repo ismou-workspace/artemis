@@ -5,6 +5,7 @@ import type {
   NewConversation,
 } from '../conversations/conversation.repository';
 import type { MeliousGateway } from '../melious/melious.gateway';
+import type { ModelCatalog } from '../models/model-catalog';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
 import { chatTools } from './chat-tools';
@@ -16,7 +17,8 @@ export type HostedTools = Parameters<typeof chatTools>[1];
 
 export interface ConversationStarterOptions {
   conversations: Pick<ConversationRepository, 'findMain' | 'create'>;
-  settings: Pick<ServiceSettingsService, 'capabilities' | 'get'>;
+  settings: Pick<ServiceSettingsService, 'capabilities' | 'find'>;
+  models: Pick<ModelCatalog, 'defaultRef' | 'nameOf'>;
   skills: Pick<SkillService, 'forConversation'>;
   melious: Pick<MeliousGateway, 'tools'>;
 }
@@ -29,6 +31,7 @@ export interface ConversationStarterOptions {
 export function createConversationStarter({
   conversations,
   settings,
+  models,
   skills,
   melious,
 }: ConversationStarterOptions) {
@@ -37,6 +40,7 @@ export function createConversationStarter({
     accountId: string,
     { id, isMain }: { id: string; isMain: boolean },
     hosted: HostedTools,
+    model: string,
   ): NewConversation {
     const { visuals, imageGeneration: images } = settings.capabilities();
     const secret = newSecret();
@@ -44,7 +48,8 @@ export function createConversationStarter({
       id,
       accountId,
       isMain,
-      systemPrompt: systemPromptFor({ secret, visuals, images }),
+      model,
+      systemPrompt: systemPromptFor({ secret, visuals, images, model: models.nameOf(model) }),
       secret,
       tools: chatTools({ images }, hosted),
       skills: skills.forConversation(accountId),
@@ -62,11 +67,13 @@ export function createConversationStarter({
     async ensureMain(accountId: string): Promise<ConversationRecord> {
       const existing = conversations.findMain(accountId);
       if (existing) return existing;
-      const hosted = await melious.tools(settings.get('melious').key);
+      const melious_ = settings.find('melious');
+      const hosted = melious_ ? await melious.tools(melious_.key) : [];
+      const model = await models.defaultRef('chat');
       const created = conversations.findMain(accountId);
       if (created) return created;
       return conversations.create(
-        newConversationFor(accountId, { id: randomUUID(), isMain: true }, hosted),
+        newConversationFor(accountId, { id: randomUUID(), isMain: true }, hosted, model),
       );
     },
   };

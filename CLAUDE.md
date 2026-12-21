@@ -1,6 +1,6 @@
 # Artemis
 
-An app of Ismou. An assistant to talk with: its main conversation with the person, and side conversations. It answers with GLM 5.3 Flash through Melious, uses Melious-hosted web search, page reading, code execution and audio transcription, follows locally stored skills, and remembers each person; it shows pictures and products (Brave Search) and draws pictures (OpenAI's GPT Image).
+An app of Ismou. An assistant to talk with: its main conversation with the person, and side conversations. It answers with the model administrators choose among their keys' (GLM 5.3 Flash through Melious, Mistral 5 Flash/Nano, GPT-5.6 Luna), uses Melious-hosted web search, page reading, code execution and audio transcription, follows locally stored skills, and remembers each person; it shows pictures and products (Brave Search) and draws pictures (OpenAI's GPT Image).
 
 - `api/`: its server (Hono, `@ismou-workspace/app-server`), which serves the built web client
 - `web/`: its web client (Vite, React, `@ismou-workspace/app-react`, `@ismou-workspace/ui`)
@@ -44,8 +44,8 @@ The workspace folder also has `scripts/status.sh` (every repository's state), `s
 - The search (`modules/search`, `GET /api/search`) finds conversations by title and messages through `message_search`, an FTS5 index the message repository keeps in sync (see `docs/artemis.md`).
 - A conversation keeps the system prompt, tools and skills it started with: change them for new conversations only. Each message keeps the system context it was sent with, so the persona, the memory profile and the entity types reach the next message only.
 - Tests reach no outside service: `createArtemisTest` (`api/test/support`) gives a fake Melious API, Brave, OpenAI, the web, the core storage and the core's entities (`fake-entity-core.ts`).
-- One model answers (`CHAT_MODEL`, GLM 5.3 Flash): a conversation keeps its model and prompt. Every answer is written at the same effort (`high`, `ANSWER_EFFORT`), chosen by nobody.
-- Chat uses Melious's Anthropic-compatible Messages wire protocol through the Anthropic SDK pointed at Melious's base URL; Artemis does not call Anthropic.
+- One model answers a conversation (`conversations.model`, `provider:id`): chosen by administrators for new conversations (`modules/models`: a `ModelProvider` class per provider, `ModelCatalog`), kept by each conversation with its prompt. Every answer is written at the highest reasoning, chosen by nobody.
+- The Vercel AI SDK is the adapter to every provider (`LanguageEngine`): conversations are stored as the Messages protocol's blocks, and the engine converts both ways. Melious is reached with `@ai-sdk/anthropic` on its base URL; Artemis does not call Anthropic.
 - Releasing: set the version in `ismou-app.json`, commit, then tag it (`v0.2.0`) and push the tag (see `README.md`). How a change crosses repositories, and what to check before publishing: the SDK's [releasing](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/releasing.md).
 - The GitHub remotes are SHA-256 repositories: a fresh clone is fine, but a repository created with `git init` must use `--object-format=sha256` to push there.
 
@@ -55,10 +55,11 @@ The outside services are set by administrators of the platform's apps (`ismou_ap
 
 | Service      | Setting | Without it                                       |
 | ------------ | ------- | ------------------------------------------------ |
-| Melious      | a key   | Artemis can't answer or transcribe dictation     |
+| Melious      | a key   | no GLM answers, hosted tools or dictation        |
+| Mistral AI   | a key   | no Mistral 5 answers                             |
 | Brave Search | a key   | no pictures, products found from their page only |
-| OpenAI       | a key   | no pictures drawn                                |
+| OpenAI       | a key   | no pictures drawn, no GPT-5.6 Luna answers       |
 
-When `MELIOUS_API_KEY`, `BRAVE_API_KEY` or `OPENAI_API_KEY` name a service not yet set, Artemis starts with it (`seed`): a deployment configured once, which administrators change afterwards. In development put them in `api/.env.local`, which git ignores. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
+When `MELIOUS_API_KEY`, `MISTRAL_API_KEY`, `BRAVE_API_KEY` or `OPENAI_API_KEY` name a service not yet set, Artemis starts with it (`seed`): a deployment configured once, which administrators change afterwards. In development put them in `api/.env.local`, which git ignores. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 
 Each person's memory, skills and conversations are theirs, in the tabs of Artemis › Settings (memory is always on).

@@ -20,7 +20,9 @@ export const conversations = sqliteTable(
     title: text(),
     /** The account's main conversation, the one the assistant's page shows: one per account. */
     isMain: integer({ mode: 'boolean' }).notNull().default(false),
-    /** What Melious is told before every message, written once when the conversation starts. */
+    /** Its model, `provider:id` (`ModelOption.ref`), kept from its start; `null` before there were several: Melious's GLM. */
+    model: text(),
+    /** What the model is told before every message, written once when the conversation starts. */
     systemPrompt: text().notNull(),
     /**
      * The random name of the tag its system context is written under (`<system_context_…>`), given

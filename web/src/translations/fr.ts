@@ -271,6 +271,17 @@ export const fr: Translation<ArtemisMessages> = {
       loadFailed: 'Le mode développeur n’a pas pu être chargé',
       saveFailed: 'Le mode développeur n’a pas pu être enregistré',
     },
+    models: {
+      title: 'Modèle',
+      description:
+        'Le modèle qui répond dans les nouvelles conversations, parmi ceux que donnent les clés ci-dessous. Une conversation garde le modèle avec lequel elle a commencé.',
+      loadFailed: 'Les modèles n’ont pas pu être chargés',
+      none: 'Aucun modèle pour l’instant : ajoutez une clé ci-dessous.',
+      saved: 'Modèle enregistré',
+      saveFailed: 'Le modèle n’a pas pu être enregistré',
+      price: (price: { currency: string; input: number; output: number }) =>
+        `${price.input} / ${price.output} ${price.currency} par million de tokens (entrée / sortie)`,
+    },
     services: {
       title: 'Services',
       description:
@@ -278,19 +289,23 @@ export const fr: Translation<ArtemisMessages> = {
       loadFailed: 'Les services n’ont pas pu être chargés',
       names: {
         melious: 'Melious',
+        mistral: 'Mistral AI',
         brave: 'Brave Search',
         openai: 'OpenAI',
       },
       descriptions: {
         melious:
-          'GLM 5.3 Flash répond, recherche sur le web, exécute du code et transcrit la voix. Artemis en a besoin pour fonctionner.',
+          'GLM 5.3 Flash répond, recherche sur le web, exécute du code et transcrit la voix.',
+        mistral: 'Mistral 5 Flash et Nano répondent.',
         brave:
           'La recherche d’images, pour qu’Artemis affiche des photos et des produits dans ses réponses. Jusqu’à trois clés sont utilisées à tour de rôle : l’erreur de crédit n’apparaît que lorsqu’elles sont toutes épuisées.',
         openai: 'La génération et la retouche d’images (GPT Image).',
       },
       removeDescriptions: {
         melious:
-          'Artemis ne pourra plus répondre ni transcrire la voix tant que Melious n’aura pas été reconfiguré.',
+          'Artemis ne pourra plus transcrire la voix, et les conversations qui utilisent un modèle Melious ne répondront plus, tant que Melious n’aura pas été reconfiguré.',
+        mistral:
+          'Les conversations qui utilisent un modèle Mistral ne répondront plus tant qu’il n’aura pas été reconfiguré.',
         brave: 'Les réponses n’afficheront plus d’images ni de produits.',
         openai: 'Artemis ne pourra plus générer d’images.',
       },

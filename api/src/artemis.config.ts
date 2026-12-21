@@ -31,6 +31,7 @@ const ArtemisEnvironmentSchema = z.object({
    * name one that is not set yet, Artemis starts with it (a deployment configured once).
    */
   MELIOUS_API_KEY: optionalText(),
+  MISTRAL_API_KEY: optionalText(),
   BRAVE_API_KEY: optionalText(),
   OPENAI_API_KEY: optionalText(),
   DATABASE_PATH: z.string().min(1).default('./data/artemis.db'),
@@ -53,6 +54,7 @@ export function loadArtemisConfig(environment = process.env) {
     /** The services Artemis starts with, when none is set yet. */
     serviceSeeds: {
       melious: variables.MELIOUS_API_KEY,
+      mistral: variables.MISTRAL_API_KEY,
       brave: variables.BRAVE_API_KEY,
       openai: variables.OPENAI_API_KEY,
     } satisfies ServiceSeeds,

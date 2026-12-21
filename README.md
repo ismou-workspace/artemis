@@ -1,10 +1,10 @@
 # Artemis
 
-An assistant to talk with: it answers with Melious's GLM 5.3 Flash, uses hosted web search and code execution, remembers each person, and transcribes dictation. An app of [Ismou](https://github.com/ismou-workspace/core): see [`docs/artemis.md`](docs/artemis.md), and the platform's documentation in [the SDK](https://github.com/ismou-workspace/sdk/tree/main/docs).
+An assistant to talk with: it answers with the model administrators choose (GLM 5.3 Flash, Mistral 5, GPT-5.6 Luna), uses hosted web search and code execution, remembers each person, and transcribes dictation. An app of [Ismou](https://github.com/ismou-workspace/core): see [`docs/artemis.md`](docs/artemis.md), and the platform's documentation in [the SDK](https://github.com/ismou-workspace/sdk/tree/main/docs).
 
 ## Install
 
-In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators set its outside services: Melious (needed for chat and dictation), Brave Search for pictures and products, and OpenAI to draw pictures.
+In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators set its outside services: a model provider's key (Melious, Mistral AI or OpenAI: at least one, to answer; Melious also gives dictation and the hosted tools), Brave Search for pictures and products, and OpenAI to draw pictures.
 
 ## Develop
 

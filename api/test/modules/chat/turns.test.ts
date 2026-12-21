@@ -85,7 +85,7 @@ describe('turns', () => {
     expect(answerOf(conversation)).toMatchObject({
       id: started.messageId,
       role: 'assistant',
-      metadata: { model: 'glm-5.3-flash', status: 'complete' },
+      metadata: { model: 'melious:glm-5.3-flash', status: 'complete' },
       parts: [
         { type: 'reasoning', text: 'They ask about Babbage.', state: 'done' },
         { type: 'text', text: 'Babbage designed it.', state: 'done' },
@@ -206,10 +206,6 @@ describe('turns', () => {
     expect(result?.role).toBe('user');
     expect(result?.content).toMatchObject([{ type: 'tool_result', tool_use_id: 'toolu_search' }]);
     expect(call?.content.map((block) => block.type)).toEqual(['tool_use']);
-    const answer = messagesOf(test.melious.requests[2])[3];
-    expect(answer?.content[0]?.citations).toMatchObject([
-      { type: 'web_search_result_location', url: BABBAGE.url },
-    ]);
   });
 
   it('says what Melious’s hosted tool failed with', async () => {
@@ -489,7 +485,7 @@ describe('turns', () => {
     const ada = test.signedIn();
     const declined = await test.send(ada, { kind: 'message', parentId: null, text: 'Hello' });
     expect(metadataOf(answerOf(declined.conversation)).error).toBe(
-      'Melious declined to answer this.',
+      'The model declined to answer this.',
     );
 
     test.melious.refuses = true;

@@ -1,10 +1,10 @@
 import { randomInt } from 'node:crypto';
 import type { Logger } from '@ismou-workspace/server-kit';
-import type { MeliousClient } from '../chat/melious.client';
-import { CHAT_MODEL } from '../chat/melious.client';
+import type { ModelTasks } from '../chat/model-tasks';
 import type { TurnRegistry } from '../chat/turn-registry';
 import type { MessageRecord, MessageRepository } from '../conversations/message.repository';
 import { createMessageTree } from '../conversations/message-tree';
+import { LEGACY_MODEL_REF } from '../models/model-catalog';
 import type { ChunkRecord, CompactionRepository } from './compaction.repository';
 import { renderMemoryBlock } from './compaction-block';
 import { ledgerOf } from './compaction-ledger';
@@ -42,7 +42,7 @@ const SHORT_ID_LENGTH = 5;
 export interface CompactionServiceOptions {
   chunks: CompactionRepository;
   messages: Pick<MessageRepository, 'listByConversation'>;
-  summarizer: Pick<MeliousClient, 'summarize'>;
+  summarizer: Pick<ModelTasks, 'summarize'>;
   /** The conversations' running turns: a conversation with one is not compacted. */
   turns: Pick<TurnRegistry, 'isRunning'>;
   logger: Logger;
@@ -179,7 +179,7 @@ export function createCompactionService({
     state: CompactionState,
     cut: readonly Turn[],
     firstTurn: number,
-    apiKey: string,
+    model: string | null,
   ): Promise<void> {
     const last = cut.at(-1);
     if (!last) return;
@@ -190,7 +190,7 @@ export function createCompactionService({
     let summary: Summary | undefined;
     let reason = '';
     for (let attempt = 0; attempt < SUMMARY_ATTEMPTS && !summary; attempt++) {
-      const reply = await summarizer.summarize(apiKey, {
+      const reply = await summarizer.summarize(model, {
         system: COMPACTOR_PROMPT,
         user,
         signal: AbortSignal.timeout(SUMMARY_TIMEOUT_MS),
@@ -217,7 +217,7 @@ export function createCompactionService({
       detailed: summary.detailed,
       keywords: summary.keywords,
       ledger: ledgerOf(cut, firstTurn),
-      model: CHAT_MODEL,
+      model: model ?? LEGACY_MODEL_REF,
       inputTokens,
       outputTokens,
     });
@@ -274,11 +274,12 @@ export function createCompactionService({
     schedule({
       conversationId,
       leafId,
-      apiKey,
+      model,
     }: {
       conversationId: string;
       leafId: string;
-      apiKey: string;
+      /** The conversation's model: it writes the summaries. */
+      model: string | null;
     }): void {
       if (running.has(conversationId) || turns.isRunning(conversationId)) return;
       if ((pausedUntil.get(conversationId) ?? 0) > now()) return;
@@ -288,7 +289,7 @@ export function createCompactionService({
       const cut = cutOf(kept);
       if (!cut) return;
       const firstTurn = fullTurnsOf(state.path.slice(0, state.keptFrom)).length + 1;
-      const job = compact(state, cut, firstTurn, apiKey)
+      const job = compact(state, cut, firstTurn, model)
         .catch((error: unknown) => recordFailure(conversationId, error))
         .finally(() => running.delete(conversationId));
       running.set(conversationId, job);

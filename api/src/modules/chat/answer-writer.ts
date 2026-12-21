@@ -1,9 +1,4 @@
-import { APIError, APIUserAbortError } from '@anthropic-ai/sdk';
-import type {
-  Message as MeliousMessage,
-  ToolResultBlockParam,
-  ToolUseBlock,
-} from '@anthropic-ai/sdk/resources/messages';
+import type { ToolResultBlockParam, ToolUseBlock } from '@anthropic-ai/sdk/resources/messages';
 import { TOOL_NAMES, type ToolResult } from '@ismou-workspace/artemis-contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
 import type {
@@ -28,6 +23,9 @@ import type { EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
 import type { MemoryService } from '../memory/memory.service';
+import type { AnswerMessage } from '../models/answer-stream';
+import { ModelRequestError } from '../models/answer-stream';
+import type { LanguageEngine } from '../models/language-engine';
 import type { OpenAiGateway } from '../openai/openai.gateway';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
@@ -36,7 +34,7 @@ import {
   deltaText,
   interruptedStep,
   keptBlocks,
-  meliousError,
+  modelError,
   promptTokensOf,
   type TimedBlocks,
   timedBlocks,
@@ -47,7 +45,6 @@ import { type CompactedHistory, historyFor } from './conversation-history';
 import type { ConversationNaming } from './conversation-naming';
 import type { EntityToolsOptions } from './entity-tool-runner';
 import type { LocalMessageFile } from './file-content';
-import type { MeliousClient } from './melious.client';
 import { createToolRunner, type ToolRunner } from './tool-runner';
 import { hasEntityTools, type Job, letsMeliousConfirm } from './turn-job';
 import type { TurnPreparation } from './turn-preparation';
@@ -134,7 +131,7 @@ export interface AnswerWriterOptions {
   skills: Pick<SkillService, 'usable'>;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   melious: Pick<MeliousGateway, 'executeTool'>;
-  meliousClient: MeliousClient;
+  engine: LanguageEngine;
   entities: EntityGateway;
   preparation: TurnPreparation;
   naming: ConversationNaming;
@@ -154,7 +151,7 @@ export function createAnswerWriter({
   skills,
   openai,
   melious,
-  meliousClient,
+  engine,
   entities,
   preparation,
   naming,
@@ -194,8 +191,8 @@ export function createAnswerWriter({
     parts: AssistantPart[],
     handle: TurnHandle,
     streaming: Streaming,
-  ): Promise<MeliousMessage> {
-    const { conversation, answer } = job;
+  ): Promise<AnswerMessage> {
+    const { conversation } = job;
     const { path } = view;
     const conversationFileIds = new Set(
       path.flatMap((message) =>
@@ -227,9 +224,9 @@ export function createAnswerWriter({
       estimateTokens(JSON.stringify(view.tools)) +
       estimateMessagesTokens(history);
     if (size > HARD_CEILING_TOKENS) throw new ContextLimitError(TOO_LONG);
-    const stream = meliousClient.stream(
-      job.apiKey,
-      { model: answer.model, system, tools: view.tools, messages: history },
+    const stream = engine.stream(
+      conversation.model,
+      { system, tools: view.tools, messages: history },
       handle.signal,
     );
     const { times, outputs } = streaming;
@@ -374,7 +371,7 @@ export function createAnswerWriter({
           settings,
           openai,
           melious,
-          meliousApiKey: job.apiKey,
+          meliousApiKey: job.meliousApiKey,
           tools: conversation.tools,
           accountId: conversation.accountId,
           conversationId: conversation.id,
@@ -410,7 +407,7 @@ export function createAnswerWriter({
           const step: AnswerStep = { blocks: message.content, results: [], outputs, times };
           if (message.stop_reason === 'refusal') {
             content.steps.push(step);
-            end = { status: 'failed', error: 'Melious declined to answer this.' };
+            end = { status: 'failed', error: 'The model declined to answer this.' };
             break;
           }
           if (message.stop_reason !== 'tool_use' || calls.length === 0) {
@@ -445,16 +442,16 @@ export function createAnswerWriter({
           ? interruptedStep(running, running)
           : streaming && interruptedStep(streaming.partial, { outputs: streaming.outputs });
         if (step) content.steps.push(step);
-        if (handle.signal.aborted || error instanceof APIUserAbortError) {
+        if (handle.signal.aborted) {
           end = { status: 'stopped', error: null };
         } else if (error instanceof ContextLimitError) {
           end = { status: 'failed', error: TOO_LONG };
-        } else if (error instanceof APIError) {
+        } else if (error instanceof ModelRequestError) {
           logger.warn(
             { err: error, conversationId: conversation.id },
-            'Melious refused a request.',
+            'A model provider refused a request.',
           );
-          end = { status: 'failed', error: meliousError(error) };
+          end = { status: 'failed', error: modelError(error) };
         } else {
           logger.error({ err: error, conversationId: conversation.id }, 'An answer failed.');
           end = { status: 'failed', error: 'Artemis failed to write the answer.' };

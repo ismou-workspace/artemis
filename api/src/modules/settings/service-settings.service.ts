@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   type Capabilities,
+  MODEL_PROVIDERS,
   SERVICE_KEY_LIMITS,
   SERVICES,
   type Service,
@@ -24,6 +25,7 @@ export type ServiceSeeds = Partial<Record<Service, string | undefined>>;
 /** The services' names, as the errors say them. */
 const SERVICE_NAMES: Readonly<Record<Service, string>> = {
   melious: 'Melious',
+  mistral: 'Mistral AI',
   brave: 'Brave Search',
   openai: 'OpenAI',
 };
@@ -89,7 +91,7 @@ export function createServiceSettingsService({ keys: repository }: ServiceSettin
     capabilities(): Capabilities {
       const set = (service: Service) => keysOf(service).length > 0;
       return {
-        assistant: set('melious'),
+        assistant: MODEL_PROVIDERS.some(set),
         visuals: set('brave'),
         dictation: set('melious'),
         imageGeneration: set('openai'),

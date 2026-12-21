@@ -4,6 +4,7 @@ import { Caption, ErrorAlert, SectionLabel, Skeleton, Stack } from '@ismou-works
 import { Navigate } from 'react-router';
 import { ARTEMIS_WEB_PATHS } from '../app.paths';
 import { DeveloperModeSection } from '../features/settings/developer-mode';
+import { ModelForm } from '../features/settings/model-form';
 import { ServiceForm } from '../features/settings/service-form';
 import { useMessages } from '../translations';
 
@@ -36,6 +37,7 @@ export function AdminSettingsPage() {
         <SectionLabel>{t.title}</SectionLabel>
         <Caption>{t.description}</Caption>
       </Stack>
+      <ModelForm />
       <ServiceForms />
       <DeveloperModeSection />
     </Stack>

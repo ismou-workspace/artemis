@@ -34,7 +34,10 @@ function fakeChunks() {
 function fakeSummarizer(text = summary) {
   return {
     summarize: vi.fn(
-      async (_apiKey: string, _request: { system: string; user: string; signal: AbortSignal }) => ({
+      async (
+        _model: string | null,
+        _request: { system: string; user: string; signal: AbortSignal },
+      ) => ({
         text,
         inputTokens: 10,
         outputTokens: 5,
@@ -56,7 +59,7 @@ function setup(messages: MessageRecord[], summarizer = fakeSummarizer(), running
 }
 
 const schedule = (service: ReturnType<typeof createCompactionService>, leafId: string) =>
-  service.schedule({ conversationId: CONVERSATION, leafId, apiKey: 'key' });
+  service.schedule({ conversationId: CONVERSATION, leafId, model: null });
 
 describe('scheduling a chunk', () => {
   it('does nothing below the trigger', async () => {

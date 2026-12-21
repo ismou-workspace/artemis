@@ -85,6 +85,8 @@ export const ARTEMIS_API_PATHS = {
   service: '/api/settings/services/:service',
   /** DELETE → `ServiceSetting`: one key of an outside service, by its id. */
   serviceKey: '/api/settings/services/:service/keys/:keyId',
+  /** GET → `ModelSettings`; PUT `ModelSelectionInput` → `ModelSettings`: the models the keys give, and the one that answers. Administrators only. */
+  models: '/api/settings/models',
   /** GET `?query=&count=` → `ImageResult[]`: pictures found on the web. */
   imageSearch: '/api/visuals/images',
   /** GET → a picture found on the web, served by Artemis (never fetched by the browser). */
@@ -111,7 +113,7 @@ export const ARTEMIS_TOPICS = {
 
 /** What Artemis can do, as administrators set it up: each outside service it reaches. */
 export const CapabilitiesSchema = z.object({
-  /** Melious is set: Artemis answers, searches the web, runs code and remembers. */
+  /** A language model's key is set (Melious, Mistral, OpenAI): Artemis answers and remembers. */
   assistant: z.boolean(),
   /** Brave Search is set: Artemis shows pictures and products. */
   visuals: z.boolean(),
@@ -545,7 +547,7 @@ export const MemoryFileInputSchema = z.object({
 export type MemoryFileInput = z.infer<typeof MemoryFileInputSchema>;
 
 /** The outside services Artemis reaches, each set by administrators with its key. */
-export const SERVICES = ['melious', 'brave', 'openai'] as const;
+export const SERVICES = ['melious', 'mistral', 'brave', 'openai'] as const;
 
 export const ServiceSchema = z.enum(SERVICES);
 
@@ -558,7 +560,12 @@ export const MIN_SERVICE_KEY_LENGTH = 8;
  * How many keys each outside service takes. Brave Search takes three: one with no credits left
  * hands over to the next, so the credit error only comes when all of them are spent.
  */
-export const SERVICE_KEY_LIMITS: Record<Service, number> = { melious: 1, brave: 3, openai: 1 };
+export const SERVICE_KEY_LIMITS: Record<Service, number> = {
+  melious: 1,
+  mistral: 1,
+  brave: 3,
+  openai: 1,
+};
 
 /** One key of an outside service, as administrators see it: its key never shows again, its end does. */
 export const ServiceKeySchema = z.object({
@@ -585,6 +592,58 @@ export const ServiceInputSchema = z.object({
 });
 
 export type ServiceInput = z.input<typeof ServiceInputSchema>;
+
+/** The outside services that run language models: each one's key gives its models. */
+export const MODEL_PROVIDERS = [
+  'melious',
+  'mistral',
+  'openai',
+] as const satisfies readonly Service[];
+
+export type ModelProviderId = (typeof MODEL_PROVIDERS)[number];
+
+/** What a model does for Artemis. */
+export const MODEL_ROLES = ['chat'] as const;
+
+export type ModelRole = (typeof MODEL_ROLES)[number];
+
+/** A model's prices per million tokens, as of `asOf` (`YYYY-MM-DD`): read from its provider when it lists them, else Artemis's record. */
+export const ModelPriceSchema = z.object({
+  currency: z.enum(['USD', 'EUR']),
+  input: z.number().nonnegative(),
+  output: z.number().nonnegative(),
+  cachedInput: z.number().nonnegative().nullable(),
+  asOf: z.string(),
+});
+
+export type ModelPrice = z.infer<typeof ModelPriceSchema>;
+
+/**
+ * A model an administrator can choose, named `provider:id` (`ref`). Conversations keep their ref;
+ * one without a provider (`glm-5.3-flash`, from before there were several) is Melious's.
+ */
+export const ModelOptionSchema = z.object({
+  ref: z.string(),
+  provider: z.enum(MODEL_PROVIDERS),
+  name: z.string(),
+  role: z.enum(MODEL_ROLES),
+  /** `null` when the provider publishes none and Artemis has none on record. */
+  price: ModelPriceSchema.nullable(),
+});
+
+export type ModelOption = z.infer<typeof ModelOptionSchema>;
+
+/** The models the keys set give, and the one chosen for each role (`null`: the first of its role). */
+export const ModelSettingsSchema = z.object({
+  models: z.array(ModelOptionSchema),
+  selected: z.object({ chat: z.string().nullable() }),
+});
+
+export type ModelSettings = z.infer<typeof ModelSettingsSchema>;
+
+export const ModelSelectionInputSchema = z.object({ chat: z.string().min(1).max(200) });
+
+export type ModelSelectionInput = z.infer<typeof ModelSelectionInputSchema>;
 
 /** The most pictures one image search gives. */
 export const MAX_IMAGE_RESULTS = 8;

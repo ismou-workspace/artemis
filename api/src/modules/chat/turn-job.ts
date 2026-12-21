@@ -22,7 +22,8 @@ export interface Asker {
 
 /** An answer to write, once its messages are saved. */
 export interface Job {
-  apiKey: string;
+  /** Melious's key, when one is set: its hosted tools need it. */
+  meliousApiKey: string | undefined;
   conversation: ConversationRecord;
   answer: AnswerRecord;
   person: PersonMessageRecord;

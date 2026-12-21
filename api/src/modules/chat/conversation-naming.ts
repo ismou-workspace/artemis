@@ -1,6 +1,6 @@
 import type { Logger } from '@ismou-workspace/server-kit';
 import type { ConversationRepository } from '../conversations/conversation.repository';
-import type { MeliousClient } from './melious.client';
+import type { ModelTasks } from './model-tasks';
 import type { Job } from './turn-job';
 import type { TurnHandle } from './turn-registry';
 
@@ -12,7 +12,7 @@ const FALLBACK_TITLE_LENGTH = 60;
 
 export interface ConversationNamingOptions {
   conversations: Pick<ConversationRepository, 'find' | 'update'>;
-  melious: Pick<MeliousClient, 'title'>;
+  tasks: Pick<ModelTasks, 'title'>;
   logger: Logger;
 }
 
@@ -22,7 +22,7 @@ export interface ConversationNamingOptions {
  */
 export function createConversationNaming({
   conversations,
-  melious,
+  tasks,
   logger,
 }: ConversationNamingOptions) {
   return {
@@ -34,13 +34,17 @@ export function createConversationNaming({
       const { text, attachments } = job.person.content;
       let title: string | undefined;
       if (text) {
-        title = await melious
-          .title(job.apiKey, text, AbortSignal.any([signal, AbortSignal.timeout(TITLE_TIMEOUT_MS)]))
+        title = await tasks
+          .title(
+            job.conversation.model,
+            text,
+            AbortSignal.any([signal, AbortSignal.timeout(TITLE_TIMEOUT_MS)]),
+          )
           .catch((error: unknown) => {
             if (!signal.aborted) {
               logger.warn(
                 { err: error, conversationId: job.conversation.id },
-                'Melious gave no title.',
+                'The model gave no title.',
               );
             }
             return undefined;

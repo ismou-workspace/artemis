@@ -639,9 +639,8 @@ describe('the assistant’s entities', () => {
       content: { type: string; text?: string; title?: string }[] | string;
       is_error?: boolean;
     }[];
-    expect(read?.content).toEqual([
-      expect.objectContaining({ type: 'text', text: expect.stringContaining('“notes.md”') }),
-    ]);
+    // The AI SDK gives a result of text alone as a string.
+    expect(read?.content).toEqual(expect.stringContaining('“notes.md”'));
     expect(unsupported?.is_error).toBe(true);
     expect(unsupported?.content).toContain("Melious can't read this file type directly");
   });

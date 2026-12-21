@@ -157,6 +157,24 @@ function createFakeMelious() {
 
   const fetch = (async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
+    if (url.pathname === '/v1/models') {
+      // With `include_meta`, Melious gives each model's prices, in euros per million tokens.
+      return Response.json({
+        data: [
+          {
+            id: 'glm-5.3-flash',
+            _meta: {
+              pricing: {
+                input_cost_per_million_eur: 0.5,
+                output_cost_per_million_eur: 1.5,
+                cache_read_cost_per_million_eur: 0.13,
+                currency: 'EUR',
+              },
+            },
+          },
+        ],
+      });
+    }
     if (url.pathname === '/v1/tools/openai') {
       return Response.json({
         data: [
@@ -252,6 +270,10 @@ function createFakeMelious() {
         usage: { input_tokens: 5, output_tokens: 3 },
       });
     }
+    // The AI SDK sends the system prompt as blocks: requests keep it as the text it is.
+    if (Array.isArray(body.system)) {
+      body.system = (body.system as { text: string }[]).map((block) => block.text).join('\n');
+    }
     state.requests.push(body);
     const message = state.script.shift() ?? { blocks: [{ type: 'text', text: 'Done.' }] };
     const encoder = new TextEncoder();
@@ -327,10 +349,18 @@ export interface WebPage {
   location?: string;
 }
 
+/** What Mistral is sent (its chat completions). */
+interface MistralBody {
+  model: string;
+  stream?: boolean;
+  messages: unknown[];
+}
+
 export interface ArtemisTestOptions {
   /** The services the environment names the keys of, set from the start. */
   services?: {
     melious?: boolean;
+    mistral?: boolean;
     brave?: boolean;
     openai?: boolean;
   };
@@ -382,6 +412,7 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
     CORE_URL,
     WEB_ROOT: 'missing-web-build',
     ...(services.melious && { MELIOUS_API_KEY: 'melious-test-key-1234' }),
+    ...(services.mistral && { MISTRAL_API_KEY: 'mistral-test-key-5678' }),
     ...(services.brave && { BRAVE_API_KEY: 'brave-test-key-9012' }),
     ...(services.openai && { OPENAI_API_KEY: 'sk-openai-test-key-7890' }),
   });
@@ -431,6 +462,8 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
     requests: [] as { url: string; authorization: string | null; body: FormData | unknown }[],
     fetch: (async (input, init) => {
       const url = String(input);
+      // The model list (`OpenAiProvider`): not a request for a picture.
+      if (url.endsWith('/v1/models')) return Response.json({ data: [{ id: 'gpt-5.6-luna' }] });
       const authorization = new Headers(init?.headers).get('authorization');
       const body =
         init?.body instanceof FormData ? init.body : JSON.parse(String(init?.body ?? 'null'));
@@ -444,6 +477,51 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
       return Response.json({
         data: [{ b64_json: Buffer.from(openai.picture).toString('base64') }],
       });
+    }) as typeof globalThis.fetch,
+  };
+
+  /** Mistral: it answers every request with `reply`, and keeps what it was sent. */
+  const mistral = {
+    reply: 'Bonjour.',
+    requests: [] as { url: string; authorization: string | null; body: MistralBody }[],
+    fetch: (async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.endsWith('/v1/models')) {
+        return Response.json({ data: [{ id: 'mistral-5-flash' }, { id: 'mistral-5-nano' }] });
+      }
+      const authorization = new Headers(init?.headers).get('authorization');
+      const body = JSON.parse(String(init?.body ?? 'null')) as MistralBody;
+      mistral.requests.push({ url, authorization, body });
+      const usage = { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 };
+      const base = { id: 'cmpl-1', object: 'chat.completion.chunk', model: body.model };
+      if (!body.stream) {
+        return Response.json({
+          ...base,
+          object: 'chat.completion',
+          created: 1,
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: mistral.reply },
+              finish_reason: 'stop',
+            },
+          ],
+          usage,
+        });
+      }
+      const frames = [
+        {
+          ...base,
+          choices: [
+            { index: 0, delta: { role: 'assistant', content: mistral.reply }, finish_reason: null },
+          ],
+        },
+        { ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage },
+      ];
+      return new Response(
+        `${frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('')}data: [DONE]\n\n`,
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
     }) as typeof globalThis.fetch,
   };
 
@@ -467,6 +545,7 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
     fetch: core.fetch,
     storage: memory.storage,
     meliousFetch: melious.fetch,
+    mistralFetch: mistral.fetch,
     braveFetch: brave.fetch,
     openaiFetch: openai.fetch,
     webFetch: web.fetch,
@@ -578,6 +657,7 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
     entities,
     database,
     melious: melious.state,
+    mistral,
     brave,
     openai,
     web,

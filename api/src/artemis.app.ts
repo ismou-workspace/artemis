@@ -15,7 +15,7 @@ import type { ArtemisConfig } from './artemis.config';
 import { artemisManifest, EMBED_PATHS } from './artemis.manifest';
 import type { ArtemisDatabase } from './database/artemis-database';
 import { createConversationStarter } from './modules/chat/conversation-starter';
-import { createMeliousClient } from './modules/chat/melious.client';
+import { createModelTasks } from './modules/chat/model-tasks';
 import { createTurnRoutes } from './modules/chat/turn.routes';
 import { createTurnService, INTERRUPTED_ANSWER_ERROR } from './modules/chat/turn.service';
 import { createTurnRegistry } from './modules/chat/turn-registry';
@@ -36,6 +36,13 @@ import { createMeliousGateway } from './modules/melious/melious.gateway';
 import { createMemoryRoutes } from './modules/memory/memory.routes';
 import { createMemoryService } from './modules/memory/memory.service';
 import { createMemoryFileRepository } from './modules/memory/memory-file.repository';
+import { createLanguageEngine } from './modules/models/language-engine';
+import { createModelRoutes } from './modules/models/model.routes';
+import { createModelCatalog } from './modules/models/model-catalog';
+import { createModelSelectionRepository } from './modules/models/model-selection.repository';
+import { MeliousProvider } from './modules/models/providers/melious.provider';
+import { MistralProvider } from './modules/models/providers/mistral.provider';
+import { OpenAiProvider } from './modules/models/providers/openai.provider';
 import { createOpenAiGateway } from './modules/openai/openai.gateway';
 import { createAccountPreferenceRepository } from './modules/preferences/account-preference.repository';
 import { createPreferencesRoutes } from './modules/preferences/preferences.routes';
@@ -72,6 +79,7 @@ export interface ArtemisAppOptions {
   storage?: Pick<CoreStorageClient, 'upload' | 'read' | 'delete'>;
   /** Outbound HTTP to Melious (tests). Defaults to the global `fetch`. */
   meliousFetch?: typeof globalThis.fetch;
+  mistralFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to Brave Search (tests). Defaults to the global `fetch`. */
   braveFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to OpenAI (tests). Defaults to the global `fetch`. */
@@ -114,6 +122,7 @@ export function createArtemisApp({
   fetch,
   storage,
   meliousFetch,
+  mistralFetch,
   braveFetch,
   openaiFetch,
   webFetch,
@@ -150,7 +159,17 @@ export function createArtemisApp({
     },
   });
 
-  const melious = createMeliousClient({ fetch: meliousFetch });
+  const models = createModelCatalog({
+    providers: [
+      new MeliousProvider(meliousFetch),
+      new MistralProvider(mistralFetch),
+      new OpenAiProvider(openaiFetch),
+    ],
+    settings: settingsService,
+    selections: createModelSelectionRepository(database),
+  });
+  const engine = createLanguageEngine({ models });
+  const tasks = createModelTasks({ engine });
   const meliousGateway = createMeliousGateway({ fetch: meliousFetch });
   const openai = createOpenAiGateway({ fetch: openaiFetch });
   const skillService = createSkillService({
@@ -159,6 +178,7 @@ export function createArtemisApp({
   const conversationStarter = createConversationStarter({
     conversations,
     settings: settingsService,
+    models,
     skills: skillService,
     melious: meliousGateway,
   });
@@ -168,10 +188,13 @@ export function createArtemisApp({
       if (!followed) conversations.update(conversationId, { unread: true });
       // Only a complete turn is compacted, once it is no longer running: a stopped or failed one
       // waits for the next full turn.
-      const apiKey = settingsService.find('melious')?.key;
-      if (status !== 'complete' || !apiKey) return;
+      if (status !== 'complete') return;
       try {
-        compaction.schedule({ conversationId, leafId: messageId, apiKey });
+        compaction.schedule({
+          conversationId,
+          leafId: messageId,
+          model: conversations.find(conversationId)?.model ?? null,
+        });
       } catch (error) {
         log.error({ err: error, conversationId }, 'Compaction could not be scheduled.');
       }
@@ -191,7 +214,7 @@ export function createArtemisApp({
   const compaction = createCompactionService({
     chunks: createCompactionRepository(database),
     messages,
-    summarizer: melious,
+    summarizer: tasks,
     turns,
     logger: log,
   });
@@ -212,7 +235,9 @@ export function createArtemisApp({
     memory: memoryService,
     skills: skillService,
     openai,
-    melious,
+    engine,
+    tasks,
+    models,
     meliousGateway,
     starter: conversationStarter,
     turns,
@@ -262,6 +287,7 @@ export function createArtemisApp({
         requirePermissions: platform.requirePermissions,
         requireAdministrator: platform.requireAdministrator,
       }),
+      createModelRoutes({ models, requireAdministrator: platform.requireAdministrator }),
       createPreferencesRoutes({
         preferencesService,
         requirePermissions: platform.requirePermissions,

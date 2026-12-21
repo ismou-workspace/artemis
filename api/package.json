@@ -13,6 +13,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "catalog:",
+    "@ai-sdk/mistral": "catalog:",
+    "@ai-sdk/openai": "catalog:",
     "@anthropic-ai/sdk": "catalog:",
     "@ismou-workspace/app-server": "catalog:",
     "@ismou-workspace/artemis-contracts": "workspace:^",

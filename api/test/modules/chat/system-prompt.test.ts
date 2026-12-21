@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { systemPromptFor } from '../../../src/modules/chat/system-prompt';
 
 const secret = '7f3a9c1e5b2d4f60';
-const options = { secret, visuals: true, images: true };
+const options = { secret, visuals: true, images: true, model: 'GLM 5.3 Flash' };
 
 describe('systemPromptFor', () => {
   it('tags the system context with the conversation secret, and fills every placeholder', () => {

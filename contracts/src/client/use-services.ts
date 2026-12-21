@@ -1,9 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Service, ServiceInput } from '../index.ts';
-import { fetchServices, removeService, removeServiceKey, saveService } from './settings.api.ts';
+import type { ModelSelectionInput, Service, ServiceInput } from '../index.ts';
+import {
+  fetchModelSettings,
+  fetchServices,
+  removeService,
+  removeServiceKey,
+  saveModelSelection,
+  saveService,
+} from './settings.api.ts';
 import { CAPABILITIES_QUERY_KEY } from './use-capabilities.ts';
 
 const SERVICES_QUERY_KEY = ['services'] as const;
+const MODELS_QUERY_KEY = ['models'] as const;
 
 /** The outside services Artemis reaches, as administrators see them (a key's end only). */
 export function useServices() {
@@ -13,12 +21,31 @@ export function useServices() {
   });
 }
 
+/** The models the keys give, and the one chosen: for administrators. */
+export function useModelSettings() {
+  return useQuery({
+    queryKey: MODELS_QUERY_KEY,
+    queryFn: ({ signal }) => fetchModelSettings(signal),
+  });
+}
+
+/** The model new conversations start with, chosen. */
+export function useSelectModel() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ModelSelectionInput) => saveModelSelection(input),
+    onSuccess: (settings) => queryClient.setQueryData(MODELS_QUERY_KEY, settings),
+  });
+}
+
 /** After a change, the services and what Artemis can do are read again. */
 function useRefresh() {
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: SERVICES_QUERY_KEY }),
+      // A key set or removed changes the models offered.
+      queryClient.invalidateQueries({ queryKey: MODELS_QUERY_KEY }),
       queryClient.invalidateQueries({ queryKey: CAPABILITIES_QUERY_KEY }),
     ]);
 }

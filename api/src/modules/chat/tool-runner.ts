@@ -52,7 +52,8 @@ export interface ToolRunnerOptions {
   settings: Pick<ServiceSettingsService, 'find'>;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   melious: Pick<MeliousGateway, 'executeTool'>;
-  meliousApiKey: string;
+  /** Melious's key, when one is set (its hosted tools need it). */
+  meliousApiKey: string | undefined;
   tools: readonly ChatTool[];
   accountId: string;
   conversationId: string;
@@ -135,6 +136,8 @@ export function createToolRunner({
   ): Promise<ToolOutcome | undefined> {
     const tool = tools.find((candidate) => candidate.name === name && candidate.meliousSlug);
     if (!tool?.meliousSlug) return undefined;
+    if (!meliousApiKey)
+      return failed("Melious's key is not set: an administrator sets it in Artemis's settings.");
     const response = await melious.executeTool(meliousApiKey, tool.meliousSlug, input, signal);
     if (!response.success)
       return failed(response.error ?? `Melious's ${tool.meliousSlug} tool failed.`);

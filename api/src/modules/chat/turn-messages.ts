@@ -21,9 +21,10 @@ import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
+import { LEGACY_MODEL_REF, type ModelCatalog } from '../models/model-catalog';
+import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { ConversationStarter, HostedTools } from './conversation-starter';
 import { attachmentModeOf } from './file-content';
-import { CHAT_MODEL } from './melious.client';
 import { type Asker, hasPageActions } from './turn-job';
 
 /** The longest snapshot of an attached entity's data, as JSON characters. */
@@ -66,6 +67,8 @@ export interface TurnMessagesOptions {
   messages: MessageRepository;
   files: Pick<ConversationFileService, 'attachable' | 'link' | 'keep' | 'freeName' | 'deleteByIds'>;
   melious: Pick<MeliousGateway, 'tools'>;
+  settings: Pick<ServiceSettingsService, 'find'>;
+  models: Pick<ModelCatalog, 'defaultRef'>;
   starter: ConversationStarter;
   /** The core's entities, for the person asking. */
   entities: EntityGateway;
@@ -87,6 +90,8 @@ export function createTurnMessages({
   messages,
   files,
   melious,
+  settings,
+  models,
   starter,
   entities,
 }: TurnMessagesOptions) {
@@ -95,12 +100,14 @@ export function createTurnMessages({
     target: TurnTarget,
     asker: Asker,
     hosted: HostedTools,
+    model: string,
   ): ConversationRecord {
     return conversations.create(
       starter.newConversationFor(
         asker.accountId,
         { id: target.conversationId, isMain: false },
         hosted,
+        model,
       ),
     );
   }
@@ -153,6 +160,7 @@ export function createTurnMessages({
     attachedEntities: readonly ReadEntity[],
     kept: readonly KeptEntityFile[],
     hosted: HostedTools,
+    model: string,
   ): SavedTurn {
     const record = claim(target);
     const tree = createMessageTree(record ? messages.listByConversation(record.id) : []);
@@ -166,7 +174,7 @@ export function createTurnMessages({
       const answer = messages.createAnswer({
         conversationId: record.id,
         parentId: person.id,
-        model: CHAT_MODEL,
+        model: record.model ?? LEGACY_MODEL_REF,
       });
       return { conversation: record, person, answer };
     }
@@ -178,7 +186,7 @@ export function createTurnMessages({
       });
     }
     const attached = files.attachable(asker.accountId, record?.id ?? null, input.fileIds);
-    const conversation = record ?? createConversation(target, asker, hosted);
+    const conversation = record ?? createConversation(target, asker, hosted, model);
     files.link(
       attached.map((file) => file.id),
       conversation.id,
@@ -220,7 +228,7 @@ export function createTurnMessages({
     const answer = messages.createAnswer({
       conversationId: conversation.id,
       parentId: person.id,
-      model: CHAT_MODEL,
+      model: conversation.model ?? LEGACY_MODEL_REF,
     });
     return { conversation, person, answer };
   }
@@ -325,13 +333,14 @@ export function createTurnMessages({
       target: TurnTarget,
       input: TurnInput,
       attachedEntities: readonly ReadEntity[],
-      apiKey: string,
     ): Promise<SavedTurn> {
       const kept: KeptEntityFile[] = [];
       try {
-        const hosted: HostedTools = target.record ? [] : await melious.tools(apiKey);
+        const key = target.record ? undefined : settings.find('melious')?.key;
+        const hosted: HostedTools = key ? await melious.tools(key) : [];
+        const model = target.record ? '' : await models.defaultRef('chat');
         await keepContent(asker, target.conversationId, attachedEntities, kept);
-        return writeTurn(asker, target, input, attachedEntities, kept, hosted);
+        return writeTurn(asker, target, input, attachedEntities, kept, hosted, model);
       } catch (error) {
         await files.deleteByIds(kept.map(({ file }) => file.id));
         throw error;

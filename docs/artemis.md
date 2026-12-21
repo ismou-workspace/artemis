@@ -1,6 +1,6 @@
 # Artemis
 
-Artemis answers with Melious's GLM 5.3 Flash. It uses Melious-hosted web search, page reading, code execution and audio transcription; remembers each person across conversations; shows pictures and products from Brave Search; and draws pictures with OpenAI. Skills are stored by Artemis. Each outside service it reaches (Melious, Brave Search, OpenAI) is set by administrators: its key stays in Artemis. Chat uses Melious's Anthropic-compatible Messages protocol as a client format only; Artemis does not call Anthropic APIs. It is the platform's assistant: it reads and changes the person's entities of every app through the core, and every other app shows it in a dock. It knows no other app by name.
+Artemis answers with the model administrators choose among those their keys give (GLM 5.3 Flash through Melious, Mistral 5 Flash and Nano, OpenAI's GPT-5.6 Luna). It uses Melious-hosted web search, page reading, code execution and audio transcription; remembers each person across conversations; shows pictures and products from Brave Search; and draws pictures with OpenAI. Skills are stored by Artemis. Each outside service it reaches (Melious, Mistral AI, Brave Search, OpenAI) is set by administrators: its key stays in Artemis. Chat uses Melious's Anthropic-compatible Messages protocol as a client format only; Artemis does not call Anthropic APIs. It is the platform's assistant: it reads and changes the person's entities of every app through the core, and every other app shows it in a dock. It knows no other app by name.
 
 ## What it declares
 
@@ -74,7 +74,11 @@ A conversation whose prompt passes 60,000 tokens (`COMPACTION.triggerTokens`, `c
 
 ## Model
 
-GLM 5.3 Flash (`CHAT_MODEL`) answers and names conversations. Artemis uses Melious's Anthropic-compatible Messages protocol, adaptive thinking, and the Anthropic SDK configured to send requests only to Melious. Every answer is written at the same effort, `high` (`ANSWER_EFFORT` in `api/src/modules/chat/melious.client.ts`, the middle of GLM 5.3 Flash's levels): nobody picks it.
+One model answers a conversation, names it and summarizes its compactions: the one chosen when the conversation started (`conversations.model`, `provider:id`; `null` before there were several providers is Melious's GLM 5.3 Flash). New conversations start with the model administrators chose (`GET`/`PUT` `ARTEMIS_API_PATHS.models`, kept in `model_selections`), among the models of the providers whose key is set; the model is told its name in the system prompt.
+
+Providers are classes (`api/src/modules/models`): each extends `ModelProvider` and says which models Artemis offers (`known`: names and, for a provider whose list gives none, a dated price), which of them a key reaches (`models`, from the provider's own list: Melious's with `include_meta` also gives each model's prices, in euros), and how to call one (`chat`, a model of the Vercel AI SDK). `ModelCatalog` joins them with the keys and the choice. `LanguageEngine` is the adapter: it turns the conversation, which Artemis stores as the blocks of the Messages protocol, into the AI SDK's messages, and each stream back into those blocks (`ModelStream`), so the answer writer does not know the provider. Every answer is written at the highest reasoning (`Thinking` `high`, which each provider maps: Melious's models get adaptive thinking at `high` effort); titles and summaries have none. Only models that sign their reasoning (Melious's) are given their earlier reasoning back. Old stored blocks of Melious's own server tools (`server_tool_use`) are not given to any model, and a citation is shown but not sent back.
+
+Adding a provider: a `ModelProvider` subclass in `models/providers`, its id in `MODEL_PROVIDERS` and `SERVICES` (contracts), its fetch in `createArtemisApp`.
 
 Each answer keeps how long the prompt of its latest request was (`promptTokens`, cached tokens included); past that size, a quiet note under the composer says so (`LongConversationNote`), which people dismiss for that conversation (their browser remembers).
 
@@ -184,13 +188,14 @@ People attach up to 10 files of 25 MB at most to a message (`POST /api/files`, `
 
 Artemis › Settings has a tab for the person's memory (Memory, opened first), one for their skills (Skills), one for their conversations (Conversations: deleting all of them, the main one included), and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the outside services (Administration: `ARTEMIS_API_PATHS.services`, kept in `service_keys`, one row per key). Its entry sits at the bottom of the sidebar, above the account. Each service takes its keys (`SERVICE_KEY_LIMITS`: Brave Search three, the others one): a key is added with `PUT ARTEMIS_API_PATHS.service` (for a one-key service it replaces the key), removed by its id with `DELETE ARTEMIS_API_PATHS.serviceKey`, and every key goes with `DELETE` on the service. Each key is kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters.
 
-| Service      | Makes Artemis                    |
-| ------------ | -------------------------------- |
-| Melious      | chat, hosted tools and dictation |
-| Brave Search | show pictures and products       |
-| OpenAI       | draw pictures                    |
+| Service      | Makes Artemis                               |
+| ------------ | ------------------------------------------- |
+| Melious      | answer with GLM, hosted tools and dictation |
+| Mistral AI   | answer with Mistral 5 Flash or Nano         |
+| Brave Search | show pictures and products                  |
+| OpenAI       | draw pictures, answer with GPT-5.6 Luna     |
 
-`GET /api/capabilities` says what works (`assistant`, `visuals`, `dictation`, `imageGeneration`); the web client offers only that. When `MELIOUS_API_KEY`, `BRAVE_API_KEY` or `OPENAI_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
+`GET /api/capabilities` says what works (`assistant`: any model's key is set; `visuals`, `dictation`, `imageGeneration`); the web client offers only that. Hosted tools exist only in conversations started with a Melious key. When `MELIOUS_API_KEY`, `MISTRAL_API_KEY`, `BRAVE_API_KEY` or `OPENAI_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 
 Developer mode is in the Administration tab, for administrators only, and off by default: it is the account's own setting (`Preferences.developerMode`). Turned on, the conversations show a separator after each compacted span, and its details from a right-click, and a ring beside the composer: how far the prompt is from its next compaction, hovered (or clicked) for its size, its share of the window, what the prompt is made of, and the compactions so far, with a button that lists every compacted span, each shown whole or as its short or detailed summary (`CompactionsDialog`, `compactions-dialog.tsx`) (`GET /api/conversations/:conversationId/compaction`, `compaction.routes.ts`: 403 unless the account is an administrator with developer mode on).
 

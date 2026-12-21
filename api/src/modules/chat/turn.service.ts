@@ -11,6 +11,8 @@ import type { EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
 import type { MemoryService } from '../memory/memory.service';
+import type { LanguageEngine } from '../models/language-engine';
+import type { ModelCatalog } from '../models/model-catalog';
 import type { OpenAiGateway } from '../openai/openai.gateway';
 import type { PreferencesService } from '../preferences/preferences.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
@@ -18,7 +20,7 @@ import type { SkillService } from '../skills/skill.service';
 import { createAnswerWriter } from './answer-writer';
 import { createConversationNaming } from './conversation-naming';
 import type { ConversationStarter } from './conversation-starter';
-import type { MeliousClient } from './melious.client';
+import type { ModelTasks } from './model-tasks';
 import type { Asker, Job } from './turn-job';
 import {
   createTurnMessages,
@@ -62,7 +64,9 @@ export interface TurnServiceOptions {
   skills: Pick<SkillService, 'forConversation' | 'usable'>;
   starter: ConversationStarter;
   openai: Pick<OpenAiGateway, 'drawImage'>;
-  melious: MeliousClient;
+  engine: LanguageEngine;
+  tasks: ModelTasks;
+  models: ModelCatalog;
   meliousGateway: Pick<MeliousGateway, 'tools' | 'executeTool'>;
   turns: TurnRegistry;
   /** The core's entities, for the person asking. */
@@ -80,10 +84,9 @@ export function createTurnService(options: TurnServiceOptions) {
   const { conversations, messages, turns, settings } = options;
   const turnMessages = createTurnMessages({ ...options, melious: options.meliousGateway });
   const preparation = createTurnPreparation(options);
-  const naming = createConversationNaming({ ...options, melious: options.melious });
+  const naming = createConversationNaming(options);
   const writer = createAnswerWriter({
     ...options,
-    meliousClient: options.melious,
     melious: options.meliousGateway,
     preparation,
     naming,
@@ -113,9 +116,10 @@ export function createTurnService(options: TurnServiceOptions) {
      * client chose.
      */
     async start(asker: Asker, conversationId: string, input: TurnInput): Promise<FollowableTurn> {
-      const apiKey = settings.get('melious').key;
       const target = targetOf(asker, conversationId, input);
       const { record } = target;
+      // A conversation keeps its model: its provider's key must still be set (503 otherwise).
+      if (record) options.models.resolve(record.model);
       if (record && turns.isRunning(record.id)) throw turnRunning();
 
       // Read before anything is saved: an entity out of reach refuses the message.
@@ -126,7 +130,6 @@ export function createTurnService(options: TurnServiceOptions) {
         target,
         input,
         attachedEntities,
-        apiKey,
       );
       const now = new Date();
       conversations.update(conversation.id, {
@@ -139,7 +142,7 @@ export function createTurnService(options: TurnServiceOptions) {
         now,
       );
       const job: Job = {
-        apiKey,
+        meliousApiKey: settings.find('melious')?.key,
         conversation,
         person,
         answer,

@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { VISUAL_LANGUAGES } from '@ismou-workspace/artemis-contracts';
-import { CHAT_MODEL_NAME } from './melious.client';
 
 /**
  * The prompts are Markdown with placeholders, in `prompts/`: the build copies the folder next to
@@ -20,6 +19,8 @@ export interface SystemPromptOptions {
   visuals: boolean;
   /** Whether pictures can be drawn (an OpenAI key): the image generation module. */
   images: boolean;
+  /** How people name the conversation's model: it is told which one it is. */
+  model: string;
 }
 
 /**
@@ -37,9 +38,9 @@ function fillPlaceholders(text: string, values: Record<string, string>): string 
  * What Melious is told before every message of a conversation, written once when it starts: the
  * base prompt, then the modules set up. Each part is a file, so nothing is conditional inside one.
  */
-export function systemPromptFor({ secret, visuals, images }: SystemPromptOptions): string {
+export function systemPromptFor({ secret, visuals, images, model }: SystemPromptOptions): string {
   const values = {
-    model: CHAT_MODEL_NAME,
+    model,
     'conversation.secret': secret,
     'visual.images': VISUAL_LANGUAGES.images,
     'visual.products': VISUAL_LANGUAGES.products,

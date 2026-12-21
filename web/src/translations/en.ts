@@ -276,6 +276,17 @@ export const en = {
       loadFailed: 'Developer mode could not be loaded',
       saveFailed: 'Developer mode could not be saved',
     },
+    models: {
+      title: 'Model',
+      description:
+        'The model that answers new conversations, among those the keys below give. A conversation keeps the model it started with.',
+      loadFailed: 'The models could not be loaded',
+      none: 'No model yet: set a key below.',
+      saved: 'Model saved',
+      saveFailed: 'The model could not be saved',
+      price: (price: { currency: string; input: number; output: number }) =>
+        `${price.input} / ${price.output} ${price.currency} per million tokens (in / out)`,
+    },
     services: {
       title: 'Services',
       description:
@@ -283,18 +294,21 @@ export const en = {
       loadFailed: 'The services could not be loaded',
       names: {
         melious: 'Melious',
+        mistral: 'Mistral AI',
         brave: 'Brave Search',
         openai: 'OpenAI',
       } satisfies Record<Service, string>,
       descriptions: {
-        melious:
-          'GLM 5.3 Flash answers, searches the web, runs code and transcribes speech. Artemis needs it to work at all.',
+        melious: 'GLM 5.3 Flash answers, searches the web, runs code and transcribes speech.',
+        mistral: 'Mistral 5 Flash and Nano answer.',
         brave:
           'Image search: Artemis shows pictures and products. Up to three keys are used in turn: the credit error comes only when all of them are spent.',
         openai: 'Pictures drawn and edited (GPT Image).',
       } satisfies Record<Service, string>,
       removeDescriptions: {
-        melious: 'Artemis stops answering and transcribing speech until Melious is set again.',
+        melious:
+          'Artemis stops transcribing speech, and conversations that use a Melious model stop answering, until Melious is set again.',
+        mistral: 'Conversations that use a Mistral model stop answering until it is set again.',
         brave: 'Answers stop showing pictures and products.',
         openai: 'Artemis stops drawing pictures.',
       } satisfies Record<Service, string>,

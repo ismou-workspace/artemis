@@ -61,8 +61,10 @@ export {
 export { fetchSearchResults } from './search.api.ts';
 export {
   fetchCapabilities,
+  fetchModelSettings,
   fetchServices,
   removeService,
+  saveModelSelection,
   saveService,
 } from './settings.api.ts';
 export {
@@ -142,9 +144,11 @@ export {
   useSearch,
 } from './use-search.ts';
 export {
+  useModelSettings,
   useRemoveService,
   useRemoveServiceKey,
   useSaveService,
+  useSelectModel,
   useServices,
 } from './use-services.ts';
 export {
