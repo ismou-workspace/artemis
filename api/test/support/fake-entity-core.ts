@@ -53,28 +53,37 @@ export const ITEM_TYPE: EntityTypeDefinition = defineEntityType({
   messages: { en: messagesOf('Item', 'Items'), fr: messagesOf('Élément', 'Éléments') },
 });
 
-/** A mailbox: sending from it writes and sends an email at once. */
-export const MAILBOX_TYPE: EntityTypeDefinition = defineEntityType({
-  id: 'mail.mailbox',
+/** What an outbox's operations take: plain words, the provider fills the rest. */
+const WordsInput = z.object({
+  to: z.array(z.string()).describe('Who it goes to.'),
+  subject: z.string(),
+  text: z.string(),
+});
+
+/** An outbox: it writes drafts and sends messages through operations of its own (`send` is a permission). */
+export const OUTBOX_TYPE: EntityTypeDefinition = defineEntityType({
+  id: 'post.outbox',
   version: 1,
   parent: null,
   titleFields: ['address'],
   data: z.object({ address: z.string() }),
   permissions: { read: null, write: 'read', send: 'write', share: 'send' },
-  operations: { list: 'read', read: 'read', create: 'write', send: 'send' },
-  messages: { en: messagesOf('Mailbox', 'Mailboxes'), fr: messagesOf('Boîte mail', 'Boîtes mail') },
-});
-
-/** An email, in a mailbox: Mail takes a draft as a form, and fills the rest. */
-export const EMAIL_TYPE: EntityTypeDefinition = defineEntityType({
-  id: 'mail.email',
-  version: 1,
-  parent: 'mail.mailbox',
-  titleFields: ['subject'],
-  data: z.object({ subject: z.string(), from: z.string() }),
-  permissions: { read: null, write: 'read', send: 'write', share: 'send' },
-  operations: { list: 'read', read: 'read', create: 'write', send: 'send' },
-  messages: { en: messagesOf('Email', 'Emails'), fr: messagesOf('E-mail', 'E-mails') },
+  operations: {
+    list: 'read',
+    read: 'read',
+    create: 'write',
+    'write-draft': 'write',
+    'send-message': 'send',
+    peek: 'read',
+  },
+  inputs: { 'write-draft': WordsInput, 'send-message': WordsInput },
+  messages: {
+    en: {
+      ...messagesOf('Outbox', 'Outboxes'),
+      operations: { 'write-draft': 'Save a draft', 'send-message': 'Send a message' },
+    },
+    fr: messagesOf('Boîte d’envoi', 'Boîtes d’envoi'),
+  },
 });
 
 const providerOf = (id: string, name: string, type: EntityTypeDefinition): EntityTypeProvider => ({
@@ -101,12 +110,11 @@ export interface EntityCall {
  */
 export function createFakeEntityCore() {
   const state = {
-    types: [EVENT_TYPE, ITEM_TYPE, MAILBOX_TYPE, EMAIL_TYPE],
+    types: [EVENT_TYPE, ITEM_TYPE, OUTBOX_TYPE],
     providers: [
       { type: EVENT_TYPE.id, provider: providerOf('calendar', 'Calendar', EVENT_TYPE) },
       { type: ITEM_TYPE.id, provider: providerOf('drive', 'Drive', ITEM_TYPE) },
-      { type: MAILBOX_TYPE.id, provider: providerOf('mail', 'Mail', MAILBOX_TYPE) },
-      { type: EMAIL_TYPE.id, provider: providerOf('mail', 'Mail', EMAIL_TYPE) },
+      { type: OUTBOX_TYPE.id, provider: providerOf('post', 'Post', OUTBOX_TYPE) },
     ],
     entities: [] as Entity[],
     /** A file entity's bytes, by its id. */
@@ -138,13 +146,9 @@ export function createFakeEntityCore() {
   const routes = new Hono()
     .use(async (context, next) => {
       const url = new URL(context.req.url);
-      const contentType = context.req.header('content-type') ?? '';
-      // A form's draft is read as Mail reads it: its `draft` part, as JSON.
-      const body = contentType.includes('json')
+      const body = context.req.header('content-type')?.includes('json')
         ? await context.req.raw.clone().json()
-        : contentType.includes('multipart')
-          ? { draft: JSON.parse(String((await context.req.raw.clone().formData()).get('draft'))) }
-          : undefined;
+        : undefined;
       state.calls.push({
         method: context.req.method,
         path: url.pathname,
@@ -200,15 +204,12 @@ export function createFakeEntityCore() {
       state.entities = state.entities.filter((each) => each !== entity);
       return context.body(null, 204);
     })
-    .post(CORE_API_PATHS.entityOperation, async (context) => {
-      const sent = state.calls.at(-1)?.body as { at?: string | null } | undefined;
-      return context.json(
-        sent?.at ? { id: 'email-9', state: 'scheduled' } : { id: 'email-9', state: 'sent' },
-      );
+    .post(CORE_API_PATHS.entityOperation, (context) => {
+      const { operation } = context.req.param();
+      return context.json({ done: operation });
     })
     .post(CORE_API_PATHS.providerEntities, async (context) => {
       const { type, providerId } = context.req.param();
-      const form = context.req.header('content-type')?.includes('multipart');
       const entity: Entity = {
         type,
         providerId,
@@ -218,9 +219,7 @@ export function createFakeEntityCore() {
         url: null,
         createdAt: null,
         updatedAt: null,
-        data: form
-          ? ((state.calls.at(-1)?.body ?? {}) as { draft?: unknown }).draft
-          : await context.req.json(),
+        data: await context.req.json(),
         access: { permissions: ['read', 'write', 'share'], via: null },
       };
       state.entities.push(entity);

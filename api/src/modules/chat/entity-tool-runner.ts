@@ -12,12 +12,12 @@ import {
 import {
   AssistantValueSchema,
   type Entity,
-  type EntityPointer,
   type EntityResult,
   type EntityTypeDefinition,
   entityFileOf,
   entityTitleOf,
   type ProviderSummary,
+  READ_PERMISSION,
   typePermission,
 } from '@ismou-workspace/contracts';
 import type { AttachmentMode } from '../conversations/message-content';
@@ -28,8 +28,6 @@ import {
   type DeleteEntityInput,
   DeleteEntityInputSchema,
   DescribeEntityTypeInputSchema,
-  type DraftEmailInput,
-  DraftEmailInputSchema,
   type FindEntitiesInput,
   FindEntitiesInputSchema,
   type PageActionInput,
@@ -38,19 +36,12 @@ import {
   ReadEntityFileInputSchema,
   type ReadEntityInput,
   ReadEntityInputSchema,
-  type SendEmailInput,
-  SendEmailInputSchema,
+  type RunEntityOperationInput,
+  RunEntityOperationInputSchema,
   type UpdateEntityInput,
   UpdateEntityInputSchema,
 } from './entity-tools';
 import { asText } from './file-content';
-import {
-  draftFormOf,
-  MAIL_EMAIL_TYPE,
-  MAIL_MAILBOX_TYPE,
-  MAIL_SEND_OPERATION,
-  type MailWords,
-} from './mail-draft';
 import { type ToolHandler, withInput } from './tool-input';
 import { failed, succeeded, type ToolOutcome } from './tool-outcome';
 import type { WaitRequest } from './turn-registry';
@@ -408,6 +399,15 @@ export function createEntityTools({
           .map(([operation]) => operation),
         granted: Object.keys(type.permissions).filter(holds),
         files: type.file !== undefined,
+        // What `run_entity_operation` runs: each with its label and the JSON Schema of its input.
+        runnable: Object.entries(type.inputs ?? {})
+          .filter(([operation]) => holds(type.operations[operation] ?? ''))
+          .map(([operation, input]) => ({
+            operation,
+            label: messages?.operations[operation],
+            needs: type.operations[operation],
+            input,
+          })),
         providers: providersOfType.map(({ provider }) => ({
           id: provider.id,
           name: provider.name,
@@ -443,107 +443,54 @@ export function createEntityTools({
   }
 
   /**
-   * The mailbox an email goes through, read for its address (the sender), and the email type its
-   * provider keeps (a draft is one). A failure is what Melious tells the person.
+   * One of a type's own operations that takes input, run as the provider serves it: the type's
+   * `inputs` say what each takes, so Artemis knows nothing of the type. A `read` one is made at
+   * once; `write` follows the other changes; anything above (sending, sharing) is always allowed
+   * by the person first.
    */
-  async function mailboxOf(
-    mailbox: { providerId: string; ownerId: string; id: string },
-    via: EntityPointer | null,
-  ) {
-    const type = await typeOf(MAIL_EMAIL_TYPE);
-    if (!type) return { failure: noType(MAIL_EMAIL_TYPE) } as const;
+  async function runOperation(
+    input: RunEntityOperationInput,
+    toolUseId: string,
+  ): Promise<ToolOutcome> {
+    const { ref, operation } = input;
+    const type = await typeOf(ref.type);
+    if (!type) return noType(ref.type);
+    const permission = type.operations[operation];
+    if (permission === undefined || type.inputs?.[operation] === undefined) {
+      const runnable = Object.keys(type.inputs ?? {}).filter((name) => name in type.operations);
+      return failed(
+        `\`${type.id}\` has no operation \`${operation}\` to run this way. Those it has: ${runnable.join(', ') || 'none'} (\`describe_entity_type\`).`,
+      );
+    }
+    if (!granted.includes(typePermission(type.id, permission))) {
+      return failed(
+        `The person didn't allow you \`${permission}\` on \`${type.id}\`, which \`${operation}\` needs: tell them to allow it to Artemis.`,
+      );
+    }
     const provider = (await providersOnce()).find(
-      (entry) => entry.type === type.id && entry.provider.id === mailbox.providerId,
+      (entry) => entry.type === type.id && entry.provider.id === ref.providerId,
     );
     if (!provider) {
-      return {
-        failure: failed(
-          `\`${mailbox.providerId}\` keeps no emails: use a mailbox from \`find_entities\`.`,
-        ),
-      } as const;
+      return failed(
+        `\`${ref.providerId}\` doesn't provide \`${type.id}\`: use a ref from \`find_entities\`.`,
+      );
     }
-    const read = await gateway.read(session, { type: MAIL_MAILBOX_TYPE, ...mailbox }, via);
-    const address = (read.entity.data as { address?: unknown }).address;
-    if (typeof address !== 'string') {
-      return { failure: failed('This is not a mailbox: use one from `find_entities`.') } as const;
+    if (permission !== READ_PERMISSION) {
+      // Only `write` follows what Melious says: what needs more is never done unasked.
+      const allowed = await consent(permission === 'write' ? input.confirm : true, toolUseId, {
+        operation: 'operate',
+        type: type.id,
+        typeNames: typeNamesOf(type),
+        title: type.messages.en?.operations[operation] ?? operation,
+        providerName: provider.provider.name,
+        fields: changedFields({}, input.input),
+      });
+      if (allowed.refused) return allowed.refused;
+      const done = await gateway.operate(session, ref, operation, input.input, input.via);
+      return succeeded(`${allowed.note}Done. The provider answered: ${asData(done)}`);
     }
-    return { type, provider, address } as const;
-  }
-
-  const wordsFields = (from: string, words: MailWords): ChangedField[] => [
-    { name: 'from', after: from },
-    ...(words.to.length > 0 ? [{ name: 'to', after: words.to.join(', ') }] : []),
-    ...(words.cc.length > 0 ? [{ name: 'cc', after: words.cc.join(', ') }] : []),
-    ...(words.bcc.length > 0 ? [{ name: 'bcc', after: words.bcc.join(', ') }] : []),
-    { name: 'subject', after: words.subject },
-    { name: 'body', after: words.body.length > 600 ? `${words.body.slice(0, 600)}…` : words.body },
-  ];
-
-  async function draftEmail(input: DraftEmailInput, toolUseId: string): Promise<ToolOutcome> {
-    const mail = await mailboxOf(input.mailbox, input.via);
-    if (mail.failure) return mail.failure;
-    const allowed = await consent(input.confirm, toolUseId, {
-      operation: 'create',
-      type: mail.type.id,
-      typeNames: typeNamesOf(mail.type),
-      title: input.subject,
-      providerName: mail.provider.provider.name,
-      fields: wordsFields(mail.address, input),
-    });
-    if (allowed.refused) return allowed.refused;
-    const created = await gateway.createForm(
-      session,
-      { type: mail.type.id, providerId: input.mailbox.providerId },
-      draftFormOf(mail.address, input),
-      { ownerId: input.mailbox.ownerId, id: input.mailbox.id },
-      input.via,
-    );
-    return resultOutcome(`${allowed.note}Draft saved, not sent.`, created, mail.type);
-  }
-
-  async function sendEmail(input: SendEmailInput, toolUseId: string): Promise<ToolOutcome> {
-    if (!input.draft && input.to.length + input.cc.length + input.bcc.length === 0) {
-      return failed('An email needs a recipient: give `to`, or the `draft` to send.');
-    }
-    const mail = await mailboxOf(input.mailbox, input.via);
-    if (mail.failure) return mail.failure;
-    // Never at once: a sent email cannot be taken back, so the person allows it, whatever Melious says.
-    const allowed = await consent(true, toolUseId, {
-      operation: 'send',
-      type: mail.type.id,
-      typeNames: typeNamesOf(mail.type),
-      title: input.draft ? 'a saved draft' : input.subject,
-      providerName: mail.provider.provider.name,
-      fields: input.draft
-        ? [
-            { name: 'from', after: mail.address },
-            { name: 'draft', after: input.draft },
-            ...(input.at ? [{ name: 'at', after: input.at }] : []),
-          ]
-        : wordsFields(mail.address, input),
-    });
-    if (allowed.refused) return allowed.refused;
-    const sent = input.draft
-      ? await gateway.operate(
-          session,
-          {
-            type: mail.type.id,
-            providerId: input.mailbox.providerId,
-            ownerId: input.mailbox.ownerId,
-            id: input.draft,
-          },
-          MAIL_SEND_OPERATION,
-          { at: input.at },
-          input.via,
-        )
-      : await gateway.operate(
-          session,
-          { type: MAIL_MAILBOX_TYPE, ...input.mailbox },
-          MAIL_SEND_OPERATION,
-          draftFormOf(mail.address, input),
-          input.via,
-        );
-    return succeeded(`${allowed.note}Mail answered: ${asData(sent)}`);
+    const done = await gateway.operate(session, ref, operation, input.input, input.via);
+    return succeeded(asData(done));
   }
 
   async function update({ ref, via, data, confirm }: UpdateEntityInput, toolUseId: string) {
@@ -630,8 +577,10 @@ export function createEntityTools({
     [TOOL_NAMES.createEntity]: withInput(CreateEntityInputSchema, reaching(create)),
     [TOOL_NAMES.updateEntity]: withInput(UpdateEntityInputSchema, reaching(update)),
     [TOOL_NAMES.deleteEntity]: withInput(DeleteEntityInputSchema, reaching(remove)),
-    [TOOL_NAMES.draftEmail]: withInput(DraftEmailInputSchema, reaching(draftEmail)),
-    [TOOL_NAMES.sendEmail]: withInput(SendEmailInputSchema, reaching(sendEmail)),
+    [TOOL_NAMES.runEntityOperation]: withInput(
+      RunEntityOperationInputSchema,
+      reaching(runOperation),
+    ),
     [TOOL_NAMES.pageAction]: withInput(PageActionInputSchema, (input, _signal, toolUseId) =>
       pageAction(input, toolUseId),
     ),

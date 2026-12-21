@@ -143,27 +143,15 @@ export function createEntityGateway({ core }: EntityGatewayOptions) {
       return json(session, path, EntityResultSchema, jsonBody('POST', data));
     },
 
-    /** Creates an entity from a form, for the providers taking one (a draft with its files). */
-    createForm(
-      session: AppSession,
-      { type, providerId }: Pick<EntityRef, 'type' | 'providerId'>,
-      form: FormData,
-      parent: { ownerId: string; id: string } | null,
-      via: EntityPointer | null,
-    ): Promise<EntityResult> {
-      const path = withParams(fillPath(CORE_API_PATHS.providerEntities, { type, providerId }), {
-        ...viaParam(via),
-        [ENTITY_PARAMS.parent]: parent ? formatOwnedId(parent) : undefined,
-      });
-      return json(session, path, EntityResultSchema, { method: 'POST', body: form });
-    },
-
-    /** Runs an operation of the entity (POST): a form, or JSON; the provider's answer, parsed. */
+    /**
+     * Runs an own operation of an entity (a POST of JSON) and gives what the provider answers:
+     * JSON, or `null` when it answers nothing.
+     */
     async operate(
       session: AppSession,
       ref: EntityRef,
       operation: string,
-      body: FormData | Record<string, unknown>,
+      input: Record<string, unknown>,
       via: EntityPointer | null,
     ): Promise<unknown> {
       const path = withParams(
@@ -176,11 +164,7 @@ export function createEntityGateway({ core }: EntityGatewayOptions) {
         }),
         viaParam(via),
       );
-      const response = await send(
-        session,
-        path,
-        body instanceof FormData ? { method: 'POST', body } : jsonBody('POST', body),
-      );
+      const response = await send(session, path, jsonBody('POST', input));
       return response.json().catch(() => null);
     },
 

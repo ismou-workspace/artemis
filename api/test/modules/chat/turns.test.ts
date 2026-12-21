@@ -121,8 +121,7 @@ describe('turns', () => {
       TOOL_NAMES.createEntity,
       TOOL_NAMES.updateEntity,
       TOOL_NAMES.deleteEntity,
-      TOOL_NAMES.draftEmail,
-      TOOL_NAMES.sendEmail,
+      TOOL_NAMES.runEntityOperation,
       TOOL_NAMES.pageAction,
     ]);
     const [first] = messagesOf(request);

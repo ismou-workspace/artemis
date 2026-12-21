@@ -236,9 +236,8 @@ export const TOOL_NAMES = {
   createEntity: 'create_entity',
   updateEntity: 'update_entity',
   deleteEntity: 'delete_entity',
-  /** Mail: a draft saved, and an email sent (always allowed by the person first). */
-  draftEmail: 'draft_email',
-  sendEmail: 'send_email',
+  /** One of a type's own operations taking input (writing an email): allowed first by the person unless it only needs `write`. */
+  runEntityOperation: 'run_entity_operation',
   /** An action of the page the person writes from (the assistant's dock): run by that page. */
   pageAction: 'page_action',
   /** Finds earlier summaries of a conversation whose earlier turns were compacted. */
@@ -257,7 +256,7 @@ export const CONFIRMATION_TIMEOUT_MS = 10 * 60 * 1000;
 /** How long a page action waits for its page: past it, the page is taken as gone. */
 export const PAGE_ACTION_TIMEOUT_MS = 30 * 1000;
 
-export const ENTITY_CHANGE_OPERATIONS = ['create', 'update', 'delete', 'send'] as const;
+export const ENTITY_CHANGE_OPERATIONS = ['create', 'update', 'delete', 'operate'] as const;
 
 export type EntityChangeOperation = (typeof ENTITY_CHANGE_OPERATIONS)[number];
 

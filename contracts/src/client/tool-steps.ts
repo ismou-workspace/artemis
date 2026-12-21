@@ -46,6 +46,7 @@ const ENTITY_TOOLS: ReadonlySet<string> = new Set([
   TOOL_NAMES.createEntity,
   TOOL_NAMES.updateEntity,
   TOOL_NAMES.deleteEntity,
+  TOOL_NAMES.runEntityOperation,
 ]);
 
 /** Whether some step reaches the person's entities: their types are then read for its titles. */
@@ -139,10 +140,11 @@ export function describeToolStep(
       return { icon: 'type', title: t.describedType(plural(inputType(part))) };
     case TOOL_NAMES.createEntity:
       return { icon: 'create', title: t.createdEntity(plural(inputType(part))) };
-    case TOOL_NAMES.draftEmail:
-      return { icon: 'create', title: t.draftedEmail };
-    case TOOL_NAMES.sendEmail:
-      return { icon: 'create', title: t.sentEmail };
+    case TOOL_NAMES.runEntityOperation:
+      return {
+        icon: 'update',
+        title: t.ranOperation(inputText(part, 'operation'), plural(inputType(part))),
+      };
     case TOOL_NAMES.updateEntity:
       return { icon: 'update', title: t.updatedEntity(plural(inputType(part))) };
     case TOOL_NAMES.deleteEntity:

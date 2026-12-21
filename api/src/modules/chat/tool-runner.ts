@@ -34,8 +34,7 @@ const ENTITY_TOOL_NAMES: ReadonlySet<string> = new Set([
   TOOL_NAMES.createEntity,
   TOOL_NAMES.updateEntity,
   TOOL_NAMES.deleteEntity,
-  TOOL_NAMES.draftEmail,
-  TOOL_NAMES.sendEmail,
+  TOOL_NAMES.runEntityOperation,
   TOOL_NAMES.pageAction,
 ]);
 

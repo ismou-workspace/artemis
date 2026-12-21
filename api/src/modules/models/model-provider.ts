@@ -38,6 +38,11 @@ export abstract class ModelProvider {
   protected abstract readonly known: readonly KnownModel[];
 
   protected readonly fetch: typeof globalThis.fetch;
+  /** What the provider's list said for a key, kept for `LIST_TTL_MS`: it is read on the way to a first message. */
+  private readonly listed = new Map<
+    string,
+    { at: number; list: Promise<Map<string, Record<string, unknown>> | undefined> }
+  >();
 
   constructor(fetch: typeof globalThis.fetch = globalThis.fetch) {
     this.fetch = fetch;
@@ -85,7 +90,22 @@ export abstract class ModelProvider {
     return null;
   }
 
-  private async reachable(
+  private reachable(
+    apiKey: string,
+    signal?: AbortSignal,
+  ): Promise<Map<string, Record<string, unknown>> | undefined> {
+    const kept = this.listed.get(apiKey);
+    if (kept && Date.now() - kept.at < LIST_TTL_MS) return kept.list;
+    // A read that failed is tried again soon; a caller's abort must not spoil it for the others.
+    const list = this.readList(apiKey, signal);
+    this.listed.set(apiKey, { at: Date.now(), list });
+    list.then((read) => {
+      if (read === undefined) this.listed.delete(apiKey);
+    });
+    return list;
+  }
+
+  private async readList(
     apiKey: string,
     signal?: AbortSignal,
   ): Promise<Map<string, Record<string, unknown>> | undefined> {
@@ -107,6 +127,9 @@ export abstract class ModelProvider {
     }
   }
 }
+
+/** How long a provider's list of models is kept. */
+const LIST_TTL_MS = 5 * 60 * 1000;
 
 /** How much a model reasons before it writes. */
 export type Thinking = 'high' | 'none';

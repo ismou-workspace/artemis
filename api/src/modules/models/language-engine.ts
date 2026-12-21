@@ -39,7 +39,7 @@ function stopReasonOf(finish: string, raw: string | undefined): AnswerStopReason
 }
 
 /** The blocks of a message, written as the AI SDK's parts of the request come. */
-class ModelStream implements AnswerStream {
+export class ModelStream implements AnswerStream {
   private readonly blocks: ContentBlock[] = [];
   private readonly open = new Map<string, number>();
   private readonly events: AsyncGenerator<AnswerEvent, void>;
@@ -51,13 +51,22 @@ class ModelStream implements AnswerStream {
     cache_creation_input_tokens: 0,
   };
   private done = false;
+  /** A block whose end is held back: the next one may be its continuation (see `merge`). */
+  private pendingStop: number | undefined;
 
   private readonly provider: string;
   private readonly signal: AbortSignal;
+  /**
+   * Some providers close and reopen a text or reasoning block at each switch of what they say (Mistral,
+   * OpenAI's summaries): they are one block here, so the client draws one, not a row of fragments.
+   * Not when reasoning is signed (Anthropic's): each block is checked as it came.
+   */
+  private readonly merge: boolean;
 
-  constructor(parts: Parts, provider: string, signal: AbortSignal) {
+  constructor(parts: Parts, provider: string, signal: AbortSignal, merge: boolean) {
     this.provider = provider;
     this.signal = signal;
+    this.merge = merge;
     this.events = this.read(parts);
   }
 
@@ -85,21 +94,53 @@ class ModelStream implements AnswerStream {
   private async *read(parts: Parts): AsyncGenerator<AnswerEvent, void> {
     try {
       for await (const part of parts) yield* this.handle(part);
+      yield* this.settle();
     } catch (error) {
       throw ModelRequestError.of(this.provider, error) ?? error;
     }
     this.done = true;
   }
 
+  /** Ends the block held open, unless `part` goes on with it. */
+  private *settle(part?: TextStreamPart<ToolSet>): Generator<AnswerEvent> {
+    const index = this.pendingStop;
+    if (index === undefined) return;
+    const type = this.blocks[index]?.type;
+    const goesOn =
+      (part?.type === 'text-start' && type === 'text') ||
+      (part?.type === 'reasoning-start' && type === 'thinking');
+    if (goesOn) return;
+    this.pendingStop = undefined;
+    yield { type: 'content_block_stop', index };
+  }
+
+  /** A block ends now, or once the next part shows it doesn't go on. */
+  private *end(index: number): Generator<AnswerEvent> {
+    if (this.merge) this.pendingStop = index;
+    else yield { type: 'content_block_stop', index };
+  }
+
+  /** Takes up the block held open as the one a start goes on with, if it does. */
+  private resume(key: string): boolean {
+    if (this.pendingStop === undefined) return false;
+    this.open.set(key, this.pendingStop);
+    this.pendingStop = undefined;
+    return true;
+  }
+
   private *handle(part: TextStreamPart<ToolSet>): Generator<AnswerEvent> {
+    yield* this.settle(part);
     switch (part.type) {
       case 'text-start':
-        yield this.start(`text:${part.id}`, { type: 'text', text: '', citations: null });
+        if (!this.resume(`text:${part.id}`)) {
+          yield this.start(`text:${part.id}`, { type: 'text', text: '', citations: null });
+        }
         break;
       case 'text-delta': {
         const index = this.open.get(`text:${part.id}`);
         const block = index === undefined ? undefined : this.blocks[index];
-        if (index === undefined || block?.type !== 'text') break;
+        // An empty delta changes nothing: it would only draw the message again.
+        if (index === undefined || block?.type !== 'text' || part.text === '') break;
         block.text += part.text;
         yield {
           type: 'content_block_delta',
@@ -109,7 +150,13 @@ class ModelStream implements AnswerStream {
         break;
       }
       case 'reasoning-start':
-        yield this.start(`reasoning:${part.id}`, { type: 'thinking', thinking: '', signature: '' });
+        if (!this.resume(`reasoning:${part.id}`)) {
+          yield this.start(`reasoning:${part.id}`, {
+            type: 'thinking',
+            thinking: '',
+            signature: '',
+          });
+        }
         break;
       case 'reasoning-delta':
       case 'reasoning-end': {
@@ -120,6 +167,8 @@ class ModelStream implements AnswerStream {
         if (typeof anthropic?.signature === 'string') block.signature = anthropic.signature;
         if (part.type === 'reasoning-delta') {
           block.thinking += part.text;
+          // The signature comes as an empty delta: nothing to show, so nothing to draw again.
+          if (part.text === '') break;
           yield {
             type: 'content_block_delta',
             index,
@@ -129,13 +178,13 @@ class ModelStream implements AnswerStream {
           if (typeof anthropic?.redactedData === 'string') {
             this.blocks[index] = { type: 'redacted_thinking', data: anthropic.redactedData };
           }
-          yield { type: 'content_block_stop', index };
+          yield* this.end(index);
         }
         break;
       }
       case 'text-end': {
         const index = this.open.get(`text:${part.id}`);
-        if (index !== undefined) yield { type: 'content_block_stop', index };
+        if (index !== undefined) yield* this.end(index);
         break;
       }
       case 'tool-input-start':
@@ -241,7 +290,12 @@ export function createLanguageEngine({ models }: { models: ModelCatalog }) {
         abortSignal: signal,
         ...model.provider.thinking('high'),
       });
-      return new ModelStream(result.fullStream, model.provider.name, signal);
+      return new ModelStream(
+        result.fullStream,
+        model.provider.name,
+        signal,
+        !model.provider.signsReasoning,
+      );
     },
 
     /** A short text answer with no reasoning and no tools: titles, summaries. */

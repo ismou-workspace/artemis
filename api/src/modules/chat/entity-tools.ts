@@ -118,63 +118,25 @@ export const DeleteEntityInputSchema = z.object({
 
 export type DeleteEntityInput = z.output<typeof DeleteEntityInputSchema>;
 
-/** The words of an email: Mail fills everything else (sender, dates, ids, folders, threading). */
-const MailWordsShape = {
-  to: z.array(z.email()).max(100).default([]).describe('The addresses it goes to.'),
-  cc: z.array(z.email()).max(100).default([]),
-  bcc: z.array(z.email()).max(100).default([]),
-  subject: z.string().max(1000).default(''),
-  body: z
-    .string()
-    .max(100_000)
-    .default('')
-    .describe('Plain text: a blank line starts a paragraph. Not Markdown, not HTML.'),
-  replyTo: z
-    .string()
-    .min(1)
-    .max(500)
-    .nullable()
-    .default(null)
-    .describe('The id of an email of the same mailbox it answers; null for a new conversation.'),
-};
-
-/** The mailbox an email is written in, as `find_entities` gave it (`mail.mailbox`). */
-const MailboxRefSchema = z.object({
-  providerId: z.string().min(1).max(100),
-  ownerId: z.string().min(1).max(100),
-  id: z.string().min(1).max(500),
-});
-
-export const DraftEmailInputSchema = z.object({
-  mailbox: MailboxRefSchema,
+/**
+ * One of a type's own operations that takes input (`describe_entity_type` lists them with the JSON
+ * Schema of what each takes): the provider fills what nobody should type.
+ */
+export const RunEntityOperationInputSchema = z.object({
+  ref: RefSchema,
   via: ViaSchema,
-  ...MailWordsShape,
+  operation: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,39}$/)
+    .describe('The operation, as `describe_entity_type` names it.'),
+  input: z
+    .record(z.string(), z.unknown())
+    .default({})
+    .describe('What it takes: the JSON Schema `describe_entity_type` gives for it.'),
   confirm: ConfirmSchema,
 });
 
-export type DraftEmailInput = z.output<typeof DraftEmailInputSchema>;
-
-export const SendEmailInputSchema = z.object({
-  mailbox: MailboxRefSchema,
-  via: ViaSchema,
-  draft: z
-    .string()
-    .min(1)
-    .max(500)
-    .nullable()
-    .default(null)
-    .describe(
-      'The id of a draft of this mailbox to send as it is saved (its words below are then ignored); null to write and send an email at once.',
-    ),
-  at: z.iso
-    .datetime({ offset: true })
-    .nullable()
-    .default(null)
-    .describe('A saved draft only: when to send it (ISO 8601); null sends it now.'),
-  ...MailWordsShape,
-});
-
-export type SendEmailInput = z.output<typeof SendEmailInputSchema>;
+export type RunEntityOperationInput = z.output<typeof RunEntityOperationInputSchema>;
 
 export const PageActionInputSchema = z.object({
   action: PageActionNameSchema.describe('An action of the <page> block.'),
@@ -224,7 +186,7 @@ export function entityTools(): Tool[] {
     ),
     artemisTool(
       TOOL_NAMES.createEntity,
-      `Creates an entity of a type at one of its providers. Emails are not created here: write them with \`draft_email\` and \`send_email\`.${CONFIRMED}`,
+      `Creates an entity of a type at one of its providers. A type written through its own operations (an email) is not created here: see \`describe_entity_type\` and \`run_entity_operation\`.${CONFIRMED}`,
       CreateEntityInputSchema,
     ),
     artemisTool(
@@ -234,14 +196,9 @@ export function entityTools(): Tool[] {
     ),
     artemisTool(TOOL_NAMES.deleteEntity, `Deletes an entity.${CONFIRMED}`, DeleteEntityInputSchema),
     artemisTool(
-      TOOL_NAMES.draftEmail,
-      `Saves an email draft in one of the person's mailboxes (\`mail.mailbox\`, from \`find_entities\`): only its words, Mail fills the rest. Nothing is sent.${CONFIRMED}`,
-      DraftEmailInputSchema,
-    ),
-    artemisTool(
-      TOOL_NAMES.sendEmail,
-      'Sends an email from one of the person’s mailboxes: either one written now (to, subject, body), or a saved draft (`draft`, maybe later with `at`). A sent email cannot be taken back: the person always allows it first, on their screen, whatever `confirm` says, so call it without asking in text, then say what was done (or not).',
-      SendEmailInputSchema,
+      TOOL_NAMES.runEntityOperation,
+      `Runs one of a type's own operations that takes input (those \`describe_entity_type\` lists, with what each takes): writing an email, sending a draft... What it does is its own: one that needs more than the person's \`write\` (sending, say) is always allowed by them first, on their screen, whatever \`confirm\` says.${CONFIRMED}`,
+      RunEntityOperationInputSchema,
     ),
     artemisTool(
       TOOL_NAMES.pageAction,

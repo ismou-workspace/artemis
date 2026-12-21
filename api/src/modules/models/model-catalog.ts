@@ -71,6 +71,13 @@ export function createModelCatalog({ providers, settings, selections }: ModelCat
 
   /** The model of a role: the one chosen if its key still stands, else the first the keys give. */
   async function defaultRef(role: ModelRole, signal?: AbortSignal): Promise<string> {
+    // The one chosen, whose key stands: no need to ask any provider what it lists.
+    const selected = selections.find(role);
+    if (selected) {
+      const { provider, modelId } = parse(selected);
+      const known = provider.nameOf(modelId) !== modelId;
+      if (known && settings.find(provider.id)) return refOf(provider.id, modelId);
+    }
     const available = (await options(signal)).filter((option) => option.role === role);
     const chosen = selections.find(role);
     const found = available.find((option) => option.ref === chosen) ?? available[0];
