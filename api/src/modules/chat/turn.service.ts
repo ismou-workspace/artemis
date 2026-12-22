@@ -21,6 +21,7 @@ import type { SkillService } from '../skills/skill.service';
 import type { WebService } from '../web/web.service';
 import { createAnswerWriter } from './answer-writer';
 import { createConversationNaming } from './conversation-naming';
+import { createConversationSetup } from './conversation-setup';
 import type { ConversationStarter } from './conversation-starter';
 import type { ModelTasks } from './model-tasks';
 import type { Asker, Job } from './turn-job';
@@ -65,7 +66,7 @@ export interface TurnServiceOptions {
   memory: Pick<MemoryService, 'current'>;
   sandbox: Pick<SandboxService, 'of'>;
   web: WebService;
-  skills: Pick<SkillService, 'forConversation' | 'usable'>;
+  skills: Pick<SkillService, 'enabled'>;
   starter: ConversationStarter;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   engine: LanguageEngine;
@@ -89,11 +90,13 @@ export function createTurnService(options: TurnServiceOptions) {
   const turnMessages = createTurnMessages(options);
   const preparation = createTurnPreparation(options);
   const naming = createConversationNaming(options);
+  const setupOf = createConversationSetup(options);
   const writer = createAnswerWriter({
     ...options,
     melious: options.meliousGateway,
     preparation,
     naming,
+    setupOf,
   });
 
   /**

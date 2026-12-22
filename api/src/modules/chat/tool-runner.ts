@@ -24,19 +24,6 @@ import { type ToolHandler, withInput } from './tool-input';
 import { failed, succeeded, type ToolOutcome } from './tool-outcome';
 import { createWebToolHandlers } from './web-tools';
 
-/** The tools reaching the person's entities and page: only conversations that have them. */
-const ENTITY_TOOL_NAMES: ReadonlySet<string> = new Set([
-  TOOL_NAMES.findEntities,
-  TOOL_NAMES.readEntity,
-  TOOL_NAMES.readEntityFile,
-  TOOL_NAMES.describeEntityType,
-  TOOL_NAMES.createEntity,
-  TOOL_NAMES.updateEntity,
-  TOOL_NAMES.deleteEntity,
-  TOOL_NAMES.runEntityOperation,
-  TOOL_NAMES.pageAction,
-]);
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -201,11 +188,6 @@ export function createToolRunner({
           if (signal.aborted) throw error;
           return failed(errorMessage(error));
         }
-      }
-      if (!handler && ENTITY_TOOL_NAMES.has(name)) {
-        return failed(
-          'This conversation can’t reach the person’s other apps (it started without them): nothing was done. Tell them to ask in a new conversation.',
-        );
       }
       if (!handler) return failed(`There is no tool named ${name}.`);
       try {

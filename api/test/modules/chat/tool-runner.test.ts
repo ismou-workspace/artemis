@@ -80,15 +80,6 @@ describe('the tool runner', () => {
     );
   });
 
-  it('says a conversation started without the entity tools cannot reach them', async () => {
-    const { runner } = runnerOf();
-
-    const outcome = await runner.run(TOOL_NAMES.findEntities, {}, signal, 'call-1');
-
-    expect(outcome.isError).toBe(true);
-    expect(outcome.content).toContain('started without them');
-  });
-
   it('names a tool it does not have', async () => {
     const { runner } = runnerOf();
 

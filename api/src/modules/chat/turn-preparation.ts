@@ -1,7 +1,4 @@
-import type {
-  ConversationRecord,
-  ConversationRepository,
-} from '../conversations/conversation.repository';
+import type { ConversationRecord } from '../conversations/conversation.repository';
 import type { MessageRepository, PersonMessageRecord } from '../conversations/message.repository';
 import type { Attachment, PersonContent } from '../conversations/message-content';
 import { createMessageTree } from '../conversations/message-tree';
@@ -9,10 +6,11 @@ import { EntityCallError, type EntityGateway } from '../entities/entity.gateway'
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
 import { type SandboxService, uploadTo } from '../sandbox/sandbox.service';
+import type { ConversationSetup } from './conversation-setup';
 import { type EntityTypeEntry, entityTypeEntries, pageEntry } from './entity-context';
 import { asText, attachmentModeOf, type LocalMessageFile } from './file-content';
-import { newSecret, systemContextFor } from './system-context';
-import { hasEntityTools, hasPageActions, hasSandbox, type Job } from './turn-job';
+import { systemContextFor } from './system-context';
+import type { Job } from './turn-job';
 
 /** A file read from Artemis storage. */
 interface GivenFile extends LocalMessageFile {
@@ -21,7 +19,6 @@ interface GivenFile extends LocalMessageFile {
 
 export interface TurnPreparationOptions {
   messages: Pick<MessageRepository, 'updatePerson' | 'listByConversation'>;
-  conversations: Pick<ConversationRepository, 'update'>;
   files: Pick<ConversationFileService, 'findMany' | 'content' | 'keep' | 'freeName'>;
   memory: Pick<MemoryService, 'current'>;
   sandbox: Pick<SandboxService, 'of'>;
@@ -47,22 +44,19 @@ function earlierPersons(
  */
 export function createTurnPreparation({
   messages,
-  conversations,
   files,
   memory,
   sandbox,
   entities,
 }: TurnPreparationOptions) {
-  /** The person's memory, in a conversation that has their computer. */
-  const memoryOf = ({ conversation }: Job, signal?: AbortSignal) =>
-    hasSandbox(conversation) ? memory.current(conversation.accountId, signal) : undefined;
+  /** The person's memory, when they have a computer. */
+  const memoryOf = ({ conversation }: Job, setup: ConversationSetup, signal?: AbortSignal) =>
+    setup.sandbox ? memory.current(conversation.accountId, signal) : undefined;
 
   /**
-   * The entity types the person reaches, as the conversation has them: `undefined` without entity
-   * tools, `'unavailable'` when the core does not answer.
+   * The entity types the person reaches: `'unavailable'` when the core does not answer.
    */
-  async function entityTypesOf(job: Job): Promise<EntityTypeEntry[] | 'unavailable' | undefined> {
-    if (!hasEntityTools(job.conversation)) return undefined;
+  async function entityTypesOf(job: Job): Promise<EntityTypeEntry[] | 'unavailable'> {
     const { session, granted } = job.asker;
     return Promise.all([entities.types(session), entities.providers(session)])
       .then(([types, providers]) => entityTypeEntries(types, providers, granted))
@@ -77,9 +71,9 @@ export function createTurnPreparation({
      * Writes the file descriptors and context once. Attachments remain in Artemis's own storage,
      * with a copy on the person's computer.
      */
-    async prepare(job: Job, signal: AbortSignal): Promise<PersonContent> {
+    async prepare(job: Job, setup: ConversationSetup, signal: AbortSignal): Promise<PersonContent> {
       const { person, conversation } = job;
-      const computer = hasSandbox(conversation) ? sandbox.of(conversation.accountId) : undefined;
+      const computer = setup.sandbox ? sandbox.of(conversation.accountId) : undefined;
       const found = new Map(
         files
           .findMany(person.content.attachments.map((attachment) => attachment.fileId))
@@ -99,22 +93,18 @@ export function createTurnPreparation({
         });
       }
 
-      // Legacy conversations have no secret yet: the first message after the change gives one.
-      const secret = conversation.secret ?? newSecret();
-      if (!conversation.secret) conversations.update(conversation.id, { secret });
-
       const earlier = earlierPersons(messages, conversation, person);
       const { context, sent } = systemContextFor({
-        secret,
+        secret: setup.secret,
         now: new Date(),
         user: {
           name: job.asker.name,
           email: job.asker.email,
           administrator: job.asker.administrator,
         },
-        memory: await memoryOf(job, signal),
+        memory: await memoryOf(job, setup, signal),
         entityTypes: await entityTypesOf(job),
-        page: job.page && pageEntry(job.page, hasPageActions(conversation)),
+        page: job.page && pageEntry(job.page),
         previous: {
           sent: earlier[0]?.content.sent,
           memoryText: earlier
@@ -137,17 +127,16 @@ export function createTurnPreparation({
      * earlier one. It is what the first message sent after a compaction is given, since the
      * messages its diffs refer to are no longer sent. Nothing is stored.
      */
-    async fullContextOf(job: Job): Promise<string> {
-      const { conversation } = job;
+    async fullContextOf(job: Job, setup: ConversationSetup): Promise<string> {
       const { context } = systemContextFor({
-        secret: conversation.secret ?? newSecret(),
+        secret: setup.secret,
         now: new Date(),
         user: {
           name: job.asker.name,
           email: job.asker.email,
           administrator: job.asker.administrator,
         },
-        memory: await memoryOf(job),
+        memory: await memoryOf(job, setup),
         entityTypes: await entityTypesOf(job),
         page: undefined,
         previous: { sent: undefined, memoryText: undefined },

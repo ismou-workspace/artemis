@@ -120,7 +120,7 @@ describe('pictures drawn by OpenAI', () => {
     expect(resultOf(test)?.content).toContain('Saved as “cat-2.png”');
   });
 
-  it('tells Melious what went wrong: a file not a picture, OpenAI removed', async () => {
+  it('tells Melious a source is not a picture, and drops the tool once OpenAI is removed', async () => {
     const test = createArtemisTest({ services: { melious: true, openai: true } });
     const ada = test.signedIn();
     const notes = (await (
@@ -141,17 +141,12 @@ describe('pictures drawn by OpenAI', () => {
 
     await test.call('DELETE', '/api/settings/services/openai', test.signedIn(undefined, true));
     test.melious.requests.length = 0;
-    drawing(test, { prompt: 'A fox', name: 'fox.png' });
     await test.send(
       ada,
-      {
-        kind: 'message',
-        parentId: answerOf(conversation).id,
-        text: 'A fox then.',
-      },
+      { kind: 'message', parentId: answerOf(conversation).id, text: 'A fox then.' },
       started.conversationId,
     );
-    expect(resultOf(test)).toMatchObject({ is_error: true });
-    expect(resultOf(test)?.content).toContain('an administrator removed OpenAI');
+    const tools = (test.melious.requests[0]?.tools ?? []) as { name: string }[];
+    expect(tools.map(({ name }) => name)).not.toContain(TOOL_NAMES.generateImage);
   });
 });

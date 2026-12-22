@@ -117,8 +117,8 @@ export interface ChatToolsOptions {
 }
 
 /**
- * The tools a conversation starts with, and keeps: the web's (`WebService.toolsFor`), the
- * person's computer's, and Artemis's.
+ * The tools an answer is given: the web's (`WebService.toolsFor`), the person's computer's, and
+ * Artemis's.
  */
 export function chatTools(
   { images, sandbox }: ChatToolsOptions,

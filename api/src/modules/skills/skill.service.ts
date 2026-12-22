@@ -66,19 +66,11 @@ export function createSkillService({ skills }: SkillServiceOptions) {
       for (const record of skills.listByAccount(accountId)) skills.delete(record.id);
     },
 
-    /** The account's enabled skills, which a conversation keeps from its start. */
-    forConversation(accountId: string): string[] {
+    /** The instructions of the account's enabled skills. */
+    enabled(accountId: string): SkillInstructions[] {
       return skills
         .listByAccount(accountId)
         .filter((record) => record.enabled)
-        .map((record) => record.id);
-    },
-
-    usable(skillIds: readonly string[]): SkillInstructions[] {
-      const selected = new Set(skillIds);
-      return skills
-        .findMany(skillIds)
-        .filter((record) => selected.has(record.id))
         .map((record) => {
           const instructionsFile = record.files.find((file) => file.path.endsWith('/SKILL.md'));
           const instructions = instructionsFile

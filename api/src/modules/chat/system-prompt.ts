@@ -42,7 +42,7 @@ function fillPlaceholders(text: string, values: Record<string, string>): string 
 }
 
 /**
- * What Melious is told before every message of a conversation, written once when it starts: the
+ * What a model is told before every message of a conversation, written again for each answer: the
  * base prompt, then the modules set up. Each part is a file, so nothing is conditional inside one.
  */
 export function systemPromptFor({

@@ -29,7 +29,6 @@ import type { LanguageEngine } from '../models/language-engine';
 import type { OpenAiGateway } from '../openai/openai.gateway';
 import { type Sandbox, type SandboxService, uploadTo } from '../sandbox/sandbox.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
-import type { SkillService } from '../skills/skill.service';
 import type { WebService } from '../web/web.service';
 import {
   answerable,
@@ -45,24 +44,15 @@ import {
 import { type ChatTool, compactionTools } from './chat-tools';
 import { type CompactedHistory, historyFor } from './conversation-history';
 import type { ConversationNaming } from './conversation-naming';
+import type { ConversationSetup, SetupOf } from './conversation-setup';
 import type { EntityToolsOptions } from './entity-tool-runner';
 import type { LocalMessageFile } from './file-content';
 import { serverToolOutcome } from './server-tool-results';
 import { sharedPathsOf, shareFiles } from './shared-files';
 import { createToolRunner, type ToolRunner } from './tool-runner';
-import { hasEntityTools, hasSandbox, type Job, letsMeliousConfirm } from './turn-job';
+import type { Job } from './turn-job';
 import type { TurnPreparation } from './turn-preparation';
 import type { TurnHandle } from './turn-registry';
-
-function systemPromptWithSkills(
-  system: string,
-  skills: ReturnType<SkillService['usable']>,
-): string {
-  if (skills.length === 0) return system;
-  return `${system}\n\nAccount-provided skills (their instructions are below):\n${JSON.stringify(
-    skills,
-  )}`;
-}
 
 /**
  * The most requests one answer takes: Melious calling Artemis's tools again and again, or
@@ -80,10 +70,11 @@ class ContextLimitError extends Error {}
 
 /**
  * What one request of an answer is given: the path it goes on (from the first message sent
- * verbatim), its tools, and the compacted history before that message, when there is one.
+ * verbatim), its system prompt and tools, and the compacted history before that message, when there is one.
  */
 interface View {
   path: readonly MessageRecord[];
+  system: string;
   tools: ChatTool[];
   compacted?: CompactedHistory;
   scope?: CompactionScope;
@@ -131,10 +122,10 @@ export interface AnswerWriterOptions {
   messages: Pick<MessageRepository, 'updateAnswer'>;
   files: Pick<ConversationFileService, 'content' | 'findByName' | 'findMany' | 'freeName' | 'keep'>;
   settings: Pick<ServiceSettingsService, 'get' | 'find' | 'capabilities'>;
+  setupOf: SetupOf;
   sandbox: Pick<SandboxService, 'of'>;
 
   web: Pick<WebService, 'search' | 'read'>;
-  skills: Pick<SkillService, 'usable'>;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   melious: Pick<MeliousGateway, 'executeTool'>;
   engine: LanguageEngine;
@@ -153,9 +144,9 @@ export function createAnswerWriter({
   messages,
   files,
   settings,
+  setupOf,
   sandbox,
   web,
-  skills,
   openai,
   melious,
   engine,
@@ -169,18 +160,19 @@ export function createAnswerWriter({
    * The view of a path: from its first message sent verbatim, with the compacted history before
    * it, and the compaction tools, when the path has a chunk. Without one, the path is whole.
    */
-  async function viewOf(job: Job, state: CompactionState): Promise<View> {
-    const { conversation } = job;
+  async function viewOf(job: Job, setup: ConversationSetup, state: CompactionState): Promise<View> {
+    const { system, tools } = setup;
     const first = state.path[state.keptFrom];
     if (!state.active || !first) {
-      return { path: state.path, tools: conversation.tools };
+      return { path: state.path, system, tools };
     }
     return {
       path: state.path.slice(state.keptFrom),
-      tools: [...conversation.tools, ...compactionTools()],
+      system,
+      tools: [...tools, ...compactionTools()],
       compacted: {
         firstKept: first.id,
-        context: await preparation.fullContextOf(job),
+        context: await preparation.fullContextOf(job, setup),
         prefix: compaction.memoryBlockOf(state),
       },
       scope: compaction.scopeOf(state),
@@ -200,7 +192,7 @@ export function createAnswerWriter({
     streaming: Streaming,
   ): Promise<AnswerMessage> {
     const { conversation } = job;
-    const { path } = view;
+    const { path, system } = view;
     const conversationFileIds = new Set(
       path.flatMap((message) =>
         message.author === 'person'
@@ -221,10 +213,6 @@ export function createAnswerWriter({
         content: await files.content(file),
       });
     }
-    const system = systemPromptWithSkills(
-      conversation.systemPrompt,
-      skills.usable(conversation.skills),
-    );
     const history = historyFor(path, steps, localFiles, view.compacted);
     const size =
       estimateTokens(system) +
@@ -302,9 +290,8 @@ export function createAnswerWriter({
     computer: Sandbox | undefined,
     parts: AssistantPart[],
     handle: TurnHandle,
-  ): EntityToolsOptions | undefined {
+  ): EntityToolsOptions {
     const { session, granted } = job.asker;
-    if (!hasEntityTools(job.conversation)) return undefined;
     const show = (toolUseId: string, update: (part: ToolPart) => ToolPart) => {
       const index = parts.findIndex((part) => part.kind === 'tool' && part.id === toolUseId);
       const part = parts[index];
@@ -317,7 +304,6 @@ export function createAnswerWriter({
       session,
       granted,
       page: job.person.content.page,
-      askByDefault: !letsMeliousConfirm(job.conversation),
       files: { give: (file, signal) => preparation.giveEntityFile(job, file, signal) },
       sandbox: computer,
       async wait(toolUseId, request, timeoutMs) {
@@ -420,16 +406,17 @@ export function createAnswerWriter({
       let running: AnswerStep | undefined;
 
       try {
+        const setup = await untilAborted(setupOf(conversation), handle.signal);
         if (!job.person.content.context) {
-          await untilAborted(preparation.prepare(job, handle.signal), handle.signal);
+          await untilAborted(preparation.prepare(job, setup, handle.signal), handle.signal);
         }
         end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
         // The view is read once, as the turn starts: a chunk written meanwhile never changes the
         // context of this turn's later requests. The next turn sees it.
-        const view = await viewOf(job, compaction.stateOf(conversation.id, job.person.id));
+        const view = await viewOf(job, setup, compaction.stateOf(conversation.id, job.person.id));
         // One tool runner per answer: its state (confirmations given for the answer) lasts across
         // its requests.
-        const computer = hasSandbox(conversation) ? sandbox.of(conversation.accountId) : undefined;
+        const computer = setup.sandbox ? sandbox.of(conversation.accountId) : undefined;
         const tools = createToolRunner({
           sandbox: computer,
           web,
@@ -438,7 +425,7 @@ export function createAnswerWriter({
           openai,
           melious,
           meliousApiKey: job.meliousApiKey,
-          tools: conversation.tools,
+          tools: setup.tools,
           accountId: conversation.accountId,
           conversationId: conversation.id,
           entities: entityToolsFor(job, computer, parts, handle),

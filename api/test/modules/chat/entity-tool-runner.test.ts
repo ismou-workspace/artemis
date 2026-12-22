@@ -12,7 +12,7 @@ import { createFakeEntityCore, EVENT_TYPE } from '../../support/fake-entity-core
 const SESSION = { id: 'session' } as unknown as AppSession;
 
 /** The entity tools on a fake core, their waits answered by `answer`. */
-function toolsWith(answer: () => WaitAnswer | undefined, askByDefault = false) {
+function toolsWith(answer: () => WaitAnswer | undefined) {
   const core = createFakeEntityCore();
   const event = core.add(EVENT_TYPE, 'calendar', 'ada', 'evt-1', {
     title: 'Dentist',
@@ -28,7 +28,6 @@ function toolsWith(answer: () => WaitAnswer | undefined, askByDefault = false) {
     granted: ['calendar.event:read', 'calendar.event:write'],
     page: { pageId: 'page-one', actions: ['show_date'] },
     wait: async () => answer(),
-    askByDefault,
   });
   const run = (name: string, input: unknown) =>
     tools[name]?.(input, new AbortController().signal, 'toolu_1');
@@ -47,19 +46,6 @@ describe('the entity tools', () => {
     expect(outcome).toMatchObject({ content: expect.stringMatching(/^Changed\./) });
     expect(event.data).toMatchObject({ title: 'Moved' });
     expect(core.state.calls.some(({ method }) => method === 'PATCH')).toBe(true);
-  });
-
-  it('ask the person in a conversation told every change is confirmed', async () => {
-    const { core, event, run } = toolsWith(
-      () => ({ kind: 'confirmation', decision: 'deny' }),
-      true,
-    );
-    const outcome = await run(TOOL_NAMES.updateEntity, {
-      ref: { type: event.type, providerId: event.providerId, ownerId: event.ownerId, id: event.id },
-      data: { title: 'Moved' },
-    });
-    expect(outcome).toMatchObject({ isError: true, content: expect.stringContaining('declined') });
-    expect(core.state.calls.some(({ method }) => method === 'PATCH')).toBe(false);
   });
 
   it('say the person allowed a change they were asked about', async () => {

@@ -28,7 +28,6 @@ function setup(
       asked.push(request as never);
       return answers.shift();
     },
-    askByDefault: false,
   });
   const run = (name: string, input: unknown) =>
     tools[name]?.(input, new AbortController().signal, 'toolu_1');

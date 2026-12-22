@@ -88,11 +88,6 @@ export interface EntityToolsOptions {
   page: ToolPage | undefined;
   /** Waits for the person or the page, as the tool call `toolUseId`. */
   wait(toolUseId: string, request: WaitRequest, timeoutMs: number): Promise<WaitAnswer | undefined>;
-  /**
-   * A change left without `confirm` waits for the person: a conversation started before Melious
-   * could choose, told every change is confirmed. Otherwise it is made at once.
-   */
-  askByDefault?: boolean;
   /** Where the files Melious reads go; none: it reads no file. */
   files?: EntityFileKeeper;
   /** The person's computer, when the conversation has it: files move to and from it. */
@@ -196,7 +191,6 @@ export function createEntityTools({
   granted,
   page,
   wait,
-  askByDefault = false,
   files,
   sandbox,
 }: EntityToolsOptions) {
@@ -238,7 +232,7 @@ export function createEntityTools({
     toolUseId: string,
     change: EntityChange,
   ): Promise<Consent> {
-    if (!(confirm ?? askByDefault)) return { refused: null, note: '' };
+    if (!confirm) return { refused: null, note: '' };
     if (allowEveryChange) {
       return { refused: null, note: 'The person had allowed every change of this answer. ' };
     }

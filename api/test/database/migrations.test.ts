@@ -132,8 +132,8 @@ describe('database migrations', () => {
     const insertMain = (id: string, accountId: string) =>
       database.run(sql`
         INSERT INTO conversations (
-          id, account_id, is_main, system_prompt, tools, skills, unread, created_at, updated_at
-        ) VALUES (${id}, ${accountId}, 1, '', '[]', '[]', 0, 1, 1)
+          id, account_id, is_main, unread, created_at, updated_at
+        ) VALUES (${id}, ${accountId}, 1, 0, 1, 1)
       `);
     try {
       insertMain('main-ada', 'ada');

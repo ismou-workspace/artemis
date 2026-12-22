@@ -208,13 +208,7 @@ export function createArtemisApp({
     exa: createExaGateway({ fetch: exaFetch }),
     web: publicWeb,
   });
-  const conversationStarter = createConversationStarter({
-    conversations,
-    settings: settingsService,
-    models,
-    skills: skillService,
-    web: webService,
-  });
+  const conversationStarter = createConversationStarter({ conversations, models });
   const turns = createTurnRegistry({
     // An answer no page saw end is unread, until a page shows its conversation.
     onEnd: ({ conversationId, messageId }, { followed, status }) => {

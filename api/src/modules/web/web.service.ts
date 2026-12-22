@@ -30,6 +30,9 @@ export interface SearchResult {
   excerpt: string;
 }
 
+/** How long Melious's list of its hosted tools is kept. */
+const MELIOUS_TOOLS_TTL_MS = 60 * 60 * 1000;
+
 export interface WebServiceOptions {
   settings: Pick<ServiceSettingsService, 'providerFor' | 'find'>;
   models: Pick<ModelCatalog, 'providerIdOf' | 'webToolsOf'>;
@@ -85,11 +88,27 @@ export function createWebService({
     });
   }
 
+  /** Melious's list of its hosted tools, as last read: every answer asks for it. */
+  let listed: { key: string; at: number; tools: readonly MeliousToolDefinition[] } | undefined;
+
+  /** Read again after a while; the list last read stands when Melious doesn't answer. */
+  async function hostedTools(key: string): Promise<readonly MeliousToolDefinition[]> {
+    const known = listed?.key === key ? listed : undefined;
+    if (known && Date.now() - known.at < MELIOUS_TOOLS_TTL_MS) return known.tools;
+    try {
+      listed = { key, at: Date.now(), tools: await melious.tools(key) };
+      return listed.tools;
+    } catch (error) {
+      if (!known) throw error;
+      return known.tools;
+    }
+  }
+
   /** Melious's hosted web tools; none without its key. */
   async function meliousTools(): Promise<ChatTool[]> {
     const credentials = settings.find('melious');
     if (!credentials) return [];
-    const hosted: readonly MeliousToolDefinition[] = await melious.tools(credentials.key);
+    const hosted = await hostedTools(credentials.key);
     return hosted.flatMap((tool): ChatTool[] => {
       const name = MELIOUS_WEB_TOOLS[tool.slug];
       return name
@@ -106,8 +125,8 @@ export function createWebService({
   }
 
   return {
-    /** The web tools a conversation answered by `model` starts with. */
-    async toolsFor(model: string): Promise<ChatTool[]> {
+    /** The web tools an answer by `model` is given. */
+    async toolsFor(model: string | null): Promise<ChatTool[]> {
       const chosen = settings.providerFor('webSearch');
       if (chosen === undefined) return [];
       if (chosen === 'builtin') {

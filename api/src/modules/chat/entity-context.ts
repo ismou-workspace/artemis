@@ -60,12 +60,12 @@ export interface PageEntry {
   app: string;
   url: string;
   title: string;
-  /** What the page shows: its description, its entities and, with `page_action`, its actions. */
+  /** What the page shows: its description, its entities and its actions. */
   data: Record<string, unknown>;
 }
 
 /** The page the message was written from, in the assistant's dock. */
-export function pageEntry(page: TurnPage, withActions: boolean): PageEntry {
+export function pageEntry(page: TurnPage): PageEntry {
   const { host, context } = page;
   return {
     app: host.name,
@@ -79,13 +79,11 @@ export function pageEntry(page: TurnPage, withActions: boolean): PageEntry {
         title,
         selected,
       })),
-      ...(withActions && {
-        actions: context.actions.map(({ name, description, inputSchema }) => ({
-          name,
-          description,
-          inputSchema,
-        })),
-      }),
+      actions: context.actions.map(({ name, description, inputSchema }) => ({
+        name,
+        description,
+        inputSchema,
+      })),
     },
   };
 }

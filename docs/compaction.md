@@ -297,7 +297,7 @@ Shipped in 0.10: `api/src/modules/compaction/`, and the answer loop in `answer-w
 - **Cut rule (0.13)**: the verbatim tail takes the older turns only while they fit beside the newest in `keepTokens`, so a large turn never blocks the compaction of the turns before it. A span too small to summarise extends past the cap to the first turn that makes it worth one. Before, a large turn in the tail stopped every cut: the prompt grew until the window refused it. Past answers' tool results are cleared in the history too (§4.5), which the estimate counts.
 
 - **Search**: the summaries and turns are scored in memory, by whole words (`compaction-search.ts`), not with the FTS5 index of §4.6. A conversation has few spans, read whole. Revisit when a path holds many.
-- **Tools**: offered per request, added when the path has a span, not stored with the conversation. This departs from the convention that a conversation keeps the tools it started with: it lets a conversation compacted after it started use them. They search the spans kept locally, nothing else.
+- **Tools**: offered per request, added when the path has a span, not stored with the conversation. They search the spans kept locally, nothing else.
 - **Page block**: the page of a dock is not rebased onto the first kept message, so a page sent with a compacted message is not sent again. Known gap.
 - **Circuit breaker**: in memory. Three failures pause a conversation's compaction for an hour; a restart clears the pause.
 - **Cut**: at least two full turns, the newest kept verbatim. The span is at least 8,000 tokens (§5).

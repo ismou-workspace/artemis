@@ -320,7 +320,9 @@ export function createLanguageEngine({ models }: { models: ModelCatalog }) {
         system: request.system,
         messages: modelMessagesOf(request.messages, {
           reasoning: model.provider.signsReasoning,
-          hosted: model.provider.replaysHostedCalls,
+          // Past calls of the provider's own tools go back only while it is given some.
+          hosted:
+            model.provider.replaysHostedCalls && request.tools.some((tool) => tool.providerRun),
         }),
         tools: toolSetOf(request.tools, model.provider),
         maxOutputTokens: MAX_ANSWER_TOKENS,

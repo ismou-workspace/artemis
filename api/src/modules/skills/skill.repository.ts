@@ -1,5 +1,5 @@
 import type { Skill } from '@ismou-workspace/artemis-contracts';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
 import { skills } from './skill.entity';
 
@@ -48,15 +48,6 @@ export function createSkillRepository(database: ArtemisDatabase) {
         .from(skills)
         .where(and(eq(skills.accountId, accountId), eq(skills.name, name)))
         .get();
-    },
-
-    findMany(skillIds: readonly string[]): SkillRecord[] {
-      if (skillIds.length === 0) return [];
-      return database
-        .select()
-        .from(skills)
-        .where(inArray(skills.id, [...skillIds]))
-        .all();
     },
 
     /** The account's skills, by name. */

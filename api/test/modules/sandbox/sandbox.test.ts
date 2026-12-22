@@ -6,6 +6,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { sharedPathsOf } from '../../../src/modules/chat/shared-files';
 import { ADA, createArtemisTest, type ScriptedBlock } from '../../support/artemis-test-app';
+import { DORMICE_URL } from '../../support/fake-dormice';
 import { ITEM_TYPE } from '../../support/fake-entity-core';
 import { answerOf } from '../../support/ui-messages';
 
@@ -56,6 +57,35 @@ describe("the person's computer", () => {
       type: `tool-${TOOL_NAMES.bash}`,
       output: { exitCode: 3 },
     });
+  });
+
+  it('reaches a conversation started before it was set up, at its next answer', async () => {
+    const test = createArtemisTest();
+    const administrator = test.signedIn(ADA, true);
+    const request = () => {
+      const last = test.melious.requests.at(-1);
+      return {
+        system: String(last?.system),
+        tools: ((last?.tools ?? []) as { name: string }[]).map(({ name }) => name),
+      };
+    };
+    const { started, conversation } = await test.send(administrator, hello);
+    expect(request().tools).not.toContain(TOOL_NAMES.bash);
+    expect(request().system).not.toContain('## Memory');
+
+    await test.call('PUT', '/api/settings/services/dormice', administrator, {
+      key: 'dormice-test-token',
+      url: DORMICE_URL,
+    });
+    await test.send(
+      administrator,
+      { kind: 'message', parentId: answerOf(conversation).id, text: 'Again' },
+      started.conversationId,
+    );
+
+    expect(request().tools).toContain(TOOL_NAMES.bash);
+    expect(request().system).toContain('## Memory');
+    expect(JSON.stringify(test.melious.requests.at(-1)?.messages)).toContain('<memory_profile');
   });
 
   it('gets the files people attach', async () => {

@@ -22,11 +22,9 @@ import { EntityCallError, type EntityGateway } from '../entities/entity.gateway'
 import type { ConversationFileService } from '../files/conversation-file.service';
 
 import { LEGACY_MODEL_REF, type ModelCatalog } from '../models/model-catalog';
-import type { WebService } from '../web/web.service';
-import type { ChatTool } from './chat-tools';
 import type { ConversationStarter } from './conversation-starter';
 import { attachmentModeOf } from './file-content';
-import { type Asker, hasPageActions } from './turn-job';
+import type { Asker } from './turn-job';
 
 /** The longest snapshot of an attached entity's data, as JSON characters. */
 export const MAX_SNAPSHOT_LENGTH = 20_000;
@@ -67,7 +65,6 @@ export interface TurnMessagesOptions {
   conversations: ConversationRepository;
   messages: MessageRepository;
   files: Pick<ConversationFileService, 'attachable' | 'link' | 'keep' | 'freeName' | 'deleteByIds'>;
-  web: Pick<WebService, 'toolsFor'>;
   models: Pick<ModelCatalog, 'defaultRef'>;
   starter: ConversationStarter;
   /** The core's entities, for the person asking. */
@@ -89,23 +86,16 @@ export function createTurnMessages({
   conversations,
   messages,
   files,
-  web,
   models,
   starter,
   entities,
 }: TurnMessagesOptions) {
   /** A side conversation, under the id its client chose, started by this first message. */
-  function createConversation(
-    target: TurnTarget,
-    asker: Asker,
-    webTools: readonly ChatTool[],
-    model: string,
-  ): ConversationRecord {
+  function createConversation(target: TurnTarget, asker: Asker, model: string): ConversationRecord {
     return conversations.create(
       starter.newConversationFor(
         asker.accountId,
         { id: target.conversationId, isMain: false },
-        webTools,
         model,
       ),
     );
@@ -158,7 +148,6 @@ export function createTurnMessages({
     input: TurnInput,
     attachedEntities: readonly ReadEntity[],
     kept: readonly KeptEntityFile[],
-    webTools: readonly ChatTool[],
     model: string,
   ): SavedTurn {
     const record = claim(target);
@@ -185,7 +174,7 @@ export function createTurnMessages({
       });
     }
     const attached = files.attachable(asker.accountId, record?.id ?? null, input.fileIds);
-    const conversation = record ?? createConversation(target, asker, webTools, model);
+    const conversation = record ?? createConversation(target, asker, model);
     files.link(
       attached.map((file) => file.id),
       conversation.id,
@@ -217,9 +206,7 @@ export function createTurnMessages({
         ...(input.page && {
           page: {
             pageId: input.page.pageId,
-            actions: hasPageActions(conversation)
-              ? input.page.context.actions.map(({ name }) => name)
-              : [],
+            actions: input.page.context.actions.map(({ name }) => name),
           },
         }),
       },
@@ -336,9 +323,8 @@ export function createTurnMessages({
       const kept: KeptEntityFile[] = [];
       try {
         const model = target.record ? '' : await models.defaultRef('chat');
-        const webTools = target.record ? [] : await web.toolsFor(model);
         await keepContent(asker, target.conversationId, attachedEntities, kept);
-        return writeTurn(asker, target, input, attachedEntities, kept, webTools, model);
+        return writeTurn(asker, target, input, attachedEntities, kept, model);
       } catch (error) {
         await files.deleteByIds(kept.map(({ file }) => file.id));
         throw error;

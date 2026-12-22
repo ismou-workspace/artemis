@@ -1,7 +1,6 @@
 import type { ConversationSummary } from '@ismou-workspace/artemis-contracts';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
-import type { ChatTool } from '../chat/chat-tools';
 import { conversations } from './conversation.entity';
 
 /** A conversation, as stored. */
@@ -13,11 +12,8 @@ export interface ConversationRecord {
   isMain: boolean;
   /** Its model, `provider:id`; `null` before there were several providers (Melious's GLM). */
   model: string | null;
-  systemPrompt: string;
   /** The secret the system context is tagged with; `null` for a conversation started before it. */
   secret: string | null;
-  tools: ChatTool[];
-  skills: string[];
   activeLeafId: string | null;
   unread: boolean;
   createdAt: Date;
@@ -26,24 +22,14 @@ export interface ConversationRecord {
 
 export type NewConversation = Pick<
   ConversationRecord,
-  'id' | 'accountId' | 'isMain' | 'model' | 'systemPrompt' | 'secret' | 'tools' | 'skills'
+  'id' | 'accountId' | 'isMain' | 'model' | 'secret'
 >;
 
 /** A conversation as listed: what its summary needs, its answer's state aside. */
 export type ConversationListing = Omit<ConversationSummary, 'running'>;
 
 export type ConversationChanges = Partial<
-  Pick<
-    ConversationRecord,
-    | 'title'
-    | 'systemPrompt'
-    | 'secret'
-    | 'tools'
-    | 'activeLeafId'
-    | 'unread'
-    | 'skills'
-    | 'updatedAt'
-  >
+  Pick<ConversationRecord, 'title' | 'secret' | 'activeLeafId' | 'unread' | 'updatedAt'>
 >;
 
 export function toConversationListing(record: ConversationRecord): ConversationListing {
@@ -57,12 +43,7 @@ export function toConversationListing(record: ConversationRecord): ConversationL
 }
 
 /** What only Artemis reads of a conversation: its clients show none of it. */
-const UNSHOWN_CHANGES: ReadonlySet<keyof ConversationChanges> = new Set([
-  'systemPrompt',
-  'secret',
-  'tools',
-  'skills',
-]);
+const UNSHOWN_CHANGES: ReadonlySet<keyof ConversationChanges> = new Set(['secret']);
 
 export interface ConversationRepositoryOptions {
   /**
