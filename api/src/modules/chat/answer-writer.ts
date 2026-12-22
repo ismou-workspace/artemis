@@ -446,9 +446,14 @@ export function createAnswerWriter({
 
       try {
         const setup = await untilAborted(setupOf(conversation), handle.signal);
+        // One handle for the whole answer: the computer is acquired once.
+        const computer = setup.sandbox ? sandbox.of(conversation.accountId) : undefined;
         if (needsPreparation(job.person.content, setup.sandbox)) {
           const startedAt = new Date().toISOString();
-          await untilAborted(preparation.prepare(job, setup, handle.signal), handle.signal);
+          await untilAborted(
+            preparation.prepare(job, setup, computer, handle.signal),
+            handle.signal,
+          );
           content.preparation = {
             computer: setup.sandbox,
             startedAt,
@@ -462,7 +467,6 @@ export function createAnswerWriter({
         const view = viewOf(setup, compaction.stateOf(conversation.id, job.person.id));
         // One tool runner per answer: its state (confirmations given for the answer) lasts across
         // its requests.
-        const computer = setup.sandbox ? sandbox.of(conversation.accountId) : undefined;
         const copy = computer && createComputerFiles(computer);
         const tools = createToolRunner({
           sandbox: computer,

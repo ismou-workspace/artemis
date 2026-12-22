@@ -82,31 +82,64 @@ export interface FoundFile {
   updatedAt: string;
 }
 
+/** The files of a listing whose content is read with it. */
+export interface ReadWithListing {
+  /** Which ones, as `find -path` patterns. */
+  paths: readonly string[];
+  /** The most bytes read of each. */
+  bytes: number;
+}
+
+export interface Listing {
+  files: FoundFile[];
+  /** The contents asked for, by path; one the output had no room for is missing. */
+  contents: Map<string, Uint8Array>;
+}
+
 /**
  * The files of a folder of the computer (made when missing), by path, `limit` at most, no deeper
- * than `depth` levels under it when given.
+ * than `depth` levels under it when given, with the content of those `read` names: one command,
+ * whatever their number, as each call to the computer costs.
  */
-export async function listFiles(
+export async function readFolder(
   sandbox: Sandbox,
   folder: string,
-  { limit, depth, signal }: { limit: number; depth?: number; signal?: AbortSignal },
-): Promise<FoundFile[]> {
+  {
+    limit,
+    depth,
+    read,
+    signal,
+  }: { limit: number; depth?: number; read?: ReadWithListing; signal?: AbortSignal },
+): Promise<Listing> {
   const quoted = shellQuote(folder);
   const levels = depth === undefined ? '' : ` -maxdepth ${depth}`;
-  const stdout = await runOrFail(
-    sandbox,
-    `mkdir -p ${quoted} && find ${quoted}${levels} -type f -printf '%s\\t%T@\\t%p\\n' | head -n ${limit}`,
-    signal,
-  );
-  return stdout
-    .split('\n')
-    .flatMap((line): FoundFile[] => {
-      const [size, time, ...rest] = line.split('\t');
-      const path = rest.join('\t');
-      if (!path) return [];
-      return [{ path, size: Number(size), updatedAt: new Date(Number(time) * 1000).toISOString() }];
-    })
-    .sort((a, b) => a.path.localeCompare(b.path));
+  let command = `mkdir -p ${quoted} && find ${quoted}${levels} -type f -printf '%s\\t%T@\\t%p\\n' | head -n ${limit}`;
+  if (read) {
+    const named = read.paths.map((path) => `-path ${shellQuote(path)}`).join(' -o ');
+    const script = `for f; do printf "=\\t%s\\t" "$f"; head -c ${read.bytes} -- "$f" | base64 -w0; echo; done`;
+    command += ` && find ${quoted}${levels} -type f \\( ${named} \\) -exec sh -c ${shellQuote(script)} sh {} +`;
+  }
+  const { stdout, stderr, exitCode, stdoutTruncated } = await sandbox.run(command, { signal });
+  if (exitCode !== 0) {
+    throw new SandboxError(stderr.trim() || `A command failed on the computer (${exitCode}).`);
+  }
+  const lines = stdout.split('\n');
+  // Cut short, its last line is incomplete.
+  if (stdoutTruncated) lines.pop();
+  const files: FoundFile[] = [];
+  const contents = new Map<string, Uint8Array>();
+  for (const line of lines) {
+    const [first = '', second = '', ...rest] = line.split('\t');
+    if (first === '=') {
+      contents.set(second, new Uint8Array(Buffer.from(rest.join('\t'), 'base64')));
+      continue;
+    }
+    const path = rest.join('\t');
+    if (!path) continue;
+    const updatedAt = new Date(Number(second) * 1000).toISOString();
+    files.push({ path, size: Number(first), updatedAt });
+  }
+  return { files: files.sort((a, b) => a.path.localeCompare(b.path)), contents };
 }
 
 /** Which of these paths are files on the computer. */
@@ -171,7 +204,22 @@ export function createSandboxService({ dormice, settings }: SandboxServiceOption
       const exec = async (
         command: string,
         { timeoutSeconds = DEFAULT_COMMAND_SECONDS, signal }: Parameters<Sandbox['run']>[1] = {},
-      ) => dormice.exec(await reach(signal), name, command, { timeoutSeconds, signal });
+      ) => {
+        const options = { timeoutSeconds, signal };
+        // A command wakes a sandbox that exists: it is only acquired, one call more, when a first
+        // command finds none.
+        const found = access();
+        if (!ready && found) {
+          try {
+            const result = await dormice.exec(found, name, command, options);
+            ready ??= Promise.resolve();
+            return result;
+          } catch (error) {
+            if (!(error instanceof SandboxError) || error.status !== 404) throw error;
+          }
+        }
+        return dormice.exec(await reach(signal), name, command, options);
+      };
 
       /** Runs a transfer step, its temporary folder removed whatever happens. */
       async function inTransferFolder<Result>(

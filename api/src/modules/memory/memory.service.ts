@@ -11,7 +11,8 @@ import type { Logger } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
 import { SandboxError } from '../sandbox/dormice.gateway';
 import {
-  listFiles,
+  type Listing,
+  readFolder,
   type Sandbox,
   type SandboxService,
   shellQuote,
@@ -56,18 +57,32 @@ function textOf(bytes: Uint8Array): string {
   return `${text.slice(0, MAX_MEMORY_FILE_LENGTH)}\n… (cut: this file is too long)`;
 }
 
-/** The files of memory, the default persona written first when there is none. */
-async function filesOf(sandbox: Sandbox, signal?: AbortSignal): Promise<MemoryFile[]> {
-  const list = async () =>
-    (await listFiles(sandbox, MEMORY_FOLDER, { limit: MAX_MEMORY_FILES, signal })).map(
-      (file): MemoryFile => ({ id: idOf(file.path), ...file }),
-    );
+/**
+ * The files of memory, the default persona written first when there is none, with the content of
+ * those `read` names.
+ */
+async function folderOfMemory(
+  sandbox: Sandbox,
+  { read, signal }: { read?: readonly string[]; signal?: AbortSignal } = {},
+): Promise<Listing> {
+  const list = () =>
+    readFolder(sandbox, MEMORY_FOLDER, {
+      limit: MAX_MEMORY_FILES,
+      // A character takes four bytes at most.
+      read: read && { paths: read, bytes: (MAX_MEMORY_FILE_LENGTH + 1) * 4 },
+      signal,
+    });
 
-  const files = await list();
-  if (files.some((file) => file.path === MEMORY_PERSONA_PATH)) return files;
+  const found = await list();
+  if (found.files.some((file) => file.path === MEMORY_PERSONA_PATH)) return found;
   await sandbox.write(MEMORY_PERSONA_PATH, DEFAULT_PERSONA, signal);
   return list();
 }
+
+const filesOf = async (sandbox: Sandbox): Promise<MemoryFile[]> =>
+  (await folderOfMemory(sandbox)).files.map(
+    (file): MemoryFile => ({ id: idOf(file.path), ...file }),
+  );
 
 /**
  * The assistant's memory of each account: the files of one folder of their computer
@@ -96,24 +111,22 @@ export function createMemoryService({ sandbox, logger }: MemoryServiceOptions) {
 
   return {
     /**
-     * What the person's memory holds now: `undefined` without computers, `'unavailable'` when
-     * theirs does not answer (a message is not refused for it).
+     * What the person's memory holds now, read from their computer; `'unavailable'` when it does
+     * not answer (a message is not refused for it).
      */
-    async current(
-      accountId: string,
-      signal?: AbortSignal,
-    ): Promise<MemoryState | 'unavailable' | undefined> {
-      if (!sandbox.available()) return undefined;
-      const computer = sandbox.of(accountId);
+    async current(computer: Sandbox, signal?: AbortSignal): Promise<MemoryState | 'unavailable'> {
       try {
-        const paths = (await filesOf(computer, signal)).map((file) => file.path);
+        const reserved = [MEMORY_PERSONA_PATH, MEMORY_PROFILE_PATH];
+        const { files, contents } = await folderOfMemory(computer, { read: reserved, signal });
+        const paths = files.map((file) => file.path);
         const read = async (path: string) =>
-          paths.includes(path) ? textOf(await computer.read(path, signal)) : undefined;
+          paths.includes(path)
+            ? textOf(contents.get(path) ?? (await computer.read(path, signal)))
+            : undefined;
         const [persona, profile] = await Promise.all([
           read(MEMORY_PERSONA_PATH),
           read(MEMORY_PROFILE_PATH),
         ]);
-        const reserved = [MEMORY_PERSONA_PATH, MEMORY_PROFILE_PATH];
         return {
           // An empty persona file is no persona: the default one stands.
           persona: persona?.trim() || DEFAULT_PERSONA,

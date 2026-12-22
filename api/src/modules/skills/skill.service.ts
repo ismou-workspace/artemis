@@ -11,7 +11,7 @@ import type { Logger } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
 import { SandboxError } from '../sandbox/dormice.gateway';
 import {
-  listFiles,
+  readFolder,
   runOrFail,
   type Sandbox,
   type SandboxService,
@@ -32,6 +32,9 @@ export interface SkillEntry {
 
 const folderOf = (name: string) => `${SKILLS_FOLDER}/${name}`;
 
+/** The most read of a `SKILL.md` for its front matter, which starts it. */
+const FRONT_MATTER_BYTES = 16 * 1024;
+
 /**
  * The skills of a computer: each folder of `SKILLS_FOLDER` with a `SKILL.md`, by name. A skill is
  * named after its folder, and one whose front matter can't be read has no description, so it is
@@ -39,9 +42,10 @@ const folderOf = (name: string) => `${SKILLS_FOLDER}/${name}`;
  */
 async function skillsOf(computer: Sandbox, signal?: AbortSignal): Promise<Skill[]> {
   // The folders' own files only: a skill's other files stay out of the listing.
-  const files = await listFiles(computer, SKILLS_FOLDER, {
+  const { files, contents } = await readFolder(computer, SKILLS_FOLDER, {
     limit: MAX_SKILLS * 32,
     depth: 2,
+    read: { paths: [`${SKILLS_FOLDER}/*/${SKILL_FILE}`], bytes: FRONT_MATTER_BYTES },
     signal,
   });
   const inSkill = files.filter((file) => posix.dirname(posix.dirname(file.path)) === SKILLS_FOLDER);
@@ -57,7 +61,9 @@ async function skillsOf(computer: Sandbox, signal?: AbortSignal): Promise<Skill[
     written.map(async (file): Promise<Skill> => {
       const folder = posix.dirname(file.path);
       const name = posix.basename(folder);
-      const markdown = new TextDecoder().decode(await computer.read(file.path, signal));
+      const markdown = new TextDecoder().decode(
+        contents.get(file.path) ?? (await computer.read(file.path, signal)),
+      );
       return {
         id: name,
         name,
@@ -147,15 +153,11 @@ export function createSkillService({ sandbox, logger }: SkillServiceOptions) {
 
     /**
      * The skills the assistant is told of: the ones turned on; `'unavailable'` when the computer
-     * does not answer, `undefined` without computers.
+     * does not answer.
      */
-    async current(
-      accountId: string,
-      signal?: AbortSignal,
-    ): Promise<SkillEntry[] | 'unavailable' | undefined> {
-      if (!sandbox.available()) return undefined;
+    async current(computer: Sandbox, signal?: AbortSignal): Promise<SkillEntry[] | 'unavailable'> {
       try {
-        return (await skillsOf(sandbox.of(accountId), signal))
+        return (await skillsOf(computer, signal))
           .filter((skill) => skill.enabled)
           .map(({ name, description }) => ({
             name,

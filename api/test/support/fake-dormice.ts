@@ -73,9 +73,18 @@ export function createFakeDormice() {
     }
     if (command.startsWith('mkdir -p ')) {
       const folder = word(command, 'find');
-      const lines = [...files]
-        .filter(([path]) => path.startsWith(`${folder}/`))
-        .map(([path, bytes]) => `${bytes.byteLength}\t1767000000.5\t${path}`);
+      const inside = [...files].filter(([path]) => path.startsWith(`${folder}/`));
+      const lines = inside.map(([path, bytes]) => `${bytes.byteLength}\t1767000000.5\t${path}`);
+      // The contents asked with the listing: the files its `-path` patterns name.
+      const named = [...command.matchAll(/-path '([^']*)'/g)].map(
+        ([, pattern = '']) =>
+          new RegExp(`^${pattern.replaceAll('.', '\\.').replaceAll('*', '.*')}$`),
+      );
+      for (const [path, bytes] of inside) {
+        if (named.some((pattern) => pattern.test(path))) {
+          lines.push(`=\t${path}\t${Buffer.from(bytes).toString('base64')}`);
+        }
+      }
       return { ...done, stdout: lines.join('\n') };
     }
     if (command.startsWith('rm ')) {

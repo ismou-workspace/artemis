@@ -5,6 +5,7 @@ import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
+import type { Sandbox } from '../sandbox/sandbox.service';
 import type { SkillService } from '../skills/skill.service';
 import type { ConversationSetup } from './conversation-setup';
 import { type EntityTypeEntry, entityTypeEntries, pageEntry } from './entity-context';
@@ -59,18 +60,13 @@ export function createTurnPreparation({
   skills,
   entities,
 }: TurnPreparationOptions) {
-  /** What the person's computer holds now; none without one. */
-  async function computerOf(
-    { conversation }: Job,
-    setup: ConversationSetup,
-    signal: AbortSignal,
-  ): Promise<ComputerState | undefined> {
-    if (!setup.sandbox) return undefined;
+  /** What the person's computer holds now. */
+  async function computerOf(computer: Sandbox, signal: AbortSignal): Promise<ComputerState> {
     const [held, known] = await Promise.all([
-      memory.current(conversation.accountId, signal),
-      skills.current(conversation.accountId, signal),
+      memory.current(computer, signal),
+      skills.current(computer, signal),
     ]);
-    return { memory: held ?? 'unavailable', skills: known ?? 'unavailable' };
+    return { memory: held, skills: known };
   }
 
   /**
@@ -88,7 +84,12 @@ export function createTurnPreparation({
 
   return {
     /** Writes the file descriptors and context once. */
-    async prepare(job: Job, setup: ConversationSetup, signal: AbortSignal): Promise<PersonContent> {
+    async prepare(
+      job: Job,
+      setup: ConversationSetup,
+      computer: Sandbox | undefined,
+      signal: AbortSignal,
+    ): Promise<PersonContent> {
       const { person, conversation } = job;
       const found = new Map(
         files
@@ -105,6 +106,11 @@ export function createTurnPreparation({
       }
 
       const earlier = earlierPersons(messages, conversation, person);
+      // The computer and the core don't wait for each other.
+      const [held, entityTypes] = await Promise.all([
+        computer && computerOf(computer, signal),
+        entityTypesOf(job),
+      ]);
       const { context, sent } = systemContextFor({
         secret: setup.secret,
         now: new Date(),
@@ -113,8 +119,8 @@ export function createTurnPreparation({
           email: job.asker.email,
           administrator: job.asker.administrator,
         },
-        computer: await computerOf(job, setup, signal),
-        entityTypes: await entityTypesOf(job),
+        computer: held,
+        entityTypes,
         page: job.page && pageEntry(job.page),
         previous: {
           sent: earlier.find((message) => message.content.sent)?.content.sent,
