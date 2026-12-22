@@ -115,6 +115,24 @@ function joinSteers(
   }
 }
 
+/**
+ * A call of the provider's own tool ended as its result came: kept as the time it ended, in the
+ * request streaming or in the step that made it (the provider paused while the tool ran).
+ */
+function endCall(
+  id: string,
+  blocks: AnswerStep['blocks'] | undefined,
+  times: AnswerStep['times'],
+  steps: readonly AnswerStep[],
+): void {
+  for (const step of [{ blocks: blocks ?? [], times }, ...steps]) {
+    const time = step.times[step.blocks.findIndex((block) => 'id' in block && block.id === id)];
+    if (!time) continue;
+    time.endedAt = Date.now();
+    return;
+  }
+}
+
 /** Where one request of an answer stands, as it streams. */
 interface Streaming {
   /** When each block was written, by its index in the message. */
@@ -288,6 +306,7 @@ export function createAnswerWriter({
           const answered = block && serverToolOutcome(block);
           if (answered) {
             outputs[answered.toolUseId] = answered.output;
+            endCall(answered.toolUseId, stream.currentMessage?.content, times, steps);
             const at = parts.findIndex(
               (part) => part.kind === 'tool' && part.id === answered.toolUseId,
             );

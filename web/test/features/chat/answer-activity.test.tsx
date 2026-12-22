@@ -49,7 +49,7 @@ const search = (from: number, to: number | null): ActivityPart => {
 };
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.useFakeTimers({ toFake: ['Date'] });
 });
 
 afterEach(() => {
@@ -64,13 +64,15 @@ const noSources = new Map();
 const noFiles = new Map();
 
 describe('the steps of an answer', () => {
-  it('lists them in a dialog titled Steps, each thought with its length', () => {
+  it('lists them in a dialog titled Steps, each with when it began and what it took', () => {
     vi.setSystemTime(START + 600_000);
     render(
       <StepsDialog
         open
         onOpenChange={() => {}}
         segments={[steps(thought(1, 5), search(5, 92))]}
+        parts={[]}
+        sentAt={at(0)}
         sources={noSources}
         files={noFiles}
         active={false}
@@ -78,8 +80,9 @@ describe('the steps of an answer', () => {
     );
 
     const dialog = screen.getByRole('dialog', { name: 'Steps' });
-    expect(within(dialog).getByText('Thought for 4s')).toBeTruthy();
-    expect(within(dialog).getByText('Searched “Analytical Engine”')).toBeTruthy();
+    const [first, second] = within(dialog).getAllByRole('listitem');
+    expect(first?.textContent).toContain('1,000 msThought4,000 ms');
+    expect(second?.textContent).toContain('5,000 msSearched “Analytical Engine”87,000 ms');
   });
 
   it('shows the texts and what was sent meanwhile between the steps, in order', () => {
@@ -105,6 +108,8 @@ describe('the steps of an answer', () => {
           steps(thought(10, 12)),
           { kind: 'text', start: 3, text: 'Here is the answer.' },
         ]}
+        parts={[]}
+        sentAt={at(0)}
         sources={noSources}
         files={noFiles}
         active={false}
@@ -112,19 +117,21 @@ describe('the steps of an answer', () => {
     );
 
     const dialog = screen.getByRole('dialog', { name: 'Steps' });
-    const order = Array.from(
-      dialog.querySelectorAll(
-        '[data-slot="chat-activity-step"], [data-slot="chat-reply"], [data-slot="chat-bubble"]',
-      ),
-    ).map((element) => element.textContent);
-    expect(order).toEqual([
-      expect.stringContaining('Which engine?'),
-      'Looking it up.',
-      expect.stringContaining('Searched “Analytical Engine”'),
-      'And the roses',
-      expect.stringContaining('Which engine?'),
-      'Here is the answer.',
-    ]);
+    // Sent 10s in, taken once the search under way had ended, 92s in.
+    expect(within(dialog).getByText('waited 82,000 ms')).toBeTruthy();
+    const order = within(dialog)
+      .getAllByRole('listitem')
+      .map((step) => step.textContent);
+    expect(order).toEqual(
+      [
+        'Which engine?',
+        'Looking it up.',
+        'Searched “Analytical Engine”',
+        'And the roses',
+        'Which engine?',
+        'Here is the answer.',
+      ].map((text) => expect.stringContaining(text)),
+    );
   });
 
   it('shows nothing while closed', () => {
@@ -133,6 +140,7 @@ describe('the steps of an answer', () => {
         open={false}
         onOpenChange={() => {}}
         segments={[steps(search(1, 2))]}
+        parts={[]}
         sources={noSources}
         files={noFiles}
         active={false}

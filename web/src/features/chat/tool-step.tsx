@@ -57,7 +57,18 @@ const STEP_ICONS: Record<ToolStepIcon, React.ReactNode> = {
  * One tool the assistant ran: what it did, and what came of it. A tool waiting for the person or
  * the page goes on meanwhile.
  */
-export function ToolStep({ part, plural }: { part: ToolPart; plural: TypePlural }) {
+export function ToolStep({
+  part,
+  plural,
+  at,
+  duration,
+}: {
+  part: ToolPart;
+  plural: TypePlural;
+  /** When it began since the message was sent, and what it took. */
+  at?: string;
+  duration?: string;
+}) {
   const t = useMessages().chat.tools;
   const result = toolResultOf(part);
   const { icon, title, code } = describeToolStep(part, t, plural);
@@ -65,7 +76,13 @@ export function ToolStep({ part, plural }: { part: ToolPart; plural: TypePlural 
   const failedWith = result?.exitCode || undefined;
 
   return (
-    <ChatActivityStep icon={STEP_ICONS[icon]} title={title} status={toolStatusOf(part)}>
+    <ChatActivityStep
+      icon={STEP_ICONS[icon]}
+      title={title}
+      status={toolStatusOf(part)}
+      at={at}
+      duration={duration}
+    >
       {(code || result) && (
         <Stack gap="sm">
           {code && <CodeBlock>{code}</CodeBlock>}

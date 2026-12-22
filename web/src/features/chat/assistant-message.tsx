@@ -283,6 +283,8 @@ export function AssistantMessageView({
         open={stepsOpen}
         onOpenChange={setStepsOpen}
         segments={segments}
+        parts={parts}
+        sentAt={metadata?.createdAt}
         sources={sources}
         files={linked}
         active={running}

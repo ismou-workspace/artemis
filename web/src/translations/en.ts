@@ -151,14 +151,10 @@ export const en = {
       workingFor: (duration: string) => `Working ${duration}`,
       workedFor: (duration: string) => `Worked for ${duration}`,
       thought: 'Thought',
-      thoughtFor: (duration: string) => `Thought for ${duration}`,
-      thoughtBriefly: 'Thought for less than a second',
       thinking: 'Thinking',
-      thinkingFor: (duration: string) => `Thinking ${duration}`,
       steps: (count: number) => plural(count, '1 step', `${count} steps`),
-      /** "12s", "5m 32s". */
-      duration: (seconds: number) =>
-        seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
+      /** How long a message sent meanwhile waited for the answer to take it. */
+      waited: (time: string) => `waited ${time}`,
     },
     /** The status line under the header while an answer runs: the step it is on. */
     status: {
