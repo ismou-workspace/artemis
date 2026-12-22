@@ -146,6 +146,8 @@ export {
   type ArtemisUIMessagePart,
   type Conversation,
   ConversationSchema,
+  type EffortChoice,
+  EffortChoiceSchema,
   isToolPart,
   type MessageMetadata,
   MessageMetadataSchema,

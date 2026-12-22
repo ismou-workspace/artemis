@@ -5,6 +5,7 @@ import {
   ConversationFileSchema,
   ConversationSummarySchema,
   MessageEntitySchema,
+  REASONING_LEVELS,
   TOOL_NAMES,
   ToolResultSchema,
   WaitSchema,
@@ -35,6 +36,16 @@ export type PartTiming = z.infer<typeof PartTimingSchema>;
 
 const TimingMetadataSchema = z.object({ [ARTEMIS_METADATA_KEY]: PartTimingSchema }).optional();
 
+/** The decision model asked how hard to reason: what it chose, and when it was asked. */
+export const EffortChoiceSchema = z.object({
+  /** `null` when it didn't answer: the model's default held. */
+  level: z.enum(REASONING_LEVELS).nullable(),
+  startedAt: z.iso.datetime(),
+  endedAt: z.iso.datetime(),
+});
+
+export type EffortChoice = z.infer<typeof EffortChoiceSchema>;
+
 /** What a message carries besides its parts: its place in the conversation, and an answer's state. */
 export const MessageMetadataSchema = z.object({
   /** The message it follows (`null` for the first). */
@@ -50,6 +61,8 @@ export const MessageMetadataSchema = z.object({
   error: z.string().nullable().optional(),
   /** Answers only: how long its prompt was, in tokens, at its last request. */
   promptTokens: z.number().int().nonnegative().nullable().optional(),
+  /** Answers only, of a model left on automatic reasoning. */
+  effortChoice: EffortChoiceSchema.optional(),
 });
 
 export type MessageMetadata = z.infer<typeof MessageMetadataSchema>;

@@ -175,6 +175,29 @@ describe('the steps of an answer', () => {
     ]);
   });
 
+  it('starts with what the decision model chose, and what asking it took', () => {
+    render(
+      <StepsDialog
+        open
+        onOpenChange={() => {}}
+        segments={[steps(thought(2, 3))]}
+        parts={[]}
+        sentAt={at(0)}
+        effort={{ level: 'low', startedAt: at(0), endedAt: at(1) }}
+        sources={noSources}
+        files={noFiles}
+        active={false}
+      />,
+    );
+
+    const rows = within(screen.getByRole('dialog')).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('0 msJev chose the reasoning: Low1,000 ms'),
+      expect.stringContaining('1,000 msWaiting1,000 ms'),
+      expect.stringContaining('2,000 msThought1,000 ms'),
+    ]);
+  });
+
   it('shows nothing while closed', () => {
     render(
       <StepsDialog

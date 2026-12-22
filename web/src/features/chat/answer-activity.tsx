@@ -1,6 +1,7 @@
 import type {
   ArtemisUIMessagePart,
   ConversationFile,
+  EffortChoice,
   Source,
 } from '@ismou-workspace/artemis-contracts';
 import {
@@ -21,7 +22,13 @@ import {
   Text,
 } from '@ismou-workspace/ui';
 import { Markdown } from '@ismou-workspace/ui/markdown';
-import { ChatTextIcon, HourglassMediumIcon, LightbulbIcon, UserIcon } from '@phosphor-icons/react';
+import {
+  ChatTextIcon,
+  HourglassMediumIcon,
+  LightbulbIcon,
+  ScalesIcon,
+  UserIcon,
+} from '@phosphor-icons/react';
 import { useMessages } from '../../translations';
 import { AnswerMarkdown } from './answer-markdown';
 import { timelineOf } from './step-times';
@@ -34,6 +41,8 @@ export interface AnswerSegmentsProps {
   parts: readonly ArtemisUIMessagePart[];
   /** When the message answered was sent (the answer's creation): times count from it. */
   sentAt?: string;
+  /** How hard the decision model chose to reason, when it was asked. */
+  effort?: EffortChoice;
   /** The pages and files the answer's texts cite, as a text shows them. */
   sources: ReadonlyMap<string, Source>;
   files: ReadonlyMap<string, ConversationFile>;
@@ -51,6 +60,7 @@ export function AnswerSegments({
   segments,
   parts,
   sentAt,
+  effort,
   sources,
   files,
   active,
@@ -58,6 +68,7 @@ export function AnswerSegments({
   const messages = useMessages().chat;
   const t = messages.activity;
   const locale = useLocale();
+  const levels = useMessages().settings.features.levels;
   const steps = segments.flatMap((segment) => (segment.kind === 'activity' ? segment.parts : []));
   const lastStep = steps.at(-1);
   const plural = useTypePlurals(reachesEntities(steps), locale);
@@ -72,7 +83,7 @@ export function AnswerSegments({
 
   return (
     <ChatActivity>
-      {timelineOf(segments, parts, sentAt).map((row) => {
+      {timelineOf(segments, parts, sentAt, effort).map((row) => {
         const at = milliseconds(row.at);
         const duration = milliseconds(row.took);
         if (row.kind === 'wait') {
@@ -85,6 +96,18 @@ export function AnswerSegments({
                   <span>{t.waiting}</span>
                 </Text>
               }
+              at={at}
+              duration={duration}
+            />
+          );
+        }
+        if (row.kind === 'effort') {
+          return (
+            <ChatActivityStep
+              key={row.key}
+              icon={<ScalesIcon />}
+              title={row.level ? t.effortChosen(levels[row.level]) : t.effortUnchosen}
+              status={row.level ? 'done' : 'failed'}
               at={at}
               duration={duration}
             />

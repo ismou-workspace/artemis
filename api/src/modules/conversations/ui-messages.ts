@@ -120,6 +120,7 @@ export function answerMetadata(answer: AnswerRecord, placement: Placement): Mess
     status: answer.status,
     error: answer.error,
     promptTokens: answer.content.promptTokens ?? null,
+    ...(answer.content.effortChoice && { effortChoice: answer.content.effortChoice }),
   };
 }
 

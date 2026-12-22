@@ -42,8 +42,10 @@ describe('reasoning effort', () => {
     await addRouter();
     expect((await choose('auto')).status).toBe(200);
 
-    await test.send(administrator, hello);
+    const { conversation } = await test.send(administrator, hello);
 
+    // What it chose, and when it was asked, are kept with the answer.
+    expect(conversation.messages.at(-1)?.metadata?.effortChoice).toMatchObject({ level: 'low' });
     expect(test.typesafe.requests).toEqual([
       {
         model: 'jev-latest',
@@ -68,6 +70,7 @@ describe('reasoning effort', () => {
     const { conversation } = await test.send(administrator, hello);
 
     expect(conversation.messages.at(-1)?.metadata?.status).toBe('complete');
+    expect(conversation.messages.at(-1)?.metadata?.effortChoice).toMatchObject({ level: null });
     expect(JSON.stringify(test.mistral.requests.at(-1))).toContain('"reasoning_effort":"high"');
   });
 });

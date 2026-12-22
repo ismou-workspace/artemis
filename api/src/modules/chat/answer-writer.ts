@@ -155,7 +155,7 @@ export interface AnswerWriterOptions {
   openai: Pick<OpenAiGateway, 'drawImage'>;
   melious: Pick<MeliousGateway, 'executeTool'>;
   engine: LanguageEngine;
-  reasoning: Pick<ReasoningRouter, 'levelFor'>;
+  reasoning: Pick<ReasoningRouter, 'choose'>;
   entities: EntityGateway;
   preparation: TurnPreparation;
   naming: ConversationNaming;
@@ -472,10 +472,15 @@ export function createAnswerWriter({
           compaction: () => view.scope,
         });
         // Left to the decision model, the level is chosen once, from the message answered.
-        const level = await untilAborted(
-          reasoning.levelFor(conversation.model, job.person.content.text, handle.signal),
+        const choice = await untilAborted(
+          reasoning.choose(conversation.model, job.person.content.text, handle.signal),
           handle.signal,
         );
+        if (choice) {
+          content.effortChoice = choice;
+          handle.emit({ type: 'effort', choice });
+        }
+        const level = choice?.level ?? undefined;
         for (let count = 0; count < MAX_REQUESTS_PER_ANSWER; count++) {
           streaming = { times: [], outputs: {}, partial: { blocks: [], times: [] } };
           const message = await request(

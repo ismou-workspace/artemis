@@ -1,4 +1,4 @@
-import type { ArtemisUIMessagePart } from '@ismou-workspace/artemis-contracts';
+import type { ArtemisUIMessagePart, EffortChoice } from '@ismou-workspace/artemis-contracts';
 import { isToolPart, partTiming } from '@ismou-workspace/artemis-contracts';
 import type { ActivityPart, Segment } from '@ismou-workspace/artemis-contracts/client';
 
@@ -42,6 +42,7 @@ function textSpanOf(parts: readonly ArtemisUIMessagePart[]): Span {
 /** One row of the timeline. `at` counts from the message sent; `took` is what it lasted. */
 export type TimelineRow = { key: string; at?: number; took?: number } & (
   | { kind: 'wait' }
+  | { kind: 'effort'; level: EffortChoice['level'] }
   | { kind: 'text'; text: string }
   | { kind: 'steer'; text: string }
   | { kind: 'step'; part: ActivityPart }
@@ -57,6 +58,7 @@ export function timelineOf(
   segments: readonly Segment[],
   parts: readonly ArtemisUIMessagePart[],
   sentAt: string | undefined,
+  effort?: EffortChoice,
 ): TimelineRow[] {
   const origin = timeOf(sentAt);
   const rows: TimelineRow[] = [];
@@ -78,6 +80,16 @@ export function timelineOf(
     const reached = endedAt ?? startedAt;
     if (reached !== undefined) until = Math.max(until ?? reached, reached);
   };
+
+  // Asked before the model is: the first thing the answer does.
+  if (effort) {
+    const startedAt = Date.parse(effort.startedAt);
+    const endedAt = Date.parse(effort.endedAt);
+    add(
+      { kind: 'effort', key: 'effort', level: effort.level },
+      { startedAt, endedAt, took: Math.max(0, endedAt - startedAt) },
+    );
+  }
 
   segments.forEach((segment, position) => {
     if (segment.kind === 'text') {

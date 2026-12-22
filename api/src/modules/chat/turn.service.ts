@@ -71,7 +71,7 @@ export interface TurnServiceOptions {
   starter: ConversationStarter;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   engine: LanguageEngine;
-  reasoning: Pick<ReasoningRouter, 'levelFor'>;
+  reasoning: Pick<ReasoningRouter, 'choose'>;
   tasks: ModelTasks;
   models: ModelCatalog;
   meliousGateway: Pick<MeliousGateway, 'executeTool'>;

@@ -1,6 +1,7 @@
 import type { ContentBlock, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages';
 import type {
   ConversationFile,
+  EffortChoice,
   MessageEntity,
   ToolResult,
 } from '@ismou-workspace/artemis-contracts';
@@ -158,4 +159,6 @@ export interface AnswerContent {
   steps: AnswerStep[];
   /** How long the prompt of its latest request was, in tokens (fresh and cached alike). */
   promptTokens?: number;
+  /** The reasoning effort the decision model chose, when it was asked. */
+  effortChoice?: EffortChoice;
 }

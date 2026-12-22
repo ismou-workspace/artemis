@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { MessageMetadata, Wait, WaitAnswer } from '@ismou-workspace/artemis-contracts';
+import type {
+  EffortChoice,
+  MessageMetadata,
+  Wait,
+  WaitAnswer,
+} from '@ismou-workspace/artemis-contracts';
 import type { AssistantPart } from '../conversations/answer-parts';
 import type { Steer } from '../conversations/message-content';
 
@@ -14,6 +19,8 @@ export type TurnEvent =
   | { type: 'delta'; index: number; text: string }
   /** The person sent a message, which waits for the answer's next step to join it. */
   | { type: 'queued'; steer: Steer }
+  /** The decision model chose how hard the answer is reasoned. */
+  | { type: 'effort'; choice: EffortChoice }
   /** The conversation got its title. */
   | { type: 'title'; title: string }
   /** The answer waits for the person or a page (`turnWait` answers it). */

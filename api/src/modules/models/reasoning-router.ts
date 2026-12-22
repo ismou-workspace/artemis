@@ -1,4 +1,4 @@
-import type { ReasoningLevel } from '@ismou-workspace/artemis-contracts';
+import type { EffortChoice, ReasoningLevel } from '@ismou-workspace/artemis-contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { ModelCatalog } from './model-catalog';
@@ -32,15 +32,24 @@ export function createReasoningRouter({
   logger,
 }: ReasoningRouterOptions) {
   return {
-    /** The level chosen for this message; none when the model's own setting holds. */
-    async levelFor(
+    /**
+     * What the decision model chose for this message, and when it was asked; none when the
+     * model's own setting holds.
+     */
+    async choose(
       ref: string | null,
       text: string,
       signal: AbortSignal,
-    ): Promise<ReasoningLevel | undefined> {
+    ): Promise<EffortChoice | undefined> {
       const model = models.resolve(ref);
       const credentials = settings.find('typesafe');
       if (!model.autoReasoning || !credentials || text.trim() === '') return undefined;
+      const startedAt = new Date().toISOString();
+      const chosen = (level: ReasoningLevel | null): EffortChoice => ({
+        level,
+        startedAt,
+        endedAt: new Date().toISOString(),
+      });
       try {
         const choice = await typesafe.chooseReasoning(
           credentials.key,
@@ -48,11 +57,11 @@ export function createReasoningRouter({
           model.reasoningLevels,
           signal,
         );
-        return model.reasoningLevels.find((level) => level === choice);
+        return chosen(model.reasoningLevels.find((level) => level === choice) ?? null);
       } catch (error) {
         // The answer doesn't depend on it: it goes on at the model's default.
         logger.warn({ err: error }, 'The reasoning effort could not be chosen.');
-        return undefined;
+        return chosen(null);
       }
     },
   };

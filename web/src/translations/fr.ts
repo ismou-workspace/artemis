@@ -148,6 +148,8 @@ export const fr: Translation<ArtemisMessages> = {
       thinking: 'Réflexion',
       steps: (count: number) => plural(count, '1 étape', `${count} étapes`),
       /** « 12 s », « 5 min 32 s ». */
+      effortChosen: (level: string) => `Jev a choisi le raisonnement : ${level}`,
+      effortUnchosen: 'Jev n’a pas répondu : raisonnement par défaut',
       /** A time between two steps that none of them took. */
       waiting: 'Attente',
       /** How long a message sent meanwhile waited for the answer to take it. */

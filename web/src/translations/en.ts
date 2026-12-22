@@ -153,6 +153,8 @@ export const en = {
       thought: 'Thought',
       thinking: 'Thinking',
       steps: (count: number) => plural(count, '1 step', `${count} steps`),
+      effortChosen: (level: string) => `Jev chose the reasoning: ${level}`,
+      effortUnchosen: 'Jev didn’t answer: default reasoning',
       /** A time between two steps that none of them took. */
       waiting: 'Waiting',
       /** How long a message sent meanwhile waited for the answer to take it. */
