@@ -153,6 +153,8 @@ export const en = {
       thought: 'Thought',
       thinking: 'Thinking',
       steps: (count: number) => plural(count, '1 step', `${count} steps`),
+      memoryRead: 'Read memory, skills and context',
+      contextRead: 'Read the context',
       effortChosen: (level: string) => `Jev chose the reasoning: ${level}`,
       effortUnchosen: 'Jev didn’t answer: default reasoning',
       /** A time between two steps that none of them took. */

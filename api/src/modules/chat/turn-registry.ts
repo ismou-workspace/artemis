@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   EffortChoice,
   MessageMetadata,
+  Preparation,
   Wait,
   WaitAnswer,
 } from '@ismou-workspace/artemis-contracts';
@@ -19,6 +20,8 @@ export type TurnEvent =
   | { type: 'delta'; index: number; text: string }
   /** The person sent a message, which waits for the answer's next step to join it. */
   | { type: 'queued'; steer: Steer }
+  /** What the model needs to be asked was read. */
+  | { type: 'preparation'; preparation: Preparation }
   /** The decision model chose how hard the answer is reasoned. */
   | { type: 'effort'; choice: EffortChoice }
   /** The conversation got its title. */

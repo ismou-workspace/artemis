@@ -447,7 +447,14 @@ export function createAnswerWriter({
       try {
         const setup = await untilAborted(setupOf(conversation), handle.signal);
         if (needsPreparation(job.person.content, setup.sandbox)) {
+          const startedAt = new Date().toISOString();
           await untilAborted(preparation.prepare(job, setup, handle.signal), handle.signal);
+          content.preparation = {
+            computer: setup.sandbox,
+            startedAt,
+            endedAt: new Date().toISOString(),
+          };
+          handle.emit({ type: 'preparation', preparation: content.preparation });
         }
         end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
         // The view is read once, as the turn starts: a chunk written meanwhile never changes the

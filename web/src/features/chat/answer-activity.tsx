@@ -2,6 +2,7 @@ import type {
   ArtemisUIMessagePart,
   ConversationFile,
   EffortChoice,
+  Preparation,
   Source,
 } from '@ismou-workspace/artemis-contracts';
 import {
@@ -23,6 +24,7 @@ import {
 } from '@ismou-workspace/ui';
 import { Markdown } from '@ismou-workspace/ui/markdown';
 import {
+  BookOpenIcon,
   ChatTextIcon,
   HourglassMediumIcon,
   LightbulbIcon,
@@ -43,6 +45,8 @@ export interface AnswerSegmentsProps {
   sentAt?: string;
   /** How hard the decision model chose to reason, when it was asked. */
   effort?: EffortChoice;
+  /** What was read before the model was asked. */
+  preparation?: Preparation;
   /** The pages and files the answer's texts cite, as a text shows them. */
   sources: ReadonlyMap<string, Source>;
   files: ReadonlyMap<string, ConversationFile>;
@@ -61,6 +65,7 @@ export function AnswerSegments({
   parts,
   sentAt,
   effort,
+  preparation,
   sources,
   files,
   active,
@@ -83,7 +88,7 @@ export function AnswerSegments({
 
   return (
     <ChatActivity>
-      {timelineOf(segments, parts, sentAt, effort).map((row) => {
+      {timelineOf(segments, parts, sentAt, { preparation, effort }).map((row) => {
         const at = milliseconds(row.at);
         const duration = milliseconds(row.took);
         if (row.kind === 'wait') {
@@ -96,6 +101,17 @@ export function AnswerSegments({
                   <span>{t.waiting}</span>
                 </Text>
               }
+              at={at}
+              duration={duration}
+            />
+          );
+        }
+        if (row.kind === 'preparation') {
+          return (
+            <ChatActivityStep
+              key={row.key}
+              icon={<BookOpenIcon />}
+              title={row.computer ? t.memoryRead : t.contextRead}
               at={at}
               duration={duration}
             />

@@ -3,6 +3,7 @@ import type {
   ConversationFile,
   EffortChoice,
   MessageEntity,
+  Preparation,
   ToolResult,
 } from '@ismou-workspace/artemis-contracts';
 
@@ -159,6 +160,8 @@ export interface AnswerContent {
   steps: AnswerStep[];
   /** How long the prompt of its latest request was, in tokens (fresh and cached alike). */
   promptTokens?: number;
+  /** What was read before the first request, when the message's context was still to write. */
+  preparation?: Preparation;
   /** The reasoning effort the decision model chose, when it was asked. */
   effortChoice?: EffortChoice;
 }

@@ -154,6 +154,8 @@ export {
   MessagePartSchema,
   type PartTiming,
   PartTimingSchema,
+  type Preparation,
+  PreparationSchema,
   partTiming,
   type SharedFileData,
   SharedFileDataSchema,

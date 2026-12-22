@@ -175,15 +175,16 @@ describe('the steps of an answer', () => {
     ]);
   });
 
-  it('starts with what the decision model chose, and what asking it took', () => {
+  it('starts with what was read, then what the decision model chose, and what each took', () => {
     render(
       <StepsDialog
         open
         onOpenChange={() => {}}
-        segments={[steps(thought(2, 3))]}
+        segments={[steps(thought(3, 4))]}
         parts={[]}
         sentAt={at(0)}
-        effort={{ level: 'low', startedAt: at(0), endedAt: at(1) }}
+        preparation={{ computer: true, startedAt: at(0), endedAt: at(1) }}
+        effort={{ level: 'low', startedAt: at(1), endedAt: at(2) }}
         sources={noSources}
         files={noFiles}
         active={false}
@@ -192,9 +193,10 @@ describe('the steps of an answer', () => {
 
     const rows = within(screen.getByRole('dialog')).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining('0 msJev chose the reasoning: Low1,000 ms'),
-      expect.stringContaining('1,000 msWaiting1,000 ms'),
-      expect.stringContaining('2,000 msThought1,000 ms'),
+      expect.stringContaining('0 msRead memory, skills and context1,000 ms'),
+      expect.stringContaining('1,000 msJev chose the reasoning: Low1,000 ms'),
+      expect.stringContaining('2,000 msWaiting1,000 ms'),
+      expect.stringContaining('3,000 msThought1,000 ms'),
     ]);
   });
 

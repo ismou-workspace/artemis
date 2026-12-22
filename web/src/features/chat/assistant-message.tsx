@@ -160,7 +160,10 @@ export function AssistantMessageView({
   const versionIds = message.metadata?.versionIds ?? [message.id];
   const versionsKey = versionIds.join('\n');
   const copyText = running ? '' : text;
-  const hasSteps = steps.length > 0 || metadata?.effortChoice !== undefined;
+  const hasSteps =
+    steps.length > 0 ||
+    metadata?.effortChoice !== undefined ||
+    metadata?.preparation?.computer === true;
   const actionsFor = useMemo(
     () =>
       (busy: boolean): ContextMenuAction[] => {
@@ -286,6 +289,7 @@ export function AssistantMessageView({
         parts={parts}
         sentAt={metadata?.createdAt}
         effort={metadata?.effortChoice}
+        preparation={metadata?.preparation}
         sources={sources}
         files={linked}
         active={running}

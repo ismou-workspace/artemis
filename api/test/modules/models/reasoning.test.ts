@@ -44,6 +44,8 @@ describe('reasoning effort', () => {
 
     const { conversation } = await test.send(administrator, hello);
 
+    // Without a computer, the context alone was read before the choice.
+    expect(conversation.messages.at(-1)?.metadata?.preparation).toMatchObject({ computer: false });
     // What it chose, and when it was asked, are kept with the answer.
     expect(conversation.messages.at(-1)?.metadata?.effortChoice).toMatchObject({ level: 'low' });
     expect(test.typesafe.requests).toEqual([

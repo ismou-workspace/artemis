@@ -207,6 +207,12 @@ export function createUIChunkWriter(messageId: string, metadata: MessageMetadata
           });
           break;
         }
+        case 'preparation':
+          chunks.push({
+            type: 'message-metadata',
+            messageMetadata: { ...metadata, preparation: event.preparation },
+          });
+          break;
         case 'effort':
           chunks.push({
             type: 'message-metadata',
