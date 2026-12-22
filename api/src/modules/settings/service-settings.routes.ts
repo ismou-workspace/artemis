@@ -2,6 +2,9 @@ import type { Platform } from '@ismou-workspace/app-server';
 import {
   ARTEMIS_API_PATHS,
   type Capabilities,
+  FeatureInputSchema,
+  FeatureSchema,
+  type FeatureSetting,
   ServiceInputSchema,
   ServiceSchema,
   type ServiceSetting,
@@ -17,6 +20,8 @@ export interface ServiceSettingsRoutesOptions {
   /** Administrators of the platform's apps only. */
   requireAdministrator: Platform['requireAdministrator'];
 }
+
+const FeatureParamsSchema = z.object({ feature: FeatureSchema });
 
 const ServiceParamsSchema = z.object({ service: ServiceSchema });
 
@@ -34,6 +39,23 @@ export function createServiceSettingsRoutes({
   return new Hono()
     .get(ARTEMIS_API_PATHS.capabilities, requirePermissions(), (context) =>
       context.json(settingsService.capabilities() satisfies Capabilities),
+    )
+    .get(ARTEMIS_API_PATHS.features, requireAdministrator, (context) => {
+      context.header('Cache-Control', 'no-store');
+      return context.json(settingsService.features() satisfies FeatureSetting[]);
+    })
+    .put(
+      ARTEMIS_API_PATHS.feature,
+      requireAdministrator,
+      validate('param', FeatureParamsSchema),
+      validate('json', FeatureInputSchema),
+      (context) =>
+        context.json(
+          settingsService.select(
+            context.req.valid('param').feature,
+            context.req.valid('json').provider,
+          ) satisfies FeatureSetting[],
+        ),
     )
     .get(ARTEMIS_API_PATHS.services, requireAdministrator, (context) => {
       context.header('Cache-Control', 'no-store');

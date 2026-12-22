@@ -24,6 +24,12 @@ export {
   uploadFile,
 } from './files.api.ts';
 export {
+  LIVE_TRANSCRIPTION_RATE,
+  type LiveTranscription,
+  type LiveTranscriptionHandlers,
+  openLiveTranscription,
+} from './live-transcription.ts';
+export {
   fetchMemoryFile,
   fetchMemoryFiles,
   forgetAllMemories,
@@ -61,9 +67,11 @@ export {
 export { fetchSearchResults } from './search.api.ts';
 export {
   fetchCapabilities,
+  fetchFeatures,
   fetchModelSettings,
   fetchServices,
   removeService,
+  saveFeature,
   saveModelSelection,
   saveService,
 } from './settings.api.ts';
@@ -84,7 +92,7 @@ export {
   type ToolStepIcon,
   type TypePlural,
 } from './tool-steps.ts';
-export { transcribe } from './transcriptions.api.ts';
+export { createTranscriptionSession, transcribe } from './transcriptions.api.ts';
 export {
   createTurnStreams,
   FOLLOW_AGAIN_DELAY_MS,
@@ -144,10 +152,12 @@ export {
   useSearch,
 } from './use-search.ts';
 export {
+  useFeatures,
   useModelSettings,
   useRemoveService,
   useRemoveServiceKey,
   useSaveService,
+  useSelectFeature,
   useSelectModel,
   useServices,
 } from './use-services.ts';

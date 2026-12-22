@@ -108,8 +108,8 @@ export function artemisPlatformConfig(
 /**
  * Composition root of Artemis: one assistant each account talks with, in its main conversation and in
  * side conversations. Melious answers and runs hosted tools, Artemis runs its own tools (memory,
- * and pictures OpenAI draws), Brave Search finds pictures and products, and Melious transcribes
- * dictation. Conversations, their files and skills are each account's own, the files on the core
+ * and pictures OpenAI draws), Brave Search finds pictures and products, and OpenAI or Melious
+ * writes what people dictate. Conversations, their files and skills are each account's own, the files on the core
  * storage.
  *
  * `stop` ends the answers being written (each saves what it wrote) and the background work.
@@ -129,8 +129,10 @@ export function createArtemisApp({
   background = false,
 }: ArtemisAppOptions) {
   const log = logger ?? createSilentLogger();
+  const selections = createModelSelectionRepository(database);
   const settingsService = createServiceSettingsService({
     keys: createServiceKeyRepository(database, secrets),
+    selections,
   });
   settingsService.seed(config.serviceSeeds);
 
@@ -166,7 +168,7 @@ export function createArtemisApp({
       new OpenAiProvider(openaiFetch),
     ],
     settings: settingsService,
-    selections: createModelSelectionRepository(database),
+    selections,
   });
   const engine = createLanguageEngine({ models });
   const tasks = createModelTasks({ engine });
@@ -260,6 +262,7 @@ export function createArtemisApp({
 
   const dictationService = createDictationService({
     melious: meliousGateway,
+    openai,
     settings: settingsService,
   });
 

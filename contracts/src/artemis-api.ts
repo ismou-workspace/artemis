@@ -61,8 +61,16 @@ export const ARTEMIS_API_PATHS = {
   files: '/api/files',
   /** GET → the file's content: an attachment, or a file the assistant made. */
   fileContent: '/api/files/:fileId/content',
-  /** POST multipart (`audio`, a recording) → `Transcription`: what the person dictated, as text. */
+  /**
+   * POST multipart (`audio`, a recording) → `Transcription`: what the person dictated, as text,
+   * when dictation is transcribed once recorded (Melious).
+   */
   transcriptions: '/api/transcriptions',
+  /**
+   * POST → `TranscriptionSession`: a short-lived secret opening a live transcription with the
+   * provider, when dictation is written as it is spoken (OpenAI).
+   */
+  transcriptionSessions: '/api/transcriptions/sessions',
   /** GET → `Preferences`; PUT `Preferences` → `Preferences`: the account's own. */
   preferences: '/api/preferences',
   /** GET → `MemoryFile[]`, by path; DELETE → 204: forgets everything about the account. */
@@ -85,6 +93,10 @@ export const ARTEMIS_API_PATHS = {
   service: '/api/settings/services/:service',
   /** DELETE → `ServiceSetting`: one key of an outside service, by its id. */
   serviceKey: '/api/settings/services/:service/keys/:keyId',
+  /** GET → `FeatureSetting[]`: who does each feature. Administrators only. */
+  features: '/api/settings/features',
+  /** PUT `FeatureInput` → `FeatureSetting[]`: the provider of one feature. Administrators only. */
+  feature: '/api/settings/features/:feature',
   /** GET → `ModelSettings`; PUT `ModelSelectionInput` → `ModelSettings`: the models the keys give, and the one that answers. Administrators only. */
   models: '/api/settings/models',
   /** GET `?query=&count=` → `ImageResult[]`: pictures found on the web. */
@@ -117,8 +129,11 @@ export const CapabilitiesSchema = z.object({
   assistant: z.boolean(),
   /** Brave Search is set: Artemis shows pictures and products. */
   visuals: z.boolean(),
-  /** Melious is set: people dictate their messages. */
-  dictation: z.boolean(),
+  /**
+   * How people dictate: `live`, their words written as they speak (OpenAI); `recorded`, written
+   * once they are done (Melious); `null`, not at all.
+   */
+  dictation: z.enum(['live', 'recorded']).nullable(),
   /** OpenAI is set: Artemis draws and edits pictures (GPT Image). */
   imageGeneration: z.boolean(),
 });
@@ -604,6 +619,48 @@ export const MODEL_PROVIDERS = [
 
 export type ModelProviderId = (typeof MODEL_PROVIDERS)[number];
 
+/**
+ * What an outside service does for Artemis, besides answering (that is the model chosen): each
+ * with the services that can, the first of them used until an administrator chooses.
+ */
+export const FEATURE_PROVIDERS = {
+  dictation: ['openai', 'melious'],
+  images: ['openai'],
+  visuals: ['brave'],
+  webTools: ['melious'],
+} as const satisfies Record<string, readonly Service[]>;
+
+export type Feature = keyof typeof FEATURE_PROVIDERS;
+
+export const FEATURES = Object.keys(FEATURE_PROVIDERS) as [Feature, ...Feature[]];
+
+export const FeatureSchema = z.enum(FEATURES);
+
+/** Everything a service can do for Artemis: what its provider is offered for. */
+export function featuresOf(service: Service): ('chat' | Feature)[] {
+  const chat = (MODEL_PROVIDERS as readonly Service[]).includes(service) ? (['chat'] as const) : [];
+  return [
+    ...chat,
+    ...FEATURES.filter((feature) =>
+      (FEATURE_PROVIDERS[feature] as readonly Service[]).includes(service),
+    ),
+  ];
+}
+
+export const FeatureSettingSchema = z.object({
+  feature: FeatureSchema,
+  /** The services with a key that can do it. */
+  providers: z.array(ServiceSchema),
+  /** The one doing it (`null`: none can). */
+  selected: ServiceSchema.nullable(),
+});
+
+export type FeatureSetting = z.infer<typeof FeatureSettingSchema>;
+
+export const FeatureInputSchema = z.object({ provider: ServiceSchema });
+
+export type FeatureInput = z.infer<typeof FeatureInputSchema>;
+
 /** What a model does for Artemis. */
 export const MODEL_ROLES = ['chat'] as const;
 
@@ -681,6 +738,14 @@ export const ProductLookupSchema = z.object({
 });
 
 export type ProductLookup = z.infer<typeof ProductLookupSchema>;
+
+/** A live transcription to open: its secret, good until it expires (Unix seconds). */
+export const TranscriptionSessionSchema = z.object({
+  secret: z.string().min(1),
+  expiresAt: z.number().int(),
+});
+
+export type TranscriptionSession = z.infer<typeof TranscriptionSessionSchema>;
 
 /** The longest recording people dictate at once (what Melious takes). */
 export const MAX_DICTATION_BYTES = 25 * 1024 * 1024;

@@ -1,6 +1,6 @@
 # Artemis
 
-An app of Ismou. An assistant to talk with: its main conversation with the person, and side conversations. It answers with the model administrators choose among their keys' (GLM 5.3 Flash through Melious, Mistral 5 Flash/Nano, GPT-5.6 Luna), uses Melious-hosted web search, page reading, code execution and audio transcription, follows locally stored skills, and remembers each person; it shows pictures and products (Brave Search) and draws pictures (OpenAI's GPT Image).
+An app of Ismou. An assistant to talk with: its main conversation with the person, and side conversations. It answers with the model administrators choose among their keys' (GLM 5.3 Flash through Melious, Mistral 5 Flash/Nano, GPT-5.6 Luna), uses Melious-hosted web search, page reading and code execution, writes dictation with OpenAI (live) or Melious (once recorded), follows locally stored skills, and remembers each person; it shows pictures and products (Brave Search) and draws pictures (OpenAI's GPT Image).
 
 - `api/`: its server (Hono, `@ismou-workspace/app-server`), which serves the built web client
 - `web/`: its web client (Vite, React, `@ismou-workspace/app-react`, `@ismou-workspace/ui`)
@@ -51,14 +51,14 @@ The workspace folder also has `scripts/status.sh` (every repository's state), `s
 
 ## Settings
 
-The outside services are set by administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`) in Artemis › Settings › Administration (`ARTEMIS_API_PATHS.services`, kept in `service_credentials`). Each takes a key, kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters. `GET /api/capabilities` says what works.
+The outside services are providers administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`) add in Artemis › Settings › Administration (`ARTEMIS_API_PATHS.services`, kept in `service_keys`), each with a key, kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters. They choose who does each feature (`ARTEMIS_API_PATHS.features`, `FEATURE_PROVIDERS`), kept with the model chosen in `model_selections`. `GET /api/capabilities` says what works.
 
-| Service      | Setting | Without it                                       |
-| ------------ | ------- | ------------------------------------------------ |
-| Melious      | a key   | no GLM answers, hosted tools or dictation        |
-| Mistral AI   | a key   | no Mistral 5 answers                             |
-| Brave Search | a key   | no pictures, products found from their page only |
-| OpenAI       | a key   | no pictures drawn, no GPT-5.6 Luna answers       |
+| Service      | Gives                                                |
+| ------------ | ---------------------------------------------------- |
+| Melious      | GLM answers, hosted tools, dictation once recorded   |
+| Mistral AI   | Mistral 5 answers                                    |
+| Brave Search | pictures, products (else found from their page only) |
+| OpenAI       | GPT-5.6 Luna answers, pictures, live dictation       |
 
 When `MELIOUS_API_KEY`, `MISTRAL_API_KEY`, `BRAVE_API_KEY` or `OPENAI_API_KEY` name a service not yet set, Artemis starts with it (`seed`): a deployment configured once, which administrators change afterwards. In development put them in `api/.env.local`, which git ignores. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 

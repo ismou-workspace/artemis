@@ -40,7 +40,7 @@ describe('pictures drawn by OpenAI', () => {
     const capabilities = (await (
       await test.call('GET', ARTEMIS_API_PATHS.capabilities, test.signedIn())
     ).json()) as Capabilities;
-    expect(capabilities).toMatchObject({ imageGeneration: true, dictation: true });
+    expect(capabilities).toMatchObject({ imageGeneration: true, dictation: 'live' });
     await test.send(test.signedIn(), { kind: 'message', parentId: null, text: 'Hi' });
     expect(tools(test.melious.requests[0])).toContain(TOOL_NAMES.generateImage);
     expect(String(test.melious.requests[0]?.system)).toContain('# Image Generation');

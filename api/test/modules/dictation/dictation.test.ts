@@ -2,6 +2,7 @@ import {
   ARTEMIS_API_PATHS,
   MAX_DICTATION_BYTES,
   type Transcription,
+  type TranscriptionSession,
 } from '@ismou-workspace/artemis-contracts';
 import { describe, expect, it } from 'vitest';
 import { createArtemisTest, PUBLIC_URL } from '../../support/artemis-test-app';
@@ -9,8 +10,8 @@ import { createArtemisTest, PUBLIC_URL } from '../../support/artemis-test-app';
 /** A recording, as the browser's recorder makes it. */
 const recording = (bytes = 'voice') => new File([bytes], 'dictation.webm', { type: 'audio/webm' });
 
-function setup(melious = true) {
-  const test = createArtemisTest({ services: { melious } });
+function setup(melious = true, openai = false) {
+  const test = createArtemisTest({ services: { melious, openai } });
   const ada = test.signedIn();
   const dictate = (audio: File | undefined) => {
     const form = new FormData();
@@ -21,7 +22,12 @@ function setup(melious = true) {
       body: form,
     });
   };
-  return { test, dictate };
+  const open = () =>
+    test.app.request(ARTEMIS_API_PATHS.transcriptionSessions, {
+      method: 'POST',
+      headers: { cookie: ada, origin: PUBLIC_URL },
+    });
+  return { test, dictate, open };
 }
 
 describe('dictation', () => {
@@ -38,6 +44,30 @@ describe('dictation', () => {
     expect(sent?.form.has('language')).toBe(false);
     expect(sent?.form.get('prompt')).toBe('Ada Lovelace to Artemis through Ismou Workspace.');
     expect((sent?.form.get('file') as File | undefined)?.name).toBe('dictation.webm');
+  });
+
+  it('opens a live transcription with OpenAI, the key kept by the server', async () => {
+    const { test, open, dictate } = setup(true, true);
+
+    const response = await open();
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect((await response.json()) as TranscriptionSession).toEqual({
+      secret: 'ek_test',
+      expiresAt: 1_900_000_000,
+    });
+    const [sent] = test.openai.requests;
+    expect(sent?.authorization).toBe('Bearer sk-openai-test-key-7890');
+    expect((sent as { body: { session: unknown } }).body.session).toMatchObject({
+      type: 'transcription',
+      audio: { input: { transcription: { model: 'gpt-live-transcribe' } } },
+    });
+    // OpenAI dictates: a recording isn't taken.
+    expect((await dictate(recording())).status).toBe(503);
+  });
+
+  it('records for Melious when OpenAI has no key', async () => {
+    expect((await setup().open()).status).toBe(503);
   });
 
   it('rejects missing or oversized recordings', async () => {

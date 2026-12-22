@@ -30,7 +30,7 @@ export function RemoveServiceDialog({
   onOpenChange,
 }: RemoveServiceDialogProps) {
   const t = useMessages();
-  const messages = t.settings.services;
+  const messages = t.settings.providers;
   const remove = useRemoveService();
 
   function handleOpenChange(nextOpen: boolean) {

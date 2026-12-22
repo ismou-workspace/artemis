@@ -4,7 +4,7 @@ An assistant to talk with: it answers with the model administrators choose (GLM 
 
 ## Install
 
-In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators set its outside services: a model provider's key (Melious, Mistral AI or OpenAI: at least one, to answer; Melious also gives dictation and the hosted tools), Brave Search for pictures and products, and OpenAI to draw pictures.
+In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators add its providers with their keys, and choose who does each feature: a model provider (Melious, Mistral AI or OpenAI: at least one, to answer), Melious for the hosted tools, Brave Search for pictures and products, OpenAI to draw pictures and to write dictation as it is spoken (Melious writes it once recorded).
 
 ## Develop
 

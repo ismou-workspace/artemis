@@ -474,6 +474,9 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
           { status: 401 },
         );
       }
+      if (url.endsWith('/v1/realtime/client_secrets')) {
+        return Response.json({ value: 'ek_test', expires_at: 1_900_000_000 });
+      }
       return Response.json({
         data: [{ b64_json: Buffer.from(openai.picture).toString('base64') }],
       });

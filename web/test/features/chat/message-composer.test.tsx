@@ -116,7 +116,7 @@ function renderComposer(props: Partial<Parameters<typeof Composer>[0]> = {}) {
   stubFetch({
     [`GET ${APP_PROTOCOL_PATHS.session}`]: () => Response.json(SESSION),
     [`GET ${ARTEMIS_API_PATHS.capabilities}`]: () =>
-      Response.json({ assistant: true, dictation: false }),
+      Response.json({ assistant: true, dictation: null }),
     [`GET ${relayed(CORE_API_PATHS.entityTypes)}`]: () => Response.json({ types: [eventType] }),
     [`GET ${relayed(CORE_API_PATHS.entityProviders)}`]: () =>
       Response.json({

@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
   type Capabilities,
+  FEATURE_PROVIDERS,
+  FEATURES,
+  type Feature,
+  type FeatureSetting,
   MODEL_PROVIDERS,
   SERVICE_KEY_LIMITS,
   SERVICES,
@@ -9,6 +13,7 @@ import {
   type ServiceSetting,
 } from '@ismou-workspace/artemis-contracts';
 import { HTTPException } from 'hono/http-exception';
+import type { ModelSelectionRepository } from '../models/model-selection.repository';
 import type { ServiceKeyRecord, ServiceKeyRepository } from './service-key.repository';
 
 /** How many last characters of a key administrators see, to recognize it. */
@@ -35,15 +40,20 @@ const LEGACY_SERVICES = ['anthropic', 'groq'] as const;
 
 export interface ServiceSettingsServiceOptions {
   keys: ServiceKeyRepository;
+  /** Which provider does each feature, beside the models chosen. */
+  selections: ModelSelectionRepository;
 }
 
 /**
  * The outside services Artemis reaches (Melious, Brave Search, OpenAI), set by administrators of
  * the platform's apps for every account with their keys: none at first (unless the environment
- * names them). Melious powers chat, hosted tools and dictation; Brave Search adds pictures and
- * products, with up to three keys handed over in turn; OpenAI draws pictures.
+ * names them). Each feature besides answering is done by one of them (`FEATURE_PROVIDERS`), the
+ * one an administrator chose; Brave Search takes up to three keys, handed over in turn.
  */
-export function createServiceSettingsService({ keys: repository }: ServiceSettingsServiceOptions) {
+export function createServiceSettingsService({
+  keys: repository,
+  selections,
+}: ServiceSettingsServiceOptions) {
   const toKey = (record: ServiceKeyRecord): ServiceKey => ({
     id: record.id,
     keyHint: record.key.slice(-KEY_HINT_LENGTH),
@@ -66,7 +76,41 @@ export function createServiceSettingsService({ keys: repository }: ServiceSettin
     return first === undefined ? undefined : { key: first };
   }
 
+  /** The services with a key that can do a feature. */
+  const candidates = (feature: Feature): Service[] =>
+    FEATURE_PROVIDERS[feature].filter((service) => keysOf(service).length > 0);
+
+  /** The one doing it: the one chosen while its key stands, else the first that can. */
+  function providerFor(feature: Feature): Service | undefined {
+    const available = candidates(feature);
+    const chosen = selections.find(feature);
+    return available.find((service) => service === chosen) ?? available[0];
+  }
+
+  function features(): FeatureSetting[] {
+    return FEATURES.map((feature) => ({
+      feature,
+      providers: candidates(feature),
+      selected: providerFor(feature) ?? null,
+    }));
+  }
+
   return {
+    providerFor,
+
+    features,
+
+    /** Chooses who does a feature, among the services with a key that can. */
+    select(feature: Feature, provider: Service): FeatureSetting[] {
+      if (!candidates(feature).includes(provider)) {
+        throw new HTTPException(400, {
+          message: `${SERVICE_NAMES[provider]} can't do that now: set its key first.`,
+        });
+      }
+      selections.set(feature, provider);
+      return features();
+    },
+
     settings(): ServiceSetting[] {
       return SERVICES.map((service) => settingOf(service));
     },
@@ -90,10 +134,11 @@ export function createServiceSettingsService({ keys: repository }: ServiceSettin
 
     capabilities(): Capabilities {
       const set = (service: Service) => keysOf(service).length > 0;
+      const dictation = providerFor('dictation');
       return {
         assistant: MODEL_PROVIDERS.some(set),
         visuals: set('brave'),
-        dictation: set('melious'),
+        dictation: dictation === undefined ? null : dictation === 'openai' ? 'live' : 'recorded',
         imageGeneration: set('openai'),
       };
     },

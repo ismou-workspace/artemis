@@ -23,6 +23,7 @@ import type * as React from 'react';
 import { useMemo, useState } from 'react';
 import { useMessages } from '../../translations';
 import { AttachMenu } from './attach-menu';
+import { listen } from './live-dictation';
 import { pickedFile } from './picked-file';
 
 /** What the composer sends. */
@@ -73,8 +74,8 @@ export interface MessageComposerProps {
   /** Each new value puts the focus in the text (the panel opening). */
   focusRequest?: number;
   /**
-   * `stacked`: one row, the attach button, the text, the send button (a conversation). `bar`: one
-   * line, the text beside `icon`, the attach button and the send button (the assistant's panel).
+   * `stacked` (a conversation) or `bar` (the assistant's panel, `icon` leading): one line, the
+   * attach button, the text, the send button, until the text outgrows it.
    */
   layout?: ChatComposerLayout;
   /** In the `bar` layout, what leads the text: the assistant's mascot. */
@@ -99,8 +100,8 @@ export interface MessageComposerProps {
 }
 
 /**
- * Where the person writes, or dictates (when Melious is set up): the text, and the files and
- * entities attached to it.
+ * Where the person writes, or dictates (when a provider is set for it): the text, and the files
+ * and entities attached to it.
  */
 export function MessageComposer({
   attachments,
@@ -126,20 +127,15 @@ export function MessageComposer({
   const something =
     text.trim() !== '' || attachments.attachments.length > 0 || entities.entities.length > 0;
   const chips = attachments.attachments.length > 0 || entities.entities.length > 0;
-  const canDictate = useCapabilities().data?.dictation ?? false;
-  const dictation = useMemo<ChatComposerDictation | undefined>(
-    () =>
-      canDictate
-        ? {
-            transcribe,
-            onError: (error) =>
-              toast.error(t.dictationFailed, {
-                description: error instanceof Error ? error.message : undefined,
-              }),
-          }
-        : undefined,
-    [canDictate, t.dictationFailed],
-  );
+  const dictationMode = useCapabilities().data?.dictation;
+  const dictation = useMemo<ChatComposerDictation | undefined>(() => {
+    if (!dictationMode) return undefined;
+    const onError = (error: unknown) =>
+      toast.error(t.dictationFailed, {
+        description: error instanceof Error ? error.message : undefined,
+      });
+    return dictationMode === 'live' ? { listen, onError } : { transcribe, onError };
+  }, [dictationMode, t.dictationFailed]);
 
   function submit() {
     if (!something || !attachments.ready || disabled) return;

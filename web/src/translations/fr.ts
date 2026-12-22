@@ -272,59 +272,78 @@ export const fr: Translation<ArtemisMessages> = {
       loadFailed: 'Le mode développeur n’a pas pu être chargé',
       saveFailed: 'Le mode développeur n’a pas pu être enregistré',
     },
-    models: {
-      title: 'Modèle',
-      description:
-        'Le modèle qui répond dans les nouvelles conversations, parmi ceux que donnent les clés ci-dessous. Une conversation garde le modèle avec lequel elle a commencé.',
-      loadFailed: 'Les modèles n’ont pas pu être chargés',
-      none: 'Aucun modèle pour l’instant : ajoutez une clé ci-dessous.',
-      saved: 'Modèle enregistré',
-      saveFailed: 'Le modèle n’a pas pu être enregistré',
-      price: (price: { currency: string; input: number; output: number }) =>
-        `${price.input} / ${price.output} ${price.currency} par million de tokens (entrée / sortie)`,
-    },
-    services: {
-      title: 'Services',
+    providers: {
+      title: 'Fournisseurs',
       description:
         'Les services externes utilisés par Artemis, pour tous les utilisateurs. Seuls les administrateurs peuvent les voir et les configurer.',
-      loadFailed: 'Les services n’ont pas pu être chargés',
+      loadFailed: 'Les fournisseurs n’ont pas pu être chargés',
+      emptyTitle: 'Aucun fournisseur',
+      emptyDescription:
+        'Ajoutez-en un avec sa clé API : Artemis a besoin d’un fournisseur de modèles pour répondre.',
+      add: 'Ajouter un fournisseur',
+      addDescription: 'Chaque fournisseur apporte ses fonctionnalités.',
+      allAdded: 'Tous les fournisseurs sont configurés.',
+      back: 'Revenir aux fournisseurs',
       names: {
         melious: 'Melious',
         mistral: 'Mistral AI',
         brave: 'Brave Search',
         openai: 'OpenAI',
       },
-      descriptions: {
-        melious:
-          'GLM 5.3 Flash répond, recherche sur le web, exécute du code et transcrit la voix.',
-        mistral: 'Mistral 5 Flash et Nano répondent.',
-        brave:
-          'La recherche d’images, pour qu’Artemis affiche des photos et des produits dans ses réponses. Jusqu’à trois clés sont utilisées à tour de rôle : l’erreur de crédit n’apparaît que lorsqu’elles sont toutes épuisées.',
-        openai: 'La génération et la retouche d’images (GPT Image).',
-      },
       removeDescriptions: {
         melious:
-          'Artemis ne pourra plus transcrire la voix, et les conversations qui utilisent un modèle Melious ne répondront plus, tant que Melious n’aura pas été reconfiguré.',
+          'Les conversations qui utilisent un modèle Melious ne répondront plus, et la recherche web et l’exécution de code s’arrêteront, tant qu’il n’aura pas été reconfiguré.',
         mistral:
           'Les conversations qui utilisent un modèle Mistral ne répondront plus tant qu’il n’aura pas été reconfiguré.',
         brave: 'Les réponses n’afficheront plus d’images ni de produits.',
-        openai: 'Artemis ne pourra plus générer d’images.',
+        openai:
+          'Artemis ne pourra plus générer d’images ni transcrire en direct, et les conversations qui utilisent un modèle OpenAI ne répondront plus.',
       },
-      configured: 'Configuré',
-      notConfigured: 'Non configuré',
-      keyCount: (count: number, limit: number) => `${count} clé(s) sur ${limit} enregistrée(s)`,
-      key: 'Clé',
-      keyReplaced: 'La nouvelle clé remplacera celle déjà enregistrée.',
+      keyDescriptions: {
+        melious: 'Sa clé API, depuis votre compte Melious.',
+        mistral: 'Sa clé API, depuis votre compte Mistral AI.',
+        brave:
+          'Jusqu’à trois clés sont utilisées à tour de rôle : l’erreur de crédit n’apparaît que lorsqu’elles sont toutes épuisées.',
+        openai: 'Sa clé API, depuis votre compte OpenAI.',
+      },
+      key: 'Clé API',
       keyTooShort: (length: number) => `Au moins ${length} caractères.`,
+      options: (name: string) => `Gérer ${name}`,
+      replaceKey: 'Remplacer la clé',
+      addKey: 'Ajouter une clé',
       removeKey: (keyHint: string) => `Retirer la clé qui se termine par ${keyHint}`,
-      removeAll: 'Retirer toutes les clés',
+      remove: 'Retirer le fournisseur',
       keyRemoveFailed: 'La clé n’a pas pu être retirée',
       saved: (name: string) => `${name} enregistré`,
-      saveFailed: 'Le service n’a pas pu être enregistré',
+      saveFailed: 'Le fournisseur n’a pas pu être enregistré',
       removeTitle: (name: string) => `Retirer ${name} ?`,
       removeKeys: (count: number) =>
         count === 1 ? 'Sa clé sera retirée.' : `Les ${count} clés seront retirées.`,
-      removeFailed: 'Le service n’a pas pu être retiré',
+      removeFailed: 'Le fournisseur n’a pas pu être retiré',
+    },
+    features: {
+      title: 'Fonctionnalités',
+      description: 'Quel fournisseur fait quoi, parmi ceux configurés ci-dessus.',
+      loadFailed: 'Les fonctionnalités n’ont pas pu être chargées',
+      none: 'Aucun fournisseur',
+      saved: 'Choix enregistré',
+      saveFailed: 'Le choix n’a pas pu être enregistré',
+      names: {
+        chat: 'Réponses',
+        dictation: 'Dictée',
+        images: 'Génération d’images',
+        visuals: 'Images et produits',
+        webTools: 'Recherche web et code',
+      },
+      descriptions: {
+        chat: 'Le modèle des nouvelles conversations. Une conversation garde celui avec lequel elle a commencé.',
+        dictation: 'OpenAI écrit pendant que vous parlez ; Melious une fois que vous avez fini.',
+        images: 'La génération et la retouche d’images.',
+        visuals: 'Les images et produits trouvés sur le web.',
+        webTools: 'Chercher et lire le web, exécuter du code.',
+      },
+      price: (price: { currency: string; input: number; output: number }) =>
+        `${price.input} / ${price.output} ${price.currency} par million de tokens (entrée / sortie)`,
     },
   },
 };

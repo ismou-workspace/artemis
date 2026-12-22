@@ -4,6 +4,9 @@ import { z } from 'zod';
 import {
   ARTEMIS_API_PATHS,
   CapabilitiesSchema,
+  type Feature,
+  type FeatureInput,
+  FeatureSettingSchema,
   type ModelSelectionInput,
   ModelSettingsSchema,
   type Service,
@@ -45,5 +48,17 @@ export function removeServiceKey(service: Service, keyId: string) {
     {
       method: 'DELETE',
     },
+  );
+}
+
+export function fetchFeatures(signal?: AbortSignal) {
+  return fetchJson(ARTEMIS_API_PATHS.features, z.array(FeatureSettingSchema), { signal });
+}
+
+export function saveFeature(feature: Feature, input: FeatureInput) {
+  return fetchJson(
+    fillPath(ARTEMIS_API_PATHS.feature, { feature }),
+    z.array(FeatureSettingSchema),
+    { method: 'PUT', body: input },
   );
 }

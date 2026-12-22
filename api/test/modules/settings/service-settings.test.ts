@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import {
   ARTEMIS_API_PATHS,
   type Capabilities,
+  type FeatureSetting,
   SERVICES,
   type ServiceSetting,
 } from '@ismou-workspace/artemis-contracts';
@@ -55,7 +56,7 @@ describe("Artemis's outside services", () => {
     expect(await capabilities()).toEqual({
       assistant: true,
       visuals: false,
-      dictation: true,
+      dictation: 'recorded',
       imageGeneration: false,
     });
 
@@ -63,7 +64,7 @@ describe("Artemis's outside services", () => {
     expect(await capabilities()).toEqual({
       assistant: true,
       visuals: true,
-      dictation: true,
+      dictation: 'recorded',
       imageGeneration: false,
     });
   });
@@ -159,6 +160,33 @@ describe("Artemis's outside services", () => {
       text: 'Hello',
     });
     expect(turn.response.status).toBe(503);
+  });
+
+  it('lets an administrator choose who does a feature, among those with a key', async () => {
+    const { test, administrator } = setup();
+    const features = async () =>
+      (await (
+        await test.call('GET', ARTEMIS_API_PATHS.features, administrator)
+      ).json()) as FeatureSetting[];
+    const dictation = async () => (await features()).find((entry) => entry.feature === 'dictation');
+    const choose = (provider: string) =>
+      test.call(
+        'PUT',
+        fillPath(ARTEMIS_API_PATHS.feature, { feature: 'dictation' }),
+        administrator,
+        { provider },
+      );
+
+    expect(await dictation()).toMatchObject({ providers: ['melious'], selected: 'melious' });
+    expect((await choose('openai')).status).toBe(400);
+
+    await test.call('PUT', servicePath('openai'), administrator, { key: 'sk-another-key-1111' });
+    expect(await dictation()).toMatchObject({
+      providers: ['openai', 'melious'],
+      selected: 'openai',
+    });
+    expect((await choose('melious')).status).toBe(200);
+    expect(await dictation()).toMatchObject({ selected: 'melious' });
   });
 
   it('is for administrators only', async () => {
