@@ -1,6 +1,6 @@
 # Artemis
 
-Artemis answers with the model administrators choose among those their keys give (GLM 5.3 Flash through Melious, Mistral 5 Flash and Nano, OpenAI's GPT-5.6 Luna). It uses Melious-hosted web search, page reading and code execution; remembers each person across conversations; shows pictures and products from Brave Search; and draws pictures with OpenAI. Skills are stored by Artemis. Each outside service it reaches (Melious, Mistral AI, Brave Search, OpenAI) is a provider administrators add with its key, which stays in Artemis; they choose who does each feature (`FEATURE_PROVIDERS`: answering is the model chosen; dictation is OpenAI's or Melious's). Chat uses Melious's Anthropic-compatible Messages protocol as a client format only; Artemis does not call Anthropic APIs. It is the platform's assistant: it reads and changes the person's entities of every app through the core, and every other app shows it in a dock. It knows no other app by name.
+Artemis answers with the model administrators choose among those their keys give (GLM 5.3 Flash through Melious, Mistral 5 Flash and Nano, OpenAI's GPT-5.6 Luna, Anthropic's Claude). Each person has a permanent computer (a [Dormice](https://github.com/BitMiracle-AI/Dormice) sandbox) it works on, where its memory of them lives. It searches and reads the web (the model's own search, Brave or Exa), shows pictures and products from Brave Search, and draws pictures with OpenAI. Skills are stored by Artemis. Each outside service it reaches is a provider administrators add with its key, which stays in Artemis; they choose who does each feature (`FEATURE_PROVIDERS`). It is the platform's assistant: it reads and changes the person's entities of every app through the core, and every other app shows it in a dock. It knows no other app by name.
 
 ## What it declares
 
@@ -20,7 +20,7 @@ The first message names the conversation: Melious writes a title of six words at
 
 A conversation keeps the system prompt, tools and skills it started with, word for word. Each message is written after a system context, `<system_context_{secret}>` (the secret is random, kept with the conversation): the time, the person (`<user>`: name and email, with `admin` for an administrator of the platform's apps; written with every message), the persona (`<persona>`: its text whole, with a revision that goes up when it changes), the entity types the person's apps offer (`<entity_types>`), the memory profile (`<memory_profile>`: the whole profile in the conversation's first message, then the `- `/`+ ` lines changed since the message before), and the page the person is on (`<page>`, every message). Each block carries a revision and is written only when it changed; the message keeps what it sent (`sent`). The person's message follows in `<user_message>`: its entities and attachments, then its `<content>`.
 
-The system prompt (`systemPromptFor`, its text in `api/src/modules/chat/prompts/`) gives Artemis her personality and teaches her how Artemis shows what she writes: the system context of each message, her container and the files she gives, the sources she cites, her memory, her style. `visuals.md` (each visual, its language and when to use it) joins it when pictures and products are set up, and `image_generation.md` (the pictures she draws) when OpenAI is set. The prompt holds no persona: it comes in the system context.
+The system prompt (`systemPromptFor`, its text in `api/src/modules/chat/prompts/`) gives Artemis her personality and teaches her how Artemis shows what she writes: the system context of each message, her computer and the files she shows, the sources she cites, her style. `web.md`, `sandbox.md` (the computer and the memory), `visuals.md` (each visual, its language and when to use it) joins it when pictures and products are set up, and `image_generation.md` (the pictures she draws) when OpenAI is set. The prompt holds no persona: it comes in the system context.
 
 The prompt is Markdown with `{{model}}`, `{{conversation.secret}}` and `{{visual.*}}` placeholders filled in when a conversation starts; an unknown placeholder throws instead of rendering empty. The person's name is not in it: it is in the memory profile. The build copies the `prompts/` folder to `dist/prompts/`, next to the bundle that reads it.
 
@@ -34,9 +34,9 @@ A message sent while an answer is written is a steer: `POST /api/conversations/:
 
 ## Main and side conversations
 
-Each account has one main conversation (`conversations.is_main`, one per account by a partial unique index): the home of the Artemis app. `GET /api/conversations/main` (`ARTEMIS_API_PATHS.mainConversation`) returns it, created empty at its first read (`ensureMain`). Its hosted tools are fetched first, so the read answers `503` while no Melious key is set. Every other conversation is a side conversation: its client names it (a UUID), and its first message posted to `turns` under that id starts it. Until then, `GET` of that id answers 404, which a client shows as a chat not started yet.
+Each account has one main conversation (`conversations.is_main`, one per account by a partial unique index): the home of the Artemis app. `GET /api/conversations/main` (`ARTEMIS_API_PATHS.mainConversation`) returns it, created empty at its first read (`ensureMain`). Its web tools are chosen first, so the read answers `503` while no model is set. Every other conversation is a side conversation: its client names it (a UUID), and its first message posted to `turns` under that id starts it. Until then, `GET` of that id answers 404, which a client shows as a chat not started yet.
 
-The persona is the assistant's personality: a Markdown file of the account's memory, `/memories/persona.md` (`MEMORY_PERSONA_PATH`), edited in Artemis › Settings › Memory like any other file. Until the account writes its own, the default one stands (`api/src/modules/memory/persona.md`, copied next to the bundle): it is stored as the account's file from the first touch of its memory (the memory tool, the system context or the list), so it is listed like the others; erased, it comes back as the default one. An empty file is no persona. It is written whole in the system context (`<persona>`), with a revision that goes up when its text changes.
+The persona is the assistant's personality: a Markdown file of its memory, `/home/user/memory/persona.md` (`MEMORY_PERSONA_PATH`), edited in Artemis › Settings › Memory like any other file. Until the account writes its own, the default one stands (`api/src/modules/memory/persona.md`, copied next to the bundle): it is written to the sandbox the first time its memory is used; erased, it comes back as the default one. An empty file is no persona. Without sandboxes, the default persona always stands. It is written whole in the system context (`<persona>`), with a revision that goes up when its text changes.
 
 ## Search
 
@@ -62,7 +62,7 @@ Both stream the AI SDK's UI message stream (server-sent events of `ArtemisUIMess
 3. `DELETE` on the same path stops it: the answer keeps what was written, marked `stopped`. Its waits end with it.
 4. `POST /api/conversations/:conversationId/turn/waits/:waitId` (`ARTEMIS_API_PATHS.turnWait`, a `WaitAnswer`) answers what the turn waits for (see [Waits](#waits)): `204`; `404` when the turn waits for no such thing; `409` once answered or ended; `400` for an answer of another kind, or another page's.
 
-The turns run in Artemis's server (`createTurnRegistry`), in memory. An answer still running when the server stops is marked `failed` at the next start. An answer takes at most 40 model requests (`MAX_REQUESTS_PER_ANSWER`), including follow-up requests after Melious-hosted or Artemis tools run.
+The turns run in Artemis's server (`createTurnRegistry`), in memory. An answer still running when the server stops is marked `failed` at the next start. An answer takes at most 40 model requests (`MAX_REQUESTS_PER_ANSWER`), including follow-up requests after tools run.
 
 The web client greets a new conversation with Artemis's mascot (the platform's `Mascot`, as in its icon), which then heads the conversation (above its messages, no bar) and, while an answer is written, sits in the header thinking, with the step under way on one status line under the title (`ChatStatus`, named by `currentStepLabel`). Its messages carry no avatar.
 
@@ -76,7 +76,9 @@ A conversation whose prompt passes 60,000 tokens (`COMPACTION.triggerTokens`, `c
 
 One model answers a conversation, names it and summarizes its compactions: the one chosen when the conversation started (`conversations.model`, `provider:id`; `null` before there were several providers is Melious's GLM 5.3 Flash). New conversations start with the model administrators chose (`GET`/`PUT` `ARTEMIS_API_PATHS.models`, kept in `model_selections`), among the models of the providers whose key is set; the model is told its name in the system prompt.
 
-Providers are classes (`api/src/modules/models`): each extends `ModelProvider` and says which models Artemis offers (`known`: names and, for a provider whose list gives none, a dated price), which of them a key reaches (`models`, from the provider's own list: Melious's with `include_meta` also gives each model's prices, in euros), and how to call one (`chat`, a model of the Vercel AI SDK). `ModelCatalog` joins them with the keys and the choice. `LanguageEngine` is the adapter: it turns the conversation, which Artemis stores as the blocks of the Messages protocol, into the AI SDK's messages, and each stream back into those blocks (`ModelStream`), so the answer writer does not know the provider. Every answer is written at the highest reasoning (`Thinking` `high`, which each provider maps: Melious's models get adaptive thinking at `high` effort); titles and summaries have none. Only models that sign their reasoning (Melious's) are given their earlier reasoning back. Old stored blocks of Melious's own server tools (`server_tool_use`) are not given to any model, and a citation is shown but not sent back.
+Providers are classes (`api/src/modules/models`): each extends `ModelProvider` and says which models Artemis offers (`known`: names and, for a provider whose list gives none, a dated price), which of them a key reaches (`models`, from the provider's own list: Melious's with `include_meta` also gives each model's prices, in euros), and how to call one (`chat`, a model of the Vercel AI SDK). `ModelCatalog` joins them with the keys and the choice. `LanguageEngine` is the adapter: it turns the conversation, which Artemis stores as the blocks of the Messages protocol, into the AI SDK's messages, and each stream back into those blocks (`ModelStream`), so the answer writer does not know the provider. Every answer is written at the highest reasoning (`Thinking` `high`, which each provider maps: Melious's models get adaptive thinking at `high` effort); titles and summaries have none. Only models that sign their reasoning (Melious's, Claude) are given their earlier reasoning back. Calls a provider ran itself (`server_tool_use`, its web search) go back to Claude with their results, to no other; a citation is shown but not sent back. Claude thinks adaptively, and a request its safeguards decline goes to the model Anthropic chooses (`fallbacks`).
+
+An administrator may keep Mistral's inference to the EU or the US (`PUT ARTEMIS_API_PATHS.serviceRegion`, `REGIONAL_SERVICES`): its regional endpoint then answers and lists its models, and prices show at 1.1× (`REGIONAL_PRICE_FACTOR`). By default Mistral places it.
 
 Adding a provider: a `ModelProvider` subclass in `models/providers`, its id in `MODEL_PROVIDERS` and `SERVICES` (contracts), its fetch in `createArtemisApp`.
 
@@ -90,10 +92,11 @@ An answer is shown as messages: each paragraph (a blank line ends it), each visu
 
 | Tool             | What                                                                                   | Runs at |
 | ---------------- | -------------------------------------------------------------------------------------- | ------- |
-| `web_search`     | searches the web through Melious's hosted tool API                                     | Melious |
-| `web_fetch`      | reads a web page through Melious's hosted tool API                                     | Melious |
-| `code_execution` | runs code through Melious's hosted tool API (no persistent filesystem)                 | Melious |
-| `memory`         | reads and writes the person's memory, when it is on                                    | Artemis |
+| `web_search`     | searches the web (see [Web](#web))                                                     | varies  |
+| `web_fetch`      | reads a web page                                                                       | varies  |
+| `bash`           | runs a command on the person's computer (see [Computer](#computer))                    | Dormice |
+| `read`           | reads a file of the computer: numbered lines, or a picture shown to the model          | Dormice |
+| `write`, `edit`  | writes a file, or replaces text in it                                                  | Dormice |
 | `generate_image` | draws a picture, or changes pictures of the conversation, when OpenAI is set           | Artemis |
 | `send_message`   | sends a message to the person while the answer goes on, in a bubble of its own         | Artemis |
 | `react`          | reacts to the person's last message with one emoji, shown under its bubble             | Artemis |
@@ -112,7 +115,21 @@ An answer is shown as messages: each paragraph (a blank line ends it), each visu
 
 A type written through operations of its own (an email: Mail fills the sender, the HTML, the dates...) is not created with `create_entity`: its operations that take JSON declare the JSON Schema of their input in the type (`inputs`, `describe_entity_type` lists them as `runnable`), and `run_entity_operation` runs one (`EntityGateway.operate`). Artemis knows nothing of the type: an operation needing `read` runs at once, one needing `write` follows the other changes (`confirm`), and one needing more (`send`, `share`) always waits for the person (`operation: 'operate'` in the confirmation card), whatever `confirm` says. The person grants those permissions to Artemis in the core (`*:send` in its manifest). Conversations started before a tool exists keep the tools they started with.
 
-Artemis executes Melious-hosted tools through Melious's REST API. It runs its own tools locally after checking each input against its schema.
+Artemis checks the input of each tool it runs against its schema.
+
+## Web
+
+Who searches and reads the web is the `webSearch` feature: `builtin` (the model's own search, offered while the model chosen for new conversations has one: Claude's `web_search` and `web_fetch`, OpenAI's `web_search`, Melious's hosted tools), Brave Search, or Exa. A conversation whose model has no search of its own gets Brave or Exa (`WebService.toolsFor`). Artemis then runs the calls itself: with Brave, pages are fetched by Artemis (public addresses only); with Exa, by Exa.
+
+## Computer
+
+With a [Dormice](https://github.com/BitMiracle-AI/Dormice) server set (its address and API token, the `sandbox` feature), each account has one permanent sandbox (`artemis-<account id>`), created or woken at its first use by a piece of work and shared by all its conversations (`SandboxService`, `DormiceGateway`). A conversation that starts then has `bash`, `read`, `write` and `edit`, and `prompts/sandbox.md`.
+
+- **Attachments** are copied to `/home/user/uploads/<id>/<name>`, the path told with each in `<user_message>`; so are the pictures Artemis draws.
+- **Drive** and other apps' files go through the entity tools: `read_entity_file` with `into: "sandbox"` copies one in, `create_entity` with `file` sends one back.
+- **Showing files.** A Markdown link or picture of `sandbox:/path` in an answer shows that file as a card or a picture. Artemis keeps a copy with the conversation (the answer's `data-file` part), so it stays as it was.
+
+Deleting the account destroys its sandbox.
 
 ## Entities
 
@@ -147,11 +164,9 @@ The full page's composer `+` offers "Upload files", then one item per type a con
 
 `generate_image` has OpenAI's GPT Image (`gpt-image-2.6-flare`) draw a PNG from Melious's prompt, of the size and quality it asks (`auto` by default), or change the conversation's pictures it names (`sources`: PNG, JPEG or WebP, 16 at most). The picture is kept with the conversation under the name Melious gave it (numbered when that name is taken: `garden-2.png`), and Melious shows it in its text (`artemis-file:<name>`).
 
-Melious's code-execution tool is hosted and does not provide a persistent computer: it cannot access Artemis attachments, and outputs are not stored as conversation files. Artemis keeps supported attachments locally and includes small UTF-8 text files and images in model messages.
-
 ## Skills
 
-Artemis stores account-provided skill packages locally. New conversations include enabled skills' `SKILL.md` instructions in the system context. Supplementary skill files are stored with the package but are not currently exposed to Melious; skills cannot run scripts or access a persistent filesystem.
+Artemis stores account-provided skill packages locally. New conversations include enabled skills' `SKILL.md` instructions in the system context. Supplementary skill files are stored with the package but are not yet given to the model, and are not copied to the computer.
 
 People add their own in Artemis › Settings › Skills (`ARTEMIS_API_PATHS.skills`): a `.zip` (or `.skill`) of the skill's folder, or its `SKILL.md` alone, 30 MB at most (`MAX_SKILL_BYTES`), 16 skills at most (`MAX_SKILLS`). Its `SKILL.md` starts with YAML front matter naming it (`name`: lowercase letters, digits and hyphens, 64 characters at most) and saying when to use it (`description`, 1,024 characters at most, no XML tags). Artemis stores its files in its own database; a skill added under a name already taken replaces that local package. People turn a skill off and on, or remove it. On upgrade, provider-hosted skills are removed because their original packages were not stored locally; people must upload them again.
 
@@ -175,8 +190,9 @@ Brave Search takes up to three keys (`SERVICE_KEY_LIMITS`, the keys in `service_
 
 ## Memory
 
-Each account has its own memory: a folder of Markdown files, `/memories`, kept in Artemis's database (`memory_files`), 100 files of 100,000 characters at most. Memory is always on: Melious is given the memory tool, and told to keep there, by subject, what will help it later. A stored preference turning it off is ignored. Its profile of the person (`MEMORY_PROFILE_PATH`, `/memories/profile.md`: who they are, how they like answers) is sent in the system context of the messages (`<memory_profile>`, see above): whole in a conversation's first message, then as the lines changed since the message before. The paths of the other files come with it, and Melious reads them when they help. Artemis runs its commands (`view`, `create`, `str_replace`, `insert`, `delete`, `rename`) within that folder only (`createMemoryService`).
-People see their memory in Artemis › Settings › Memory (`ARTEMIS_API_PATHS.memoryFiles`): they read and change each file, forget one or all of them. Deleting the account deletes its memory.
+Memory is the folder `/home/user/memory` of the account's [computer](#computer): Markdown files the model reads and writes like any other. Without Dormice there is no memory. Two files are written in the system context: `persona.md` (`<persona>`), and `profile.md` (`MEMORY_PROFILE_PATH`: who the person is, how they like answers; `<memory_profile>`), whole in a conversation's first message, then as the lines changed since the message before, with the paths of the other files. While the computer can't be reached, the blocks sent before stand.
+
+People see their memory in Artemis › Settings › Memory (`ARTEMIS_API_PATHS.memoryFiles`), shown when sandboxes are set up: they read and change each file, forget one or all of them.
 
 ## Dictation
 
@@ -189,26 +205,29 @@ Either way the prompt names the speaker and Artemis (`dictationPrompt`), and Art
 
 ## Files
 
-People attach up to 10 files of 25 MB at most to a message (`POST /api/files`, `ARTEMIS_API_PATHS.files`). Small UTF-8 text files (200 KB at most) and supported images (5 MB at most) are included in the Melious message. Other file types, including PDFs, remain in Artemis storage but are unavailable to Melious; attachments are not uploaded to a provider Files API or copied into a persistent code container. Hosted code execution cannot read attachments or save files into Artemis. An attachment never sent is dropped after a day. A file is served only to its owner (`/api/files/:fileId/content`), as an attachment unless it is a picture.
+People attach up to 10 files of 25 MB at most to a message (`POST /api/files`, `ARTEMIS_API_PATHS.files`). Small UTF-8 text files (200 KB at most) and supported images (5 MB at most) are included in the message. Every file is also copied to the person's computer, where the model opens the others (PDFs included); without one, those are unavailable to it. An attachment never sent is dropped after a day. A file is served only to its owner (`/api/files/:fileId/content`), as an attachment unless it is a picture.
 
 ## Settings
 
-Artemis › Settings has a tab for the person's memory (Memory, opened first), one for their skills (Skills), one for their conversations (Conversations: deleting all of them, the main one included), and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the providers (Administration: a list, empty until a provider is added from a dialog, `ARTEMIS_API_PATHS.services`, kept in `service_keys`, one row per key; and under it who does each feature, `ARTEMIS_API_PATHS.features`). Its entry sits at the bottom of the sidebar, above the account. Each service takes its keys (`SERVICE_KEY_LIMITS`: Brave Search three, the others one): a key is added with `PUT ARTEMIS_API_PATHS.service` (for a one-key service it replaces the key), removed by its id with `DELETE ARTEMIS_API_PATHS.serviceKey`, and every key goes with `DELETE` on the service. Each key is kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters.
+Artemis › Settings has a tab for the person's memory (Memory, opened first), one for their skills (Skills), one for their conversations (Conversations: deleting all of them, the main one included), and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the providers (Administration: a list, empty until a provider is added from a dialog, `ARTEMIS_API_PATHS.services`, kept in `service_keys`, one row per key; and under it who does each feature, `ARTEMIS_API_PATHS.features`). Its entry sits at the bottom of the sidebar, above the account. Self-hosted services (Dormice) also take their address. Each service takes its keys (`SERVICE_KEY_LIMITS`: Brave Search three, the others one): a key is added with `PUT ARTEMIS_API_PATHS.service` (for a one-key service it replaces the key), removed by its id with `DELETE ARTEMIS_API_PATHS.serviceKey`, and every key goes with `DELETE` on the service. Each key is kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters.
 
-| Service      | Makes Artemis                               |
-| ------------ | ------------------------------------------- |
-| Melious      | answer with GLM, hosted tools and dictation |
-| Mistral AI   | answer with Mistral 5 Flash or Nano         |
-| Brave Search | show pictures and products                  |
-| OpenAI       | draw pictures, answer with GPT-5.6 Luna     |
+| Service      | Makes Artemis                                                   |
+| ------------ | --------------------------------------------------------------- |
+| Melious      | answer with GLM, search the web and write dictation             |
+| Mistral AI   | answer with Mistral 5 Flash or Nano (in the EU or the US)       |
+| Anthropic    | answer with Claude, which searches the web                      |
+| OpenAI       | answer with GPT-5.6 Luna, search the web, draw, write dictation |
+| Brave Search | show pictures and products, search the web                      |
+| Exa          | search and read the web                                         |
+| Dormice      | give each person a computer, and remember them                  |
 
-`GET /api/capabilities` says what works (`assistant`: any model's key is set; `visuals`, `dictation`, `imageGeneration`); the web client offers only that. Hosted tools exist only in conversations started with a Melious key. When `MELIOUS_API_KEY`, `MISTRAL_API_KEY`, `BRAVE_API_KEY` or `OPENAI_API_KEY` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
+`GET /api/capabilities` says what works (`assistant`: any model's key is set; `visuals`, `dictation`, `imageGeneration`, `sandbox`); the web client offers only that. When `MELIOUS_API_KEY`, `MISTRAL_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY`, or `DORMICE_ENDPOINT` with `DORMICE_API_TOKEN` name a service not yet set, Artemis starts with it: a deployment configured once, which administrators change afterwards. Its key sealing them lies beside the database (`<DATABASE_PATH>.key`), unless `SECRET_KEY` gives it. Besides, Artemis takes `PUBLIC_URL`, `CORE_URL` and `DATABASE_PATH` as every app.
 
 Developer mode is in the Administration tab, for administrators only, and off by default: it is the account's own setting (`Preferences.developerMode`). Turned on, the conversations show a separator after each compacted span, and its details from a right-click, and a ring beside the composer: how far the prompt is from its next compaction, hovered (or clicked) for its size, its share of the window, what the prompt is made of, and the compactions so far, with a button that lists every compacted span, each shown whole or as its short or detailed summary (`CompactionsDialog`, `compactions-dialog.tsx`) (`GET /api/conversations/:conversationId/compaction`, `compaction.routes.ts`: 403 unless the account is an administrator with developer mode on).
 
 ## Deleting an account
 
-When the core announces an account's deletion, Artemis deletes its conversations (the main one included, with their compacted spans), its files, its locally stored skills, its preferences and its memory.
+When the core announces an account's deletion, Artemis deletes its conversations (the main one included, with their compacted spans), its files, its locally stored skills, its preferences and its computer, memory included.
 
 ## Upgrading to the single assistant
 
@@ -218,7 +237,11 @@ Migration `0011_one_assistant` is not reversible and changes data on first start
 - the preferences' `instructions` are dropped;
 - no main conversation is written: it is created empty at the account's first read of `GET /api/conversations/main`.
 
-The assistant's personality is the persona in the account's memory (`/memories/persona.md`), the default one until the account writes its own.
+The assistant's personality is the persona in the account's memory, the default one until the account writes its own.
+
+## Upgrading to 0.22
+
+Migration `0015` drops `memory_files`: memory now lives on each person's computer, and what the database held is not carried over. Conversations started before keep their tools and prompt: new ones (the main one included, once deleted) get the computer and the new web search.
 
 ## Upgrading to 0.10
 

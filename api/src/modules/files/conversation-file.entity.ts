@@ -4,7 +4,7 @@ import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
  * The files of conversations, each a private file of the core storage: those people attach,
- * and those the assistant makes with its code execution tool.
+ * and those the assistant draws or shows from the person's computer.
  */
 export const conversationFiles = sqliteTable(
   'conversation_files',

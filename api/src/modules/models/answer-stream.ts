@@ -10,6 +10,8 @@ export type AnswerStopReason =
   | 'end_turn'
   | 'max_tokens'
   | 'tool_use'
+  /** The provider paused its own tools: the answer goes on with another request. */
+  | 'pause_turn'
   | 'refusal'
   | 'model_context_window_exceeded';
 

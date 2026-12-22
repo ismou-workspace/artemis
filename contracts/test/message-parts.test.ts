@@ -46,7 +46,7 @@ const searched: ToolPart = {
 };
 
 const ran: ToolPart = {
-  type: 'tool-bash_code_execution',
+  type: 'tool-bash',
   toolCallId: 'srvtoolu_2',
   state: 'output-available',
   input: { command: 'make plan.csv' },

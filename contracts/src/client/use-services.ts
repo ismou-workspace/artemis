@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Feature, ModelSelectionInput, Service, ServiceInput } from '../index.ts';
+import type {
+  Feature,
+  FeatureProvider,
+  InferenceRegion,
+  ModelSelectionInput,
+  Service,
+  ServiceInput,
+} from '../index.ts';
 import {
   fetchFeatures,
   fetchModelSettings,
@@ -9,6 +16,7 @@ import {
   saveFeature,
   saveModelSelection,
   saveService,
+  saveServiceRegion,
 } from './settings.api.ts';
 import { CAPABILITIES_QUERY_KEY } from './use-capabilities.ts';
 
@@ -37,7 +45,11 @@ export function useSelectModel() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: ModelSelectionInput) => saveModelSelection(input),
-    onSuccess: (settings) => queryClient.setQueryData(MODELS_QUERY_KEY, settings),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(MODELS_QUERY_KEY, settings);
+      // Whether the model searches the web itself depends on which it is.
+      void queryClient.invalidateQueries({ queryKey: FEATURES_QUERY_KEY });
+    },
   });
 }
 
@@ -53,7 +65,7 @@ export function useFeatures() {
 export function useSelectFeature() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ feature, provider }: { feature: Feature; provider: Service }) =>
+    mutationFn: ({ feature, provider }: { feature: Feature; provider: FeatureProvider }) =>
       saveFeature(feature, { provider }),
     onSuccess: (features) => {
       queryClient.setQueryData(FEATURES_QUERY_KEY, features);
@@ -81,6 +93,16 @@ export function useSaveService() {
   return useMutation({
     mutationFn: ({ service, input }: { service: Service; input: ServiceInput }) =>
       saveService(service, input),
+    onSuccess: refresh,
+  });
+}
+
+/** Where a regional service's inference is kept: the models it offers and their prices follow. */
+export function useSelectRegion() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ service, region }: { service: Service; region: InferenceRegion | null }) =>
+      saveServiceRegion(service, { region }),
     onSuccess: refresh,
   });
 }

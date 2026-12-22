@@ -3,6 +3,7 @@ import {
   type Conversation,
   type ConversationFile,
   type ConversationSummary,
+  MEMORY_PERSONA_PATH,
   type MemoryFile,
   type Preferences,
 } from '@ismou-workspace/artemis-contracts';
@@ -15,8 +16,8 @@ import { describe, expect, it } from 'vitest';
 import { ADA, createArtemisTest, GRACE, PUBLIC_URL } from './support/artemis-test-app';
 
 describe('account deletion', () => {
-  it("drops the deleted account's conversations, their files, its memory, preferences and skills", async () => {
-    const test = createArtemisTest();
+  it("drops the deleted account's conversations, their files, its computer, preferences and skills", async () => {
+    const test = createArtemisTest({ services: { melious: true, dormice: true } });
     const ada = test.signedIn();
     const grace = test.signedIn(GRACE);
     const file = (await (
@@ -28,8 +29,8 @@ describe('account deletion', () => {
           {
             type: 'tool_use',
             id: 'toolu_memory',
-            name: 'memory',
-            input: { command: 'create', path: '/memories/ada.md', file_text: 'Likes engines.' },
+            name: 'write',
+            input: { path: 'memory/ada.md', content: 'Likes engines.' },
           },
         ],
         stopReason: 'tool_use',
@@ -68,6 +69,7 @@ describe('account deletion', () => {
     });
     expect(test.storage.size).toBe(2);
     expect(JSON.stringify(test.melious.requests[0]?.messages)).toContain('notes');
+    expect(test.dormice.sandboxes.size).toBe(2);
 
     const notice = async () =>
       test.app.request(APP_PROTOCOL_PATHS.events, {
@@ -80,6 +82,7 @@ describe('account deletion', () => {
     expect((await notice()).status).toBe(202);
 
     expect(test.storage.size).toBe(0);
+    expect(test.dormice.destroyed).toContain(`artemis-${ADA.id}`);
     expect((await test.call('GET', ARTEMIS_API_PATHS.conversations, ada)).status).toBe(401);
     const adaAgain = test.signedIn();
     expect(
@@ -92,7 +95,7 @@ describe('account deletion', () => {
           await test.call('GET', ARTEMIS_API_PATHS.memoryFiles, adaAgain)
         ).json()) as MemoryFile[]
       ).map(({ path }) => path),
-    ).toEqual(['/memories/persona.md']);
+    ).toEqual([MEMORY_PERSONA_PATH]);
     expect(
       (await (
         await test.call('GET', ARTEMIS_API_PATHS.preferences, adaAgain)

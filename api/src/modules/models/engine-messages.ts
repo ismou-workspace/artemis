@@ -4,6 +4,7 @@ import type {
   ToolResultBlockParam,
 } from '@anthropic-ai/sdk/resources/messages';
 import type { ModelMessage, ToolResultPart } from 'ai';
+import { webResultOutput } from './web-blocks';
 
 type Part<T extends ModelMessage['role']> = Extract<ModelMessage, { role: T }>['content'] extends
   | string
@@ -17,6 +18,8 @@ type Part<T extends ModelMessage['role']> = Extract<ModelMessage, { role: T }>['
  */
 export interface MessageStyle {
   reasoning: boolean;
+  /** Calls the provider ran itself go back to it, with their results. */
+  hosted: boolean;
 }
 
 type Output = ToolResultPart['output'];
@@ -52,12 +55,12 @@ function outputOf(block: ToolResultBlockParam): Output {
 
 /**
  * A conversation as the AI SDK takes it, from the blocks Artemis stores (the Messages protocol's
- * shape). Blocks of Melious's old hosted tools (`server_tool_use` and their results) are not
- * given: no model but the one that ran them could read them.
+ * shape). Calls the provider ran itself go back with their results, in the assistant's turn, to
+ * a provider that reads them (Claude).
  */
 export function modelMessagesOf(
   history: readonly MessageParam[],
-  { reasoning }: MessageStyle,
+  { reasoning, hosted }: MessageStyle,
 ): ModelMessage[] {
   const messages: ModelMessage[] = [];
   const toolNames = new Map<string, string>();
@@ -83,13 +86,24 @@ export function modelMessagesOf(
             text: '',
             providerOptions: { anthropic: { redactedData: block.data } },
           });
-        } else if (block.type === 'tool_use') {
+        } else if (block.type === 'tool_use' || (block.type === 'server_tool_use' && hosted)) {
           toolNames.set(block.id, block.name);
           parts.push({
             type: 'tool-call',
             toolCallId: block.id,
             toolName: block.name,
             input: block.input,
+            ...(block.type === 'server_tool_use' && { providerExecuted: true }),
+          });
+        } else if (
+          hosted &&
+          (block.type === 'web_search_tool_result' || block.type === 'web_fetch_tool_result')
+        ) {
+          parts.push({
+            type: 'tool-result',
+            toolCallId: block.tool_use_id,
+            toolName: toolNames.get(block.tool_use_id) ?? 'web_search',
+            output: webResultOutput(block),
           });
         }
       }

@@ -1,19 +1,22 @@
 import type { ContentBlock, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages';
-import type { MessageEntity, ToolResult } from '@ismou-workspace/artemis-contracts';
+import type {
+  ConversationFile,
+  MessageEntity,
+  ToolResult,
+} from '@ismou-workspace/artemis-contracts';
 
 /**
- * How Melious is given an attached file besides its copy in its code execution container,
- * decided once when the message is sent: Melious is given every earlier message again, exactly
- * as before, with each new one.
+ * How the model is given an attached file, besides its copy on the person's computer. Decided once
+ * when the message is sent: every earlier message is given again, exactly as before.
  */
 const ATTACHMENT_MODES = [
-  /** A picture Melious looks at. */
+  /** A picture it looks at. */
   'image',
-  /** A PDF Melious reads, pages and pictures included. */
+  /** A PDF it reads, pages and pictures included. */
   'document',
-  /** Text Melious reads (source code, notes, data). */
+  /** Text it reads (source code, notes, data). */
   'text',
-  /** Only in the container: Melious opens it with code. */
+  /** Not in the message: opened on the computer, when there is one. */
   'file',
 ] as const;
 
@@ -29,6 +32,8 @@ export interface Attachment {
   fromEntity?: boolean;
   /** For such a file: the id of the entity it comes from (`EntitySnapshot.id`). */
   entityId?: string;
+  /** Where its copy is on the person's computer. */
+  path?: string;
 }
 
 /**
@@ -96,6 +101,8 @@ export interface Steer {
   text: string;
   /** Its files, which Melious is given as the other attachments of the conversation are. */
   fileIds: string[];
+  /** Where their copies are on the person's computer, by file id. */
+  paths?: Record<string, string>;
   /** The entities it attaches, as they were when it was sent. */
   entities: EntitySnapshot[];
   at: string;
@@ -118,6 +125,14 @@ export interface AnswerStep {
    * with those results. A step with no blocks of its own only carries steers (see `Steer`).
    */
   steers?: Steer[];
+  /** The files of the person's computer its text links to, as they were kept then. */
+  shared?: SharedFile[];
+}
+
+/** A file of the sandbox an answer links to (`sandbox:`), and its copy; `null` when unreadable. */
+export interface SharedFile {
+  path: string;
+  file: ConversationFile | null;
 }
 
 /** An answer, as stored: every request it took, so Melious is given it again as it was. */

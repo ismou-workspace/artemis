@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { systemPromptFor } from '../../../src/modules/chat/system-prompt';
 
 const secret = '7f3a9c1e5b2d4f60';
-const options = { secret, visuals: true, images: true, model: 'GLM 5.3 Flash' };
+const options = {
+  secret,
+  visuals: true,
+  images: true,
+  web: true,
+  sandbox: true,
+  model: 'GLM 5.3 Flash',
+  provider: 'Melious',
+};
 
 describe('systemPromptFor', () => {
   it('tags the system context with the conversation secret, and fills every placeholder', () => {
@@ -13,8 +21,12 @@ describe('systemPromptFor', () => {
     expect(prompt).not.toMatch(/\{\{[^}]*\}\}/);
   });
 
-  it('always has memory in its base', () => {
-    expect(systemPromptFor({ ...options, visuals: false, images: false })).toContain('## Memory');
+  it('teaches the web and the computer (with its memory) only when the conversation has them', () => {
+    expect(systemPromptFor(options)).toContain('# Web');
+    expect(systemPromptFor(options)).toContain('## Memory');
+    const bare = systemPromptFor({ ...options, web: false, sandbox: false });
+    expect(bare).not.toContain('# Web');
+    expect(bare).not.toContain('## Memory');
   });
 
   it('adds the visuals module only when pictures and products are set up', () => {

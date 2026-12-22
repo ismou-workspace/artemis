@@ -1,22 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityTypeEntry, PageEntry } from '../../../src/modules/chat/entity-context';
 import {
-  type MemoryState,
   type PreviousContext,
   profileDiff,
   type SystemContextOptions,
   systemContextFor,
 } from '../../../src/modules/chat/system-context';
+import type { MemoryState } from '../../../src/modules/memory/memory.service';
 
 const secret = '7f3a9c1e5b2d4f60';
 const now = new Date('2026-12-15T15:04:00.000Z');
-const profilePath = '/memories/profile.md';
-const personaPath = '/memories/persona.md';
+const profilePath = '/home/user/memory/profile.md';
+const personaPath = '/home/user/memory/persona.md';
 
 const memory: MemoryState = {
   persona: 'Answer briefly.',
   profile: 'Ana is a designer.\n',
-  paths: ['/memories/work.md'],
+  paths: ['/home/user/memory/work.md'],
 };
 
 const base: SystemContextOptions = {
@@ -80,7 +80,7 @@ describe('the system context of a message', () => {
       `<persona path="${personaPath}" revision="1">\nAnswer briefly.\n</persona>`,
     );
     expect(context).toContain(
-      `<memory_profile path="${profilePath}" revision="1" others="/memories/work.md">\nAna is a designer.\n\n</memory_profile>`,
+      `<memory_profile path="${profilePath}" revision="1" others="/home/user/memory/work.md">\nAna is a designer.\n\n</memory_profile>`,
     );
     expect(context).toContain(
       '<entity_types revision="1">\n<type id="meal" name="Meal" plural="Meals" operations="read, create" providers="Recipe Box (recipes)"/>\n</entity_types>',
@@ -93,7 +93,7 @@ describe('the system context of a message', () => {
     expect(sent.entityTypes?.revision).toBe(1);
     expect(sent.memory).toEqual({
       revision: 1,
-      paths: ['/memories/work.md'],
+      paths: ['/home/user/memory/work.md'],
       text: 'Ana is a designer.\n',
     });
   });
@@ -123,7 +123,7 @@ describe('the system context of a message', () => {
     expect(second.sent).toEqual({
       persona: first.sent.persona,
       entityTypes: first.sent.entityTypes,
-      memory: { revision: 1, paths: ['/memories/work.md'] },
+      memory: { revision: 1, paths: ['/home/user/memory/work.md'] },
     });
   });
 
@@ -153,11 +153,11 @@ describe('the system context of a message', () => {
     );
 
     expect(edited.context).toContain(
-      `<memory_profile path="${profilePath}" revision="2" others="/memories/work.md">\n- Ana is a designer.\n+ Ana is a designer in Lyon.\n+ She likes quick dinners.\n</memory_profile>`,
+      `<memory_profile path="${profilePath}" revision="2" others="/home/user/memory/work.md">\n- Ana is a designer.\n+ Ana is a designer in Lyon.\n+ She likes quick dinners.\n</memory_profile>`,
     );
     expect(edited.sent.memory).toEqual({
       revision: 2,
-      paths: ['/memories/work.md'],
+      paths: ['/home/user/memory/work.md'],
       text: 'Ana is a designer in Lyon.\nShe likes quick dinners.\n',
     });
   });
@@ -169,13 +169,13 @@ describe('the system context of a message', () => {
       {
         memory: {
           ...memory,
-          paths: ['/memories/family.md', '/memories/work.md'],
+          paths: ['/home/user/memory/family.md', '/home/user/memory/work.md'],
         },
       },
     );
 
     expect(moved.context).toContain(
-      `<memory_profile path="${profilePath}" revision="2" others="/memories/family.md, /memories/work.md">\n\n</memory_profile>`,
+      `<memory_profile path="${profilePath}" revision="2" others="/home/user/memory/family.md, /home/user/memory/work.md">\n\n</memory_profile>`,
     );
   });
 

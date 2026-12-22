@@ -7,6 +7,7 @@ import {
   confirmationsOf,
   fileContentUrl,
   filesOf,
+  linkedFilesOf,
   segmentsOf,
   sourcesOf,
   textOf,
@@ -144,6 +145,7 @@ export function AssistantMessageView({
   const segments = useMemo(() => segmentsOf(parts), [parts]);
   const sources = useMemo(() => sourcesOf(parts), [parts]);
   const files = useMemo(() => filesOf(parts), [parts]);
+  const linked = useMemo(() => linkedFilesOf(parts), [parts]);
   const steps = useMemo(
     () => segments.flatMap((segment) => (segment.kind === 'activity' ? segment.parts : [])),
     [segments],
@@ -245,7 +247,7 @@ export function AssistantMessageView({
               label={t.answerActions}
               typingLabel={messages.assistant.thinking}
               sources={sources}
-              files={files}
+              files={linked}
               actionsFor={actionsFor}
             />
           );
@@ -275,7 +277,7 @@ export function AssistantMessageView({
         onOpenChange={setStepsOpen}
         segments={segments}
         sources={sources}
-        files={files}
+        files={linked}
         active={running}
       />
     </>

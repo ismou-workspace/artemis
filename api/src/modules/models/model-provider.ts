@@ -1,5 +1,12 @@
-import type { ModelPrice, ModelProviderId, ModelRole } from '@ismou-workspace/artemis-contracts';
-import type { LanguageModel, streamText } from 'ai';
+import type {
+  InferenceRegion,
+  ModelPrice,
+  ModelProviderId,
+  ModelRole,
+} from '@ismou-workspace/artemis-contracts';
+import type { LanguageModel, streamText, ToolSet } from 'ai';
+import type { ChatTool } from '../chat/chat-tools';
+import type { HostedResult } from './web-blocks';
 
 type ProviderOptions = NonNullable<Parameters<typeof streamText>[0]['providerOptions']>;
 
@@ -33,6 +40,8 @@ export abstract class ModelProvider {
   abstract readonly name: string;
   /** Reasoning comes with a signature the provider checks when it is given back (Anthropic's protocol). */
   readonly signsReasoning: boolean = false;
+  /** The calls it ran itself are given back to it, with their results, as the history is replayed. */
+  readonly replaysHostedCalls: boolean = false;
   /** Where its models are listed (`GET <modelsUrl>`, answering `{ data: [{ id }] }`), with their prices if it gives any. */
   protected abstract readonly modelsUrl: string;
   protected abstract readonly known: readonly KnownModel[];
@@ -48,8 +57,18 @@ export abstract class ModelProvider {
     this.fetch = fetch;
   }
 
-  /** The model to call, with this key. */
-  abstract chat(apiKey: string, modelId: string): LanguageModel;
+  /** The model to call, with this key; in `region` when the provider's inference is kept there. */
+  abstract chat(apiKey: string, modelId: string, region?: InferenceRegion): LanguageModel;
+
+  /** Where the models a region serves are listed. */
+  protected modelsUrlIn(_region: InferenceRegion | undefined): string {
+    return this.modelsUrl;
+  }
+
+  /** A price as the region bills it. */
+  protected priceIn(price: ModelPrice, _region: InferenceRegion | undefined): ModelPrice {
+    return price;
+  }
 
   /**
    * What a request says of its reasoning, in the provider's terms. By default the AI SDK's own
@@ -57,6 +76,31 @@ export abstract class ModelProvider {
    */
   thinking(level: Thinking): { reasoning?: Thinking; providerOptions?: ProviderOptions } {
     return { reasoning: level };
+  }
+
+  /** The web tools the provider runs itself; none for one that has none (Melious's serve then). */
+  webTools(): ChatTool[] | undefined {
+    return undefined;
+  }
+
+  /** The AI SDK's tool of one the provider runs (see `webTools`). */
+  hostedTool(_name: string): ToolSet[string] | undefined {
+    return undefined;
+  }
+
+  /** What a tool it ran gave, as Artemis stores it. */
+  hostedResult(_name: string, _callId: string, _result: unknown): HostedResult | undefined {
+    return undefined;
+  }
+
+  /** The most a short answer writes, when `requested` asks for it. */
+  completionTokens(requested: number): number {
+    return requested;
+  }
+
+  /** What opens the provider's list of models. */
+  protected listHeaders(apiKey: string): Record<string, string> {
+    return { authorization: `Bearer ${apiKey}` };
   }
 
   /** How people name a model, whether or not Artemis knows it. */
@@ -68,8 +112,12 @@ export abstract class ModelProvider {
    * The models of `known` this key reaches. When the provider's list can't be read (refused, down,
    * a key without the scope), they are all offered: the first answer then tells.
    */
-  async models(apiKey: string, signal?: AbortSignal): Promise<ModelInfo[]> {
-    const reachable = await this.reachable(apiKey, signal);
+  async models(
+    apiKey: string,
+    signal?: AbortSignal,
+    region?: InferenceRegion,
+  ): Promise<ModelInfo[]> {
+    const reachable = await this.reachable(apiKey, signal, region);
     const listed = new Map(
       [...(reachable ?? [])].map(
         ([id, entry]) => [id, { price: this.listedPrice(entry) }] as const,
@@ -77,12 +125,12 @@ export abstract class ModelProvider {
     );
     return this.known
       .filter((model) => reachable === undefined || reachable.has(model.id))
-      .map(({ price, pricedOn, ...model }) => ({
-        ...model,
-        price:
+      .map(({ price, pricedOn, ...model }) => {
+        const listPrice =
           listed.get(model.id)?.price ??
-          (price && pricedOn ? { ...price, currency: 'USD', asOf: pricedOn } : null),
-      }));
+          (price && pricedOn ? { ...price, currency: 'USD', asOf: pricedOn } : null);
+        return { ...model, price: listPrice && this.priceIn(listPrice, region) };
+      });
   }
 
   /** The price a model's entry of the provider's list gives, when it gives one. */
@@ -93,25 +141,29 @@ export abstract class ModelProvider {
   private reachable(
     apiKey: string,
     signal?: AbortSignal,
+    region?: InferenceRegion,
   ): Promise<Map<string, Record<string, unknown>> | undefined> {
-    const kept = this.listed.get(apiKey);
+    const url = this.modelsUrlIn(region);
+    const listing = `${url} ${apiKey}`;
+    const kept = this.listed.get(listing);
     if (kept && Date.now() - kept.at < LIST_TTL_MS) return kept.list;
     // A read that failed is tried again soon; a caller's abort must not spoil it for the others.
-    const list = this.readList(apiKey, signal);
-    this.listed.set(apiKey, { at: Date.now(), list });
+    const list = this.readList(url, apiKey, signal);
+    this.listed.set(listing, { at: Date.now(), list });
     list.then((read) => {
-      if (read === undefined) this.listed.delete(apiKey);
+      if (read === undefined) this.listed.delete(listing);
     });
     return list;
   }
 
   private async readList(
+    url: string,
     apiKey: string,
     signal?: AbortSignal,
   ): Promise<Map<string, Record<string, unknown>> | undefined> {
     try {
-      const response = await this.fetch(this.modelsUrl, {
-        headers: { authorization: `Bearer ${apiKey}` },
+      const response = await this.fetch(url, {
+        headers: this.listHeaders(apiKey),
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(8_000)])
           : AbortSignal.timeout(8_000),

@@ -1,7 +1,20 @@
-import type { ServiceSetting } from '@ismou-workspace/artemis-contracts';
-import { useRemoveServiceKey, useServices } from '@ismou-workspace/artemis-contracts/client';
+import {
+  type InferenceRegion,
+  InferenceRegionSchema,
+  REGIONAL_PRICE_FACTOR,
+  REGIONAL_SERVICES,
+  type ServiceSetting,
+} from '@ismou-workspace/artemis-contracts';
+import {
+  useRemoveServiceKey,
+  useSelectRegion,
+  useServices,
+} from '@ismou-workspace/artemis-contracts/client';
 import {
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
   EmptyState,
   ErrorAlert,
   Identity,
@@ -10,8 +23,11 @@ import {
   RowColumns,
   RowList,
   RowListItem,
+  SelectButton,
+  SelectOptions,
   SettingsSection,
   Skeleton,
+  toast,
 } from '@ismou-workspace/ui';
 import { KeyIcon, PlugsIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
@@ -19,6 +35,51 @@ import { useMessages } from '../../translations';
 import { ProviderDialog, type ProviderDialogTarget, useProviderFeatures } from './provider-dialog';
 import { ProviderMark } from './provider-mark';
 import { RemoveServiceDialog } from './remove-service-dialog';
+
+/** The choice of region that leaves it to the provider. */
+const AUTO = 'auto';
+
+/** Where a regional provider's inference is kept: anywhere, or one region at a higher price. */
+function RegionSelect({
+  name,
+  region,
+  disabled,
+  onChange,
+}: {
+  name: string;
+  region: InferenceRegion | null;
+  disabled: boolean;
+  onChange: (region: InferenceRegion | null) => void;
+}) {
+  const t = useMessages().settings.providers.region;
+  const options = [
+    { value: AUTO, label: t.auto },
+    ...InferenceRegionSchema.options.map((value) => ({
+      value,
+      label: t[value],
+      hint: t.price(REGIONAL_PRICE_FACTOR),
+    })),
+  ];
+  const chosen = options.find((option) => option.value === (region ?? AUTO));
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <SelectButton disabled={disabled} aria-label={`${t.label(name)}: ${chosen?.label}`}>
+          {chosen?.label}
+        </SelectButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <SelectOptions
+          value={region ?? AUTO}
+          options={options}
+          onValueChange={(value) =>
+            onChange(value === AUTO ? null : InferenceRegionSchema.parse(value))
+          }
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 /** One provider set up: what it brings, its keys by their end, and what can be done with them. */
 function ProviderRow({
@@ -34,7 +95,8 @@ function ProviderRow({
 }) {
   const t = useMessages().settings.providers;
   const featuresOfProvider = useProviderFeatures();
-  const { service, keys, limit } = setting;
+  const selectRegion = useSelectRegion();
+  const { service, keys, limit, region } = setting;
   const several = keys.length > 1;
   return (
     <RowListItem>
@@ -48,6 +110,21 @@ function ProviderRow({
               .join(' ')}`}
           />
         </RowCell>
+        {REGIONAL_SERVICES.includes(service) && (
+          <RowCell size="content">
+            <RegionSelect
+              name={t.names[service]}
+              region={region}
+              disabled={selectRegion.isPending}
+              onChange={(next) =>
+                selectRegion.mutate(
+                  { service, region: next },
+                  { onError: (error) => toast.error(error.message) },
+                )
+              }
+            />
+          </RowCell>
+        )}
       </RowColumns>
       <MenuButton
         label={t.options(t.names[service])}

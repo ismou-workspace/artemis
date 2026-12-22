@@ -8,10 +8,11 @@ import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
+import { type SandboxService, uploadTo } from '../sandbox/sandbox.service';
 import { type EntityTypeEntry, entityTypeEntries, pageEntry } from './entity-context';
 import { asText, attachmentModeOf, type LocalMessageFile } from './file-content';
 import { newSecret, systemContextFor } from './system-context';
-import { hasEntityTools, hasPageActions, type Job } from './turn-job';
+import { hasEntityTools, hasPageActions, hasSandbox, type Job } from './turn-job';
 
 /** A file read from Artemis storage. */
 interface GivenFile extends LocalMessageFile {
@@ -23,6 +24,7 @@ export interface TurnPreparationOptions {
   conversations: Pick<ConversationRepository, 'update'>;
   files: Pick<ConversationFileService, 'findMany' | 'content' | 'keep' | 'freeName'>;
   memory: Pick<MemoryService, 'current'>;
+  sandbox: Pick<SandboxService, 'of'>;
   entities: EntityGateway;
 }
 
@@ -48,8 +50,13 @@ export function createTurnPreparation({
   conversations,
   files,
   memory,
+  sandbox,
   entities,
 }: TurnPreparationOptions) {
+  /** The person's memory, in a conversation that has their computer. */
+  const memoryOf = ({ conversation }: Job, signal?: AbortSignal) =>
+    hasSandbox(conversation) ? memory.current(conversation.accountId, signal) : undefined;
+
   /**
    * The entity types the person reaches, as the conversation has them: `undefined` without entity
    * tools, `'unavailable'` when the core does not answer.
@@ -67,10 +74,12 @@ export function createTurnPreparation({
 
   return {
     /**
-     * Writes the file descriptors and context once. Attachments remain in Artemis's own storage.
+     * Writes the file descriptors and context once. Attachments remain in Artemis's own storage,
+     * with a copy on the person's computer.
      */
-    async prepare(job: Job, _signal: AbortSignal): Promise<PersonContent> {
+    async prepare(job: Job, signal: AbortSignal): Promise<PersonContent> {
       const { person, conversation } = job;
+      const computer = hasSandbox(conversation) ? sandbox.of(conversation.accountId) : undefined;
       const found = new Map(
         files
           .findMany(person.content.attachments.map((attachment) => attachment.fileId))
@@ -83,8 +92,9 @@ export function createTurnPreparation({
         const content = await files.content(file);
         const mode =
           attachment.mode === 'text' && asText(content) === undefined ? 'file' : attachment.mode;
+        const path = computer && (await uploadTo(computer, file, content, signal));
         entries.push({
-          attachment: { ...attachment, mode },
+          attachment: { ...attachment, mode, ...(path && { path }) },
           file: { ...file, content },
         });
       }
@@ -102,7 +112,7 @@ export function createTurnPreparation({
           email: job.asker.email,
           administrator: job.asker.administrator,
         },
-        memory: memory.current(conversation.accountId),
+        memory: await memoryOf(job, signal),
         entityTypes: await entityTypesOf(job),
         page: job.page && pageEntry(job.page, hasPageActions(conversation)),
         previous: {
@@ -137,7 +147,7 @@ export function createTurnPreparation({
           email: job.asker.email,
           administrator: job.asker.administrator,
         },
-        memory: memory.current(conversation.accountId),
+        memory: await memoryOf(job),
         entityTypes: await entityTypesOf(job),
         page: undefined,
         previous: { sent: undefined, memoryText: undefined },

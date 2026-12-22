@@ -1,11 +1,13 @@
 import {
   type ArtemisUIMessagePart,
   isToolPart,
+  MEMORY_FOLDER,
+  sandboxPath,
   TOOL_NAMES,
   type ToolPart,
   toolNameOf,
 } from '../index.ts';
-import { isMemoryFolder, memoryFileName } from './memory-file-name.ts';
+import { memoryFileName } from './memory-file-name.ts';
 import { toolInputOf, toolResultOf } from './message-parts.ts';
 import type { ToolStepMessages } from './tool-step-messages.ts';
 
@@ -23,7 +25,6 @@ export type ToolStepIcon =
   | 'page-action'
   | 'web-search'
   | 'web-fetch'
-  | 'code'
   | 'terminal'
   | 'write'
   | 'memory'
@@ -81,39 +82,27 @@ function hostOf(address: string): string {
   }
 }
 
-/** A file of the code execution container, by its name. */
+/** A file of the sandbox, by its name. */
 const baseName = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
 
-/** What a command of Melious's file editor did (`view`, `create`, `str_replace`). */
-function editorTitle(part: ToolPart, t: ToolStepMessages): string {
-  const name = baseName(inputText(part, 'path'));
-  switch (inputText(part, 'command')) {
-    case 'view':
-      return t.opened(name);
-    case 'create':
-      return t.wrote(name);
-    default:
-      return t.edited(name);
+/** What a file tool did: to the memory, said as remembering; else to a file, by its name. */
+function fileStep(
+  tool: typeof TOOL_NAMES.read | typeof TOOL_NAMES.write | typeof TOOL_NAMES.edit,
+  part: ToolPart,
+  t: ToolStepMessages,
+): ToolStepDescription {
+  const path = sandboxPath(inputText(part, 'path'));
+  if (path.startsWith(`${MEMORY_FOLDER}/`)) {
+    const name = memoryFileName(path);
+    return {
+      icon: 'memory',
+      title: tool === TOOL_NAMES.read ? t.memoryRead(name) : t.memoryWrote(name),
+    };
   }
-}
-
-/** What a command of Melious's memory tool did. */
-function memoryTitle(part: ToolPart, t: ToolStepMessages): string {
-  const path = inputText(part, 'path');
-  const name = memoryFileName(path);
-  switch (inputText(part, 'command')) {
-    case 'view':
-      return isMemoryFolder(path) ? t.memoryLooked : t.memoryRead(name);
-    case 'delete':
-      return t.memoryForgot(name);
-    case 'rename':
-      return t.memoryRenamed(
-        memoryFileName(inputText(part, 'old_path')),
-        memoryFileName(inputText(part, 'new_path')),
-      );
-    default:
-      return t.memoryWrote(name);
-  }
+  const name = baseName(path);
+  if (tool === TOOL_NAMES.read) return { icon: 'read', title: t.opened(name) };
+  if (tool === TOOL_NAMES.write) return { icon: 'write', title: t.wrote(name) };
+  return { icon: 'update', title: t.edited(name) };
 }
 
 /** A step of the answer, by tool: its icon, its title, the code or command it ran. */
@@ -158,8 +147,6 @@ export function describeToolStep(
       return { icon: 'web-search', title: t.searched(inputText(part, 'query')) };
     case TOOL_NAMES.webFetch:
       return { icon: 'web-fetch', title: t.read(hostOf(inputText(part, 'url'))) };
-    case TOOL_NAMES.codeExecution:
-      return { icon: 'code', title: t.ranCode, code: inputText(part, 'code') || undefined };
     case TOOL_NAMES.bash: {
       const command = inputText(part, 'command');
       // A command of several lines shows whole: the title holds its first line only.
@@ -169,13 +156,10 @@ export function describeToolStep(
         code: command.includes('\n') ? command : undefined,
       };
     }
-    case TOOL_NAMES.textEditor: {
-      const command = inputText(part, 'command');
-      const icon = command === 'view' ? 'read' : command === 'create' ? 'write' : 'update';
-      return { icon, title: editorTitle(part, t) };
-    }
-    case TOOL_NAMES.memory:
-      return { icon: 'memory', title: memoryTitle(part, t) };
+    case TOOL_NAMES.read:
+    case TOOL_NAMES.write:
+    case TOOL_NAMES.edit:
+      return fileStep(tool, part, t);
     case TOOL_NAMES.generateImage:
       // The file's name once kept (a name taken gets a number), the one asked for until then.
       return {

@@ -7,13 +7,10 @@ import type { CompactionScope } from '../compaction/compaction.service';
 import { createCompactionTools } from '../compaction/compaction-tools';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
-import {
-  type MemoryCommand,
-  MemoryCommandSchema,
-  type MemoryService,
-} from '../memory/memory.service';
 import { IMAGE_SOURCE_TYPES, type ImageSource, type OpenAiGateway } from '../openai/openai.gateway';
+import { type Sandbox, uploadTo } from '../sandbox/sandbox.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
+import type { WebService } from '../web/web.service';
 import {
   type ChatTool,
   type GenerateImageInput,
@@ -22,8 +19,10 @@ import {
   StaySilentInputSchema,
 } from './chat-tools';
 import { createEntityTools, type EntityToolsOptions } from './entity-tool-runner';
+import { createSandboxToolHandlers } from './sandbox-tools';
 import { type ToolHandler, withInput } from './tool-input';
 import { failed, succeeded, type ToolOutcome } from './tool-outcome';
+import { createWebToolHandlers } from './web-tools';
 
 /** The tools reaching the person's entities and page: only conversations that have them. */
 const ENTITY_TOOL_NAMES: ReadonlySet<string> = new Set([
@@ -48,7 +47,9 @@ function pngNameOf(name: string): string {
 }
 
 export interface ToolRunnerOptions {
-  memory: Pick<MemoryService, 'run'>;
+  /** The person's computer, when the conversation has it. */
+  sandbox?: Sandbox;
+  web: Pick<WebService, 'search' | 'read'>;
   files: Pick<ConversationFileService, 'findByName' | 'content' | 'keep' | 'freeName'>;
   settings: Pick<ServiceSettingsService, 'find'>;
   openai: Pick<OpenAiGateway, 'drawImage'>;
@@ -71,7 +72,8 @@ export interface ToolRunnerOptions {
  * Runs Melious-hosted tools through its API and Artemis tools locally, checking each input first.
  */
 export function createToolRunner({
-  memory,
+  sandbox,
+  web,
   files,
   settings,
   openai,
@@ -83,11 +85,6 @@ export function createToolRunner({
   entities,
   compaction,
 }: ToolRunnerOptions) {
-  function remember(input: MemoryCommand): ToolOutcome {
-    const { text, isError } = memory.run(accountId, input);
-    return isError ? failed(text) : succeeded(text);
-  }
-
   async function generateImage(
     input: GenerateImageInput,
     signal: AbortSignal,
@@ -121,9 +118,12 @@ export function createToolRunner({
       contentType: 'image/png',
       content,
     });
+    // A copy goes to the computer, to work on it. The picture stands without it.
+    const path = sandbox && (await uploadTo(sandbox, made, content, signal));
+    const copy = path ? ` It is also at ${path}.` : '';
     return {
       ...succeeded(
-        `Saved as “${made.name}”. Show it on a line of its own: ![${made.name}](${FILE_LINK_SCHEME}${made.name})`,
+        `Saved as “${made.name}”. Show it on a line of its own: ![${made.name}](${FILE_LINK_SCHEME}${made.name})${copy}`,
         { files: [made] },
       ),
       fileIds: [made.id],
@@ -160,7 +160,10 @@ export function createToolRunner({
   }
 
   const handlers: Readonly<Record<string, ToolHandler>> = {
-    [TOOL_NAMES.memory]: withInput(MemoryCommandSchema, remember),
+    ...(sandbox && createSandboxToolHandlers(sandbox)),
+    // Artemis's own web tools (Brave or Exa): Melious's hosted ones run through its API below.
+    ...(!tools.some((tool) => tool.name === TOOL_NAMES.webSearch && tool.meliousSlug) &&
+      createWebToolHandlers(web)),
     [TOOL_NAMES.generateImage]: withInput(GenerateImageInputSchema, generateImage),
     // The message reaches the person as the call's input shows it: nothing more to do here.
     [TOOL_NAMES.sendMessage]: withInput(SendMessageInputSchema, () => succeeded('Sent.')),

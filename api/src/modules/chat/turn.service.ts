@@ -15,8 +15,10 @@ import type { LanguageEngine } from '../models/language-engine';
 import type { ModelCatalog } from '../models/model-catalog';
 import type { OpenAiGateway } from '../openai/openai.gateway';
 import type { PreferencesService } from '../preferences/preferences.service';
+import type { SandboxService } from '../sandbox/sandbox.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
+import type { WebService } from '../web/web.service';
 import { createAnswerWriter } from './answer-writer';
 import { createConversationNaming } from './conversation-naming';
 import type { ConversationStarter } from './conversation-starter';
@@ -60,14 +62,16 @@ export interface TurnServiceOptions {
   >;
   preferences: Pick<PreferencesService, 'get'>;
   settings: Pick<ServiceSettingsService, 'get' | 'find' | 'capabilities'>;
-  memory: Pick<MemoryService, 'current' | 'run'>;
+  memory: Pick<MemoryService, 'current'>;
+  sandbox: Pick<SandboxService, 'of'>;
+  web: WebService;
   skills: Pick<SkillService, 'forConversation' | 'usable'>;
   starter: ConversationStarter;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   engine: LanguageEngine;
   tasks: ModelTasks;
   models: ModelCatalog;
-  meliousGateway: Pick<MeliousGateway, 'tools' | 'executeTool'>;
+  meliousGateway: Pick<MeliousGateway, 'executeTool'>;
   turns: TurnRegistry;
   /** The core's entities, for the person asking. */
   entities: EntityGateway;
@@ -82,7 +86,7 @@ export interface TurnServiceOptions {
  */
 export function createTurnService(options: TurnServiceOptions) {
   const { conversations, messages, turns, settings } = options;
-  const turnMessages = createTurnMessages({ ...options, melious: options.meliousGateway });
+  const turnMessages = createTurnMessages(options);
   const preparation = createTurnPreparation(options);
   const naming = createConversationNaming(options);
   const writer = createAnswerWriter({

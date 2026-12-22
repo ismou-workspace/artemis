@@ -7,13 +7,16 @@ import {
   SearchSummariesSchema,
   SearchTurnsSchema,
 } from '../compaction/compaction-tools';
-import type { MeliousToolDefinition } from '../melious/melious.gateway';
-import { MemoryCommandSchema } from '../memory/memory.service';
+
 import { IMAGE_QUALITIES, IMAGE_SIZES, MAX_IMAGE_SOURCES } from '../openai/openai.gateway';
 import { entityTools } from './entity-tools';
+import { sandboxTools } from './sandbox-tools';
 
-/** A tool Artemis sends to Melious, with the slug for its hosted-tool executor when applicable. */
-export type ChatTool = Tool & { meliousSlug?: string };
+/**
+ * A tool a model is given: Artemis's, one of Melious's hosted tools (`meliousSlug`, which Artemis
+ * runs through Melious's API), or one the model's provider runs itself (`providerRun`).
+ */
+export type ChatTool = Tool & { meliousSlug?: string; providerRun?: boolean };
 
 /** What `generate_image` takes: the model's input is checked against it before it runs. */
 export const GenerateImageInputSchema = z.object({
@@ -68,7 +71,7 @@ export type SendMessageInput = z.output<typeof SendMessageInputSchema>;
 export const StaySilentInputSchema = z.object({});
 
 /** A tool of Artemis's, its input described by `schema`. */
-function artemisTool(name: string, description: string, schema: z.ZodType): Tool {
+export function artemisTool(name: string, description: string, schema: z.ZodType): Tool {
   const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
   return {
     name,
@@ -109,39 +112,21 @@ export function compactionTools(): ChatTool[] {
 export interface ChatToolsOptions {
   /** The assistant draws pictures: OpenAI is set. */
   images: boolean;
+  /** Each account has a computer of its own: Dormice is set. */
+  sandbox: boolean;
 }
 
 /**
- * The tools Melious is given. Artemis executes Melious-hosted tools through its REST API and
- * handles its own tools locally. A conversation keeps the tools it started with.
+ * The tools a conversation starts with, and keeps: the web's (`WebService.toolsFor`), the
+ * person's computer's, and Artemis's.
  */
 export function chatTools(
-  { images }: ChatToolsOptions,
-  hosted: readonly MeliousToolDefinition[],
+  { images, sandbox }: ChatToolsOptions,
+  web: readonly ChatTool[],
 ): ChatTool[] {
-  const meliousTools: ChatTool[] = hosted.flatMap((tool): ChatTool[] => {
-    const name =
-      tool.slug === 'web-search'
-        ? TOOL_NAMES.webSearch
-        : tool.slug === 'scrape-url'
-          ? TOOL_NAMES.webFetch
-          : tool.slug === 'code-execution'
-            ? TOOL_NAMES.codeExecution
-            : undefined;
-    return name
-      ? [
-          {
-            name,
-            description: tool.description,
-            input_schema: { ...tool.parameters, type: 'object' },
-            meliousSlug: tool.slug,
-          },
-        ]
-      : [];
-  });
   return [
-    ...meliousTools,
-    artemisTool(TOOL_NAMES.memory, "Reads or updates the person's memory.", MemoryCommandSchema),
+    ...web,
+    ...(sandbox ? sandboxTools() : []),
     artemisTool(
       TOOL_NAMES.sendMessage,
       'Sends a message to the person now, in a bubble of its own, while you keep working: before a long task, or between its steps, say what you are doing. Your final answer is still written as your reply, after the messages you sent.',
@@ -166,6 +151,6 @@ export function chatTools(
           ),
         ]
       : []),
-    ...entityTools(),
+    ...entityTools({ sandbox }),
   ];
 }

@@ -11,6 +11,7 @@ import {
 } from './answer-stream';
 import { modelMessagesOf } from './engine-messages';
 import type { ModelCatalog } from './model-catalog';
+import type { ModelProvider } from './model-provider';
 
 /** The most an answer writes in one request, reasoning included. */
 export const MAX_ANSWER_TOKENS = 64_000;
@@ -25,7 +26,7 @@ export interface AnswerRequest {
 type Parts = AsyncIterable<TextStreamPart<ToolSet>>;
 
 function stopReasonOf(finish: string, raw: string | undefined): AnswerStopReason {
-  if (raw === 'model_context_window_exceeded') return raw;
+  if (raw === 'model_context_window_exceeded' || raw === 'pause_turn') return raw;
   switch (finish) {
     case 'length':
       return 'max_tokens';
@@ -54,7 +55,7 @@ export class ModelStream implements AnswerStream {
   /** A block whose end is held back: the next one may be its continuation (see `merge`). */
   private pendingStop: number | undefined;
 
-  private readonly provider: string;
+  private readonly provider: ModelProvider;
   private readonly signal: AbortSignal;
   /**
    * Some providers close and reopen a text or reasoning block at each switch of what they say (Mistral,
@@ -63,10 +64,10 @@ export class ModelStream implements AnswerStream {
    */
   private readonly merge: boolean;
 
-  constructor(parts: Parts, provider: string, signal: AbortSignal, merge: boolean) {
+  constructor(parts: Parts, provider: ModelProvider, signal: AbortSignal) {
     this.provider = provider;
     this.signal = signal;
-    this.merge = merge;
+    this.merge = !provider.signsReasoning;
     this.events = this.read(parts);
   }
 
@@ -96,7 +97,7 @@ export class ModelStream implements AnswerStream {
       for await (const part of parts) yield* this.handle(part);
       yield* this.settle();
     } catch (error) {
-      throw ModelRequestError.of(this.provider, error) ?? error;
+      throw ModelRequestError.of(this.provider.name, error) ?? error;
     }
     this.done = true;
   }
@@ -188,30 +189,39 @@ export class ModelStream implements AnswerStream {
         break;
       }
       case 'tool-input-start':
-        yield this.start(`tool:${part.id}`, {
-          type: 'tool_use',
-          id: part.id,
-          name: part.toolName,
-          input: {},
-          caller: { type: 'direct' },
-        });
+        yield this.start(
+          `tool:${part.id}`,
+          callBlock(part.id, part.toolName, {}, part.providerExecuted),
+        );
         break;
       case 'tool-call': {
         const input = part.invalid ? {} : part.input;
         let index = this.open.get(`tool:${part.toolCallId}`);
         if (index === undefined) {
-          yield this.start(`tool:${part.toolCallId}`, {
-            type: 'tool_use',
-            id: part.toolCallId,
-            name: part.toolName,
-            input,
-            caller: { type: 'direct' },
-          });
+          yield this.start(
+            `tool:${part.toolCallId}`,
+            callBlock(part.toolCallId, part.toolName, input, part.providerExecuted),
+          );
           index = this.blocks.length - 1;
         }
         const block = this.blocks[index];
-        if (block?.type === 'tool_use') block.input = input;
+        if (block?.type === 'tool_use' || block?.type === 'server_tool_use') block.input = input;
         yield { type: 'content_block_stop', index };
+        break;
+      }
+      // What the provider's own tools gave: Artemis runs the others, between requests.
+      case 'tool-result':
+      case 'tool-error': {
+        if (!part.providerExecuted) break;
+        const result = part.type === 'tool-result' ? part.output : part.error;
+        const hosted = this.provider.hostedResult(part.toolName, part.toolCallId, result);
+        if (!hosted) break;
+        const call = this.blocks.find(
+          (block) => block.type === 'server_tool_use' && block.id === part.toolCallId,
+        );
+        if (hosted.input && call?.type === 'server_tool_use') call.input = hosted.input;
+        yield this.start(`result:${part.toolCallId}`, hosted.block);
+        yield { type: 'content_block_stop', index: this.blocks.length - 1 };
         break;
       }
       case 'source': {
@@ -252,16 +262,40 @@ export class ModelStream implements AnswerStream {
   }
 }
 
-function toolSetOf(tools: readonly ChatTool[]): ToolSet {
+/** A call's block: Artemis's to run, or one the provider runs itself. */
+function callBlock(
+  id: string,
+  name: string,
+  input: unknown,
+  providerRun: boolean | undefined,
+): ContentBlock {
+  return {
+    type: providerRun ? 'server_tool_use' : 'tool_use',
+    id,
+    name,
+    input,
+    caller: { type: 'direct' },
+  } as ContentBlock;
+}
+
+function toolSetOf(tools: readonly ChatTool[], provider: ModelProvider): ToolSet {
   return Object.fromEntries(
-    tools.map((definition) => [
-      definition.name,
+    tools.flatMap((definition): [string, ToolSet[string]][] => {
+      if (definition.providerRun) {
+        const hosted = provider.hostedTool(definition.name);
+        return hosted ? [[definition.name, hosted]] : [];
+      }
       // No `execute`: Artemis runs the calls itself, between requests.
-      tool({
-        description: definition.description,
-        inputSchema: jsonSchema(definition.input_schema as Parameters<typeof jsonSchema>[0]),
-      }),
-    ]),
+      return [
+        [
+          definition.name,
+          tool({
+            description: definition.description,
+            inputSchema: jsonSchema(definition.input_schema as Parameters<typeof jsonSchema>[0]),
+          }),
+        ],
+      ];
+    }),
   );
 }
 
@@ -282,20 +316,18 @@ export function createLanguageEngine({ models }: { models: ModelCatalog }) {
     stream(ref: string | null, request: AnswerRequest, signal: AbortSignal): AnswerStream {
       const model = models.resolve(ref);
       const result = streamText({
-        model: model.provider.chat(model.apiKey, model.modelId),
+        model: model.provider.chat(model.apiKey, model.modelId, model.region),
         system: request.system,
-        messages: modelMessagesOf(request.messages, { reasoning: model.provider.signsReasoning }),
-        tools: toolSetOf(request.tools),
+        messages: modelMessagesOf(request.messages, {
+          reasoning: model.provider.signsReasoning,
+          hosted: model.provider.replaysHostedCalls,
+        }),
+        tools: toolSetOf(request.tools, model.provider),
         maxOutputTokens: MAX_ANSWER_TOKENS,
         abortSignal: signal,
         ...model.provider.thinking('high'),
       });
-      return new ModelStream(
-        result.fullStream,
-        model.provider.name,
-        signal,
-        !model.provider.signsReasoning,
-      );
+      return new ModelStream(result.fullStream, model.provider, signal);
     },
 
     /** A short text answer with no reasoning and no tools: titles, summaries. */
@@ -306,10 +338,10 @@ export function createLanguageEngine({ models }: { models: ModelCatalog }) {
       const model = models.resolve(ref);
       try {
         const result = await generateText({
-          model: model.provider.chat(model.apiKey, model.modelId),
+          model: model.provider.chat(model.apiKey, model.modelId, model.region),
           system,
           messages: [{ role: 'user', content: user }],
-          maxOutputTokens: maxTokens,
+          maxOutputTokens: model.provider.completionTokens(maxTokens),
           abortSignal: signal,
           ...model.provider.thinking('none'),
         });

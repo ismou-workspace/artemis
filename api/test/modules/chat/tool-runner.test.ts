@@ -8,13 +8,11 @@ const signal = new AbortController().signal;
 /** A runner whose collaborators are stubs: each test replaces the one it drives. */
 function runnerOf(overrides: Partial<ToolRunnerOptions> = {}) {
   const executeTool = vi.fn();
-  const run = vi.fn(() => ({ text: 'Done.', isError: false }));
   const tools: ChatTool[] = [
     { name: TOOL_NAMES.webSearch, meliousSlug: 'web_search', input_schema: { type: 'object' } },
-    { name: TOOL_NAMES.memory, input_schema: { type: 'object' } },
   ];
   const runner = createToolRunner({
-    memory: { run },
+    web: { search: vi.fn(), read: vi.fn() },
     files: {} as ToolRunnerOptions['files'],
     settings: { find: () => undefined },
     openai: { drawImage: vi.fn() },
@@ -25,33 +23,17 @@ function runnerOf(overrides: Partial<ToolRunnerOptions> = {}) {
     conversationId: 'conversation',
     ...overrides,
   });
-  return { runner, executeTool, run };
+  return { runner, executeTool };
 }
 
 describe('the tool runner', () => {
   it('checks the input of a tool of Artemis before running it', async () => {
-    const { runner, run } = runnerOf();
+    const { runner } = runnerOf();
 
-    const outcome = await runner.run(TOOL_NAMES.memory, { command: 'nope' }, signal, 'call-1');
+    const outcome = await runner.run(TOOL_NAMES.sendMessage, {}, signal, 'call-1');
 
     expect(outcome.isError).toBe(true);
     expect(outcome.content).toMatch(/^Invalid input: /);
-    expect(run).not.toHaveBeenCalled();
-  });
-
-  it('runs a memory command, and tells a refusal as an error', async () => {
-    const { runner, run } = runnerOf();
-    const input = { command: 'view', path: '/memories' };
-
-    expect(await runner.run(TOOL_NAMES.memory, input, signal, 'call-1')).toMatchObject({
-      content: 'Done.',
-      isError: false,
-    });
-    run.mockReturnValueOnce({ text: 'No such file.', isError: true });
-    expect(await runner.run(TOOL_NAMES.memory, input, signal, 'call-2')).toMatchObject({
-      content: 'No such file.',
-      isError: true,
-    });
   });
 
   it('runs a tool of Melious through its API, with the sources it found', async () => {

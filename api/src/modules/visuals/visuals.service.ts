@@ -9,8 +9,9 @@ import { HTTPException } from 'hono/http-exception';
 import { parse } from 'node-html-parser';
 import { z } from 'zod';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
-import { BraveCreditsExhausted, type BraveGateway } from './brave.gateway';
-import { PublicWebError, type PublicWebGateway, publicUrl } from './public-web.gateway';
+import type { BraveGateway } from '../web/brave.gateway';
+import type { BraveKeys } from '../web/brave-keys';
+import { PublicWebError, type PublicWebGateway, publicUrl } from '../web/public-web.gateway';
 import type { WebLookupRepository } from './web-lookup.repository';
 import type { WebPictureRepository } from './web-picture.repository';
 
@@ -60,6 +61,7 @@ export interface Picture {
 
 export interface VisualsServiceOptions {
   brave: BraveGateway;
+  braveKeys: BraveKeys;
   web: PublicWebGateway;
   pictures: WebPictureRepository;
   lookups: WebLookupRepository;
@@ -73,40 +75,13 @@ export interface VisualsServiceOptions {
  */
 export function createVisualsService({
   brave,
+  braveKeys,
   web,
   pictures,
   lookups,
   settings,
   logger,
 }: VisualsServiceOptions) {
-  /** The Brave Search key Artemis uses now: the one after a key with no credits left. */
-  let braveKey = 0;
-
-  /**
-   * Runs a Brave Search call with the keys in turn. A key with no credits left hands over to the
-   * next one, and the last hands back to the first; the credit error comes only when every key is
-   * spent. Other errors are the call's own.
-   */
-  async function withBraveKey<Result>(run: (key: string) => Promise<Result>): Promise<Result> {
-    const keys = settings.keysOf('brave');
-    if (keys.length === 0) {
-      throw new HTTPException(503, { message: 'Artemis has no Brave Search key yet.' });
-    }
-    for (let attempt = 0; attempt < keys.length; attempt++) {
-      const index = braveKey % keys.length;
-      try {
-        return await run(keys[index] ?? '');
-      } catch (error) {
-        if (!(error instanceof BraveCreditsExhausted)) throw error;
-        logger.warn({ index }, 'A Brave Search key has no credits left: the next key is used.');
-        braveKey = (index + 1) % keys.length;
-      }
-    }
-    throw new HTTPException(502, {
-      message: 'Brave Search has no credits left on any of the keys Artemis has.',
-    });
-  }
-
   /** What was found for `key` within `ttlMs`, or found now and kept. */
   async function cached<Schema extends z.ZodType>(
     key: string,
@@ -159,7 +134,7 @@ export function createVisualsService({
         IMAGE_SEARCH_TTL_MS,
         z.array(ImageResultSchema),
         async () => {
-          const found = await withBraveKey((key) => brave.images(key, query, count));
+          const found = await braveKeys.run((key) => brave.images(key, query, count));
           return found.flatMap((image) => {
             const thumbnail = image.thumbnailUrl ?? image.imageUrl;
             const full = image.imageUrl ?? image.thumbnailUrl;
@@ -195,10 +170,12 @@ export function createVisualsService({
         async () => {
           const pageUrl =
             link ??
-            (hasKey ? (await withBraveKey((key) => brave.links(key, name, 3)))[0]?.url : undefined);
+            (hasKey
+              ? (await braveKeys.run((key) => brave.links(key, name, 3)))[0]?.url
+              : undefined);
           let picture = pageUrl ? await pagePicture(pageUrl) : undefined;
           if (!picture && hasKey) {
-            const [image] = await withBraveKey((key) => brave.images(key, name, 1));
+            const [image] = await braveKeys.run((key) => brave.images(key, name, 1));
             picture = image?.imageUrl ?? image?.thumbnailUrl ?? undefined;
           }
           return {

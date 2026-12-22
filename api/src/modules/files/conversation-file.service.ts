@@ -42,7 +42,7 @@ export function toConversationFile(record: ConversationFileRecord): Conversation
   };
 }
 
-/** A file the assistant made (with its code execution tool, or drawn), kept with its conversation. */
+/** A file the assistant drew, or showed from the computer, kept with its conversation. */
 interface MadeFile {
   accountId: string;
   conversationId: string;

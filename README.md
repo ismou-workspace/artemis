@@ -1,10 +1,10 @@
 # Artemis
 
-An assistant to talk with: it answers with the model administrators choose (GLM 5.3 Flash, Mistral 5, GPT-5.6 Luna), uses hosted web search and code execution, remembers each person, and transcribes dictation. An app of [Ismou](https://github.com/ismou-workspace/core): see [`docs/artemis.md`](docs/artemis.md), and the platform's documentation in [the SDK](https://github.com/ismou-workspace/sdk/tree/main/docs).
+An assistant to talk with: it answers with the model administrators choose (GLM 5.3 Flash, Mistral 5, GPT-5.6 Luna, Claude), searches the web, works on a computer of each person's own and remembers them, and transcribes dictation. An app of [Ismou](https://github.com/ismou-workspace/core): see [`docs/artemis.md`](docs/artemis.md), and the platform's documentation in [the SDK](https://github.com/ismou-workspace/sdk/tree/main/docs).
 
 ## Install
 
-In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators add its providers with their keys, and choose who does each feature: a model provider (Melious, Mistral AI or OpenAI: at least one, to answer), Melious for the hosted tools, Brave Search for pictures and products, OpenAI to draw pictures and to write dictation as it is spoken (Melious writes it once recorded).
+In Ismou › Admin › Marketplace, add this repository (`https://github.com/ismou-workspace/artemis`) and install Artemis. Or run it on a server of its own, `ghcr.io/ismou-workspace/artemis` (`PUBLIC_URL`, `CORE_URL`, a volume on `/data`), and enroll it from its address in Admin › Applications. Then, in Artemis › Settings, administrators add its providers with their keys, and choose who does each feature: a model provider (Melious, Mistral AI, Anthropic or OpenAI: at least one, to answer), a [Dormice](https://github.com/BitMiracle-AI/Dormice) server for computers and memory, Brave Search or Exa for web search, Brave Search for pictures and products, OpenAI to draw pictures and to write dictation as it is spoken (Melious writes it once recorded).
 
 ## Develop
 

@@ -35,11 +35,11 @@ import { createConversationFileService } from './modules/files/conversation-file
 import { createMeliousGateway } from './modules/melious/melious.gateway';
 import { createMemoryRoutes } from './modules/memory/memory.routes';
 import { createMemoryService } from './modules/memory/memory.service';
-import { createMemoryFileRepository } from './modules/memory/memory-file.repository';
 import { createLanguageEngine } from './modules/models/language-engine';
 import { createModelRoutes } from './modules/models/model.routes';
 import { createModelCatalog } from './modules/models/model-catalog';
 import { createModelSelectionRepository } from './modules/models/model-selection.repository';
+import { AnthropicProvider } from './modules/models/providers/anthropic.provider';
 import { MeliousProvider } from './modules/models/providers/melious.provider';
 import { MistralProvider } from './modules/models/providers/mistral.provider';
 import { OpenAiProvider } from './modules/models/providers/openai.provider';
@@ -47,6 +47,8 @@ import { createOpenAiGateway } from './modules/openai/openai.gateway';
 import { createAccountPreferenceRepository } from './modules/preferences/account-preference.repository';
 import { createPreferencesRoutes } from './modules/preferences/preferences.routes';
 import { createPreferencesService } from './modules/preferences/preferences.service';
+import { createDormiceGateway } from './modules/sandbox/dormice.gateway';
+import { createSandboxService } from './modules/sandbox/sandbox.service';
 import { createMessageSearchRepository } from './modules/search/message-search.repository';
 import { createSearchRoutes } from './modules/search/search.routes';
 import { createSearchService } from './modules/search/search.service';
@@ -56,12 +58,15 @@ import { createServiceSettingsService } from './modules/settings/service-setting
 import { createSkillRepository } from './modules/skills/skill.repository';
 import { createSkillRoutes } from './modules/skills/skill.routes';
 import { createSkillService } from './modules/skills/skill.service';
-import { createBraveGateway } from './modules/visuals/brave.gateway';
-import { createPublicWebGateway, type WebFetch } from './modules/visuals/public-web.gateway';
 import { createVisualsRoutes } from './modules/visuals/visuals.routes';
 import { createVisualsService } from './modules/visuals/visuals.service';
 import { createWebLookupRepository } from './modules/visuals/web-lookup.repository';
 import { createWebPictureRepository } from './modules/visuals/web-picture.repository';
+import { createBraveGateway } from './modules/web/brave.gateway';
+import { createBraveKeys } from './modules/web/brave-keys';
+import { createExaGateway } from './modules/web/exa.gateway';
+import { createPublicWebGateway, type WebFetch } from './modules/web/public-web.gateway';
+import { createWebService } from './modules/web/web.service';
 
 /** How often attachments people gave up on, and stale web lookups, are dropped. */
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
@@ -82,6 +87,12 @@ export interface ArtemisAppOptions {
   mistralFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to Brave Search (tests). Defaults to the global `fetch`. */
   braveFetch?: typeof globalThis.fetch;
+  /** Outbound HTTP to Exa (tests). */
+  exaFetch?: typeof globalThis.fetch;
+  /** Outbound HTTP to Anthropic (tests). */
+  anthropicFetch?: typeof globalThis.fetch;
+  /** Outbound HTTP to Dormice (tests). */
+  dormiceFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to OpenAI (tests). Defaults to the global `fetch`. */
   openaiFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to the open web (tests). Defaults to a fetch reaching public addresses only. */
@@ -124,7 +135,10 @@ export function createArtemisApp({
   meliousFetch,
   mistralFetch,
   braveFetch,
+  exaFetch,
   openaiFetch,
+  anthropicFetch,
+  dormiceFetch,
   webFetch,
   background = false,
 }: ArtemisAppOptions) {
@@ -156,7 +170,7 @@ export function createArtemisApp({
       await conversationService.deleteOwnedBy(accountId);
       await fileService.deleteOwnedBy(accountId);
       preferencesService.forget(accountId);
-      memoryService.forgetAll(accountId);
+      await sandboxService.destroy(accountId);
       await skillService.deleteOwnedBy(accountId);
     },
   });
@@ -166,6 +180,7 @@ export function createArtemisApp({
       new MeliousProvider(meliousFetch),
       new MistralProvider(mistralFetch),
       new OpenAiProvider(openaiFetch),
+      new AnthropicProvider(anthropicFetch),
     ],
     settings: settingsService,
     selections,
@@ -177,12 +192,28 @@ export function createArtemisApp({
   const skillService = createSkillService({
     skills: createSkillRepository(database),
   });
+  const sandboxService = createSandboxService({
+    dormice: createDormiceGateway({ fetch: dormiceFetch }),
+    settings: settingsService,
+  });
+  const braveGateway = createBraveGateway({ fetch: braveFetch });
+  const braveKeys = createBraveKeys({ settings: settingsService, logger: log });
+  const publicWeb = createPublicWebGateway({ fetch: webFetch });
+  const webService = createWebService({
+    settings: settingsService,
+    models,
+    melious: meliousGateway,
+    brave: braveGateway,
+    braveKeys,
+    exa: createExaGateway({ fetch: exaFetch }),
+    web: publicWeb,
+  });
   const conversationStarter = createConversationStarter({
     conversations,
     settings: settingsService,
     models,
     skills: skillService,
-    melious: meliousGateway,
+    web: webService,
   });
   const turns = createTurnRegistry({
     // An answer no page saw end is unread, until a page shows its conversation.
@@ -205,9 +236,7 @@ export function createArtemisApp({
   const preferencesService = createPreferencesService({
     preferences: createAccountPreferenceRepository(database),
   });
-  const memoryService = createMemoryService({
-    files: createMemoryFileRepository(database),
-  });
+  const memoryService = createMemoryService({ sandbox: sandboxService, logger: log });
   const fileService = createConversationFileService({
     files: createConversationFileRepository(database),
     storage: storage ?? platform.storage,
@@ -235,6 +264,8 @@ export function createArtemisApp({
     preferences: preferencesService,
     settings: settingsService,
     memory: memoryService,
+    sandbox: sandboxService,
+    web: webService,
     skills: skillService,
     openai,
     engine,
@@ -247,8 +278,9 @@ export function createArtemisApp({
     logger: log,
   });
   const visualsService = createVisualsService({
-    brave: createBraveGateway({ fetch: braveFetch }),
-    web: createPublicWebGateway({ fetch: webFetch }),
+    brave: braveGateway,
+    braveKeys,
+    web: publicWeb,
     pictures: createWebPictureRepository(database),
     lookups: createWebLookupRepository(database),
     settings: settingsService,

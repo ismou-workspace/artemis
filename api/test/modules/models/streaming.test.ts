@@ -1,6 +1,7 @@
 import type { TextStreamPart, ToolSet } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { ModelStream } from '../../../src/modules/models/language-engine';
+import { AnthropicProvider } from '../../../src/modules/models/providers/anthropic.provider';
 import { MistralProvider } from '../../../src/modules/models/providers/mistral.provider';
 
 type Part = TextStreamPart<ToolSet>;
@@ -17,7 +18,9 @@ const finish = {
 };
 
 async function eventsOf(parts: unknown[], merge: boolean) {
-  const stream = new ModelStream(partsOf(parts), 'Test', new AbortController().signal, merge);
+  // A provider that signs its reasoning keeps its blocks apart; the others' are merged.
+  const provider = merge ? new MistralProvider() : new AnthropicProvider();
+  const stream = new ModelStream(partsOf(parts), provider, new AbortController().signal);
   const events = [];
   for await (const event of stream) events.push(event);
   return { events, message: await stream.finalMessage() };
@@ -110,6 +113,22 @@ describe('a provider’s list of models', () => {
 
     expect(first.map(({ id }) => id)).toEqual(['mistral-5-flash']);
     expect(asked).toBe(2);
+  });
+
+  it('is the region’s own when inference is kept to one', async () => {
+    const asked: string[] = [];
+    const provider = new MistralProvider((async (url: string) => {
+      asked.push(String(url));
+      return Response.json({ data: [{ id: 'mistral-5-flash' }] });
+    }) as typeof fetch);
+
+    await provider.models('key-a');
+    await provider.models('key-a', undefined, 'us');
+
+    expect(asked).toEqual([
+      'https://api.mistral.ai/v1/models',
+      'https://api.us.mistral.ai/v1/models',
+    ]);
   });
 
   it('is asked again soon when it could not be read', async () => {

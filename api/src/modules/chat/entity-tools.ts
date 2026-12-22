@@ -69,9 +69,17 @@ export const ReadEntityFileInputSchema = z.object({
   ref: RefSchema,
   via: ViaSchema,
   into: z
-    .enum(['context'])
+    .enum(['context', 'sandbox'])
     .default('context')
-    .describe('Reads a supported text file or picture into the conversation.'),
+    .describe(
+      '`context` gives you a text file or a picture to read; `sandbox` downloads any file to the person’s computer.',
+    ),
+  path: z
+    .string()
+    .min(1)
+    .max(1_000)
+    .optional()
+    .describe('With `sandbox`, where to save it (`uploads/<name>` when left out).'),
 });
 
 export type ReadEntityFileInput = z.output<typeof ReadEntityFileInputSchema>;
@@ -94,6 +102,14 @@ export const CreateEntityInputSchema = z.object({
     .default(null)
     .describe('The entity of the parent type it goes in (a folder), if the type has a parent.'),
   via: ViaSchema,
+  file: z
+    .string()
+    .min(1)
+    .max(1_000)
+    .optional()
+    .describe(
+      'For a type that “may be files”: the path of a file of the person’s computer to upload as it (its name is `data.name`, or the file’s own).',
+    ),
   confirm: ConfirmSchema,
 });
 
@@ -162,7 +178,14 @@ const CONFIRMED =
  * drive's files, their contacts…), and the page they write from. A conversation keeps them
  * from its start; what exists (types, providers, the page) comes with each message.
  */
-export function entityTools(): Tool[] {
+export function entityTools({ sandbox }: { sandbox: boolean }): Tool[] {
+  // Without a computer, no file moves to or from one.
+  const readFileInput = sandbox
+    ? ReadEntityFileInputSchema
+    : ReadEntityFileInputSchema.omit({ into: true, path: true });
+  const createInput = sandbox
+    ? CreateEntityInputSchema
+    : CreateEntityInputSchema.omit({ file: true });
   return [
     artemisTool(
       TOOL_NAMES.findEntities,
@@ -177,7 +200,7 @@ export function entityTools(): Tool[] {
     artemisTool(
       TOOL_NAMES.readEntityFile,
       'Reads what an entity that is a file holds (a drive’s document, spreadsheet or picture: its type “may be files” in <entity_types>), 25 MB at most.',
-      ReadEntityFileInputSchema,
+      readFileInput,
     ),
     artemisTool(
       TOOL_NAMES.describeEntityType,
@@ -187,7 +210,7 @@ export function entityTools(): Tool[] {
     artemisTool(
       TOOL_NAMES.createEntity,
       `Creates an entity of a type at one of its providers. A type written through its own operations (an email) is not created here: see \`describe_entity_type\` and \`run_entity_operation\`.${CONFIRMED}`,
-      CreateEntityInputSchema,
+      createInput,
     ),
     artemisTool(
       TOOL_NAMES.updateEntity,

@@ -1,8 +1,8 @@
-import { ARTEMIS_API_PATHS } from '@ismou-workspace/artemis-contracts';
+import { ARTEMIS_API_PATHS, MEMORY_PERSONA_PATH } from '@ismou-workspace/artemis-contracts';
 import { describe, expect, it } from 'vitest';
 import { createArtemisTest } from '../../support/artemis-test-app';
 
-/** Writes the persona file with the memory tool, as Melious does, then answers. */
+/** Writes the persona file with its file tool, as Melious does, then answers. */
 function scriptPersonaWrite(test: ReturnType<typeof createArtemisTest>, fileText: string) {
   test.melious.script.push(
     {
@@ -10,8 +10,8 @@ function scriptPersonaWrite(test: ReturnType<typeof createArtemisTest>, fileText
         {
           type: 'tool_use',
           id: 'toolu_persona',
-          name: 'memory',
-          input: { command: 'create', path: '/memories/persona.md', file_text: fileText },
+          name: 'write',
+          input: { path: MEMORY_PERSONA_PATH, content: fileText },
         },
       ],
       stopReason: 'tool_use',
@@ -22,7 +22,7 @@ function scriptPersonaWrite(test: ReturnType<typeof createArtemisTest>, fileText
 
 describe('the persona', () => {
   it('is the default one until the account writes its own, given whole in the first message', async () => {
-    const test = createArtemisTest();
+    const test = createArtemisTest({ services: { melious: true, dormice: true } });
     const ada = test.signedIn();
 
     await test.send(ada, { kind: 'message', parentId: null, text: 'Hello.' });
@@ -35,7 +35,7 @@ describe('the persona', () => {
   });
 
   it('is sent again whole, at its next revision, once the account\u2019s file changes it', async () => {
-    const test = createArtemisTest();
+    const test = createArtemisTest({ services: { melious: true, dormice: true } });
     const ada = test.signedIn();
     const { started, conversation } = await test.send(ada, {
       kind: 'message',
@@ -66,12 +66,12 @@ describe('the persona', () => {
     );
 
     const last = JSON.stringify(test.melious.requests.at(-1)?.messages);
-    expect(last).toMatch(/persona path=\\"\/memories\/persona\.md\\" revision=\\"2\\"/);
+    expect(last).toMatch(/persona path=\\"\/home\/user\/memory\/persona\.md\\" revision=\\"2\\"/);
     expect(last).toContain('Be a pirate.');
   });
 
   it('goes back to the default once the file is emptied', async () => {
-    const test = createArtemisTest();
+    const test = createArtemisTest({ services: { melious: true, dormice: true } });
     const ada = test.signedIn();
     const { started, conversation } = await test.send(ada, {
       kind: 'message',
@@ -99,7 +99,7 @@ describe('the persona', () => {
   });
 
   it('is a file of memory like the others, shown and erased there', async () => {
-    const test = createArtemisTest();
+    const test = createArtemisTest({ services: { melious: true, dormice: true } });
     const ada = test.signedIn();
     scriptPersonaWrite(test, 'Be brief.');
     await test.send(ada, { kind: 'message', parentId: null, text: 'Be brief from now on.' });
@@ -108,7 +108,7 @@ describe('the persona', () => {
       id: string;
       path: string;
     }[];
-    const persona = files.find(({ path }) => path === '/memories/persona.md');
+    const persona = files.find(({ path }) => path === MEMORY_PERSONA_PATH);
     expect(persona).toBeDefined();
 
     const erased = await test.call(
@@ -122,8 +122,8 @@ describe('the persona', () => {
       id: string;
       path: string;
     }[];
-    const restored = after.find(({ path }) => path === '/memories/persona.md');
+    const restored = after.find(({ path }) => path === MEMORY_PERSONA_PATH);
     expect(restored).toBeDefined();
-    expect(restored?.id).not.toBe(persona?.id);
+    expect(restored?.id).toBe(persona?.id);
   });
 });

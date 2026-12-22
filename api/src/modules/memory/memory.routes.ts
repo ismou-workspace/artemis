@@ -20,23 +20,22 @@ export interface MemoryRoutesOptions {
 /** What the assistant remembers of the signed-in account: read, changed or forgotten. */
 export function createMemoryRoutes({ memoryService, requirePermissions }: MemoryRoutesOptions) {
   return new Hono()
-    .get(ARTEMIS_API_PATHS.memoryFiles, requirePermissions(), (context) => {
+    .get(ARTEMIS_API_PATHS.memoryFiles, requirePermissions(), async (context) => {
       context.header('Cache-Control', 'no-store');
-      return context.json(
-        memoryService.list(context.get('current').account.id) satisfies MemoryFile[],
-      );
+      const files = await memoryService.list(context.get('current').account.id);
+      return context.json(files satisfies MemoryFile[]);
     })
-    .delete(ARTEMIS_API_PATHS.memoryFiles, requirePermissions(), (context) => {
-      memoryService.forgetAll(context.get('current').account.id);
+    .delete(ARTEMIS_API_PATHS.memoryFiles, requirePermissions(), async (context) => {
+      await memoryService.forgetAll(context.get('current').account.id);
       return context.body(null, 204);
     })
     .get(
       ARTEMIS_API_PATHS.memoryFile,
       requirePermissions(),
       validate('param', MemoryFileParamsSchema),
-      (context) => {
+      async (context) => {
         context.header('Cache-Control', 'no-store');
-        const file = memoryService.get(
+        const file = await memoryService.get(
           context.get('current').account.id,
           context.req.valid('param').fileId,
         );
@@ -48,8 +47,8 @@ export function createMemoryRoutes({ memoryService, requirePermissions }: Memory
       requirePermissions(),
       validate('param', MemoryFileParamsSchema),
       validate('json', MemoryFileInputSchema),
-      (context) => {
-        const file = memoryService.write(
+      async (context) => {
+        const file = await memoryService.write(
           context.get('current').account.id,
           context.req.valid('param').fileId,
           context.req.valid('json').content,
@@ -61,8 +60,11 @@ export function createMemoryRoutes({ memoryService, requirePermissions }: Memory
       ARTEMIS_API_PATHS.memoryFile,
       requirePermissions(),
       validate('param', MemoryFileParamsSchema),
-      (context) => {
-        memoryService.forget(context.get('current').account.id, context.req.valid('param').fileId);
+      async (context) => {
+        await memoryService.forget(
+          context.get('current').account.id,
+          context.req.valid('param').fileId,
+        );
         return context.body(null, 204);
       },
     );

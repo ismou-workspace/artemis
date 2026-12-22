@@ -16,6 +16,10 @@ export const serviceKeys = sqliteTable(
     position: integer().notNull(),
     /** Its key, sealed (`SecretBox`): never in the clear. */
     key: text().notNull(),
+    /** Where a self-hosted service (Dormice) is reached; none for the others. */
+    url: text(),
+    /** Where a regional service's inference is kept (`InferenceRegion`); none: the provider's choice. */
+    region: text({ enum: ['eu', 'us'] }),
     /** The administrator who set it (the core's account id), or `environment`. */
     updatedBy: text().notNull(),
     updatedAt: integer({ mode: 'timestamp_ms' }).notNull(),

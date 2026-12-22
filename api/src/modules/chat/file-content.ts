@@ -80,8 +80,8 @@ function isTextFile(file: Pick<ConversationFileRecord, 'name' | 'contentType'>):
 }
 
 /**
- * How a supported file is represented in a Melious message. PDFs and other binary files are
- * retained locally but aren't sent because Melious doesn't document file/container uploads.
+ * How a supported file is represented in a message. Other binary files aren't sent: the model
+ * opens their copy on the person's computer.
  */
 export function attachmentModeOf(
   file: Pick<ConversationFileRecord, 'name' | 'contentType' | 'size'>,

@@ -142,6 +142,23 @@ export function filesOf(
   );
 }
 
+/**
+ * The files the answer's text may link to: those it made, by name, and those of the computer it
+ * shared (`sandbox:`), by path, for which a copy could be kept.
+ */
+export function linkedFilesOf(
+  parts: readonly ArtemisUIMessagePart[],
+): ReadonlyMap<string, ConversationFile> {
+  return new Map([
+    ...filesOf(parts),
+    ...parts.flatMap((part) =>
+      part.type === 'data-file' && part.data.file
+        ? [[part.data.path, part.data.file] as const]
+        : [],
+    ),
+  ]);
+}
+
 /** What the answer being written waits for still (a change to confirm, a page's action). */
 export function openWaitsOf(parts: readonly ArtemisUIMessagePart[]): Wait[] {
   return parts.flatMap((part) =>

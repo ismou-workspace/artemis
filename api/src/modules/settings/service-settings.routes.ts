@@ -6,6 +6,7 @@ import {
   FeatureSchema,
   type FeatureSetting,
   ServiceInputSchema,
+  ServiceRegionInputSchema,
   ServiceSchema,
   type ServiceSetting,
 } from '@ismou-workspace/artemis-contracts';
@@ -57,6 +58,19 @@ export function createServiceSettingsRoutes({
           ) satisfies FeatureSetting[],
         ),
     )
+    .put(
+      ARTEMIS_API_PATHS.serviceRegion,
+      requireAdministrator,
+      validate('param', ServiceParamsSchema),
+      validate('json', ServiceRegionInputSchema),
+      (context) =>
+        context.json(
+          settingsService.setRegion(
+            context.req.valid('param').service,
+            context.req.valid('json').region,
+          ) satisfies ServiceSetting,
+        ),
+    )
     .get(ARTEMIS_API_PATHS.services, requireAdministrator, (context) => {
       context.header('Cache-Control', 'no-store');
       return context.json(settingsService.settings() satisfies ServiceSetting[]);
@@ -69,7 +83,7 @@ export function createServiceSettingsRoutes({
       (context) => {
         const setting = settingsService.update(
           context.req.valid('param').service,
-          context.req.valid('json').key,
+          context.req.valid('json'),
           context.get('current').account.id,
         );
         return context.json(setting satisfies ServiceSetting);

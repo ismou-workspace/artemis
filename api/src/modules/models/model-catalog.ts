@@ -1,4 +1,5 @@
 import type {
+  InferenceRegion,
   ModelOption,
   ModelProviderId,
   ModelRole,
@@ -28,6 +29,8 @@ export interface ResolvedModel {
   ref: string;
   name: string;
   apiKey: string;
+  /** Where its inference is kept, when an administrator chose a region. */
+  region: InferenceRegion | undefined;
 }
 
 /** A model's name in a conversation: `provider:id`; an id alone (older conversations) is Melious's. */
@@ -56,7 +59,7 @@ export function createModelCatalog({ providers, settings, selections }: ModelCat
       providers.map(async (provider): Promise<ModelOption[]> => {
         const credentials = settings.find(provider.id);
         if (!credentials) return [];
-        const models = await provider.models(credentials.key, signal);
+        const models = await provider.models(credentials.key, signal, credentials.region);
         return models.map((model) => ({
           ref: refOf(provider.id, model.id),
           provider: provider.id,
@@ -129,6 +132,7 @@ export function createModelCatalog({ providers, settings, selections }: ModelCat
         ref: refOf(provider.id, modelId),
         name: provider.nameOf(modelId),
         apiKey: credentials.key,
+        region: credentials.region,
       };
     },
 
@@ -136,6 +140,21 @@ export function createModelCatalog({ providers, settings, selections }: ModelCat
     nameOf(ref: string | null): string {
       const { provider, modelId } = parse(ref ?? LEGACY_MODEL_REF);
       return provider.nameOf(modelId);
+    },
+
+    /** How people name a model's provider. */
+    providerNameOf(ref: string | null): string {
+      return parse(ref ?? LEGACY_MODEL_REF).provider.name;
+    },
+
+    /** The id of a model's provider. */
+    providerIdOf(ref: string | null): string {
+      return parse(ref ?? LEGACY_MODEL_REF).provider.id;
+    },
+
+    /** The web tools a model's provider runs itself, when it does. */
+    webToolsOf(ref: string | null) {
+      return parse(ref ?? LEGACY_MODEL_REF).provider.webTools();
     },
   };
 }

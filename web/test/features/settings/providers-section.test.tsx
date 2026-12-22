@@ -15,8 +15,8 @@ afterEach(() => {
 describe('the providers of Artemis', () => {
   it('start empty; one is chosen, given its key, then listed with its features', async () => {
     const settings: ServiceSetting[] = [
-      { service: 'melious', keys: [], limit: 1 },
-      { service: 'openai', keys: [], limit: 1 },
+      { service: 'melious', keys: [], limit: 1, url: null, region: null },
+      { service: 'openai', keys: [], limit: 1, url: null, region: null },
     ];
     const saved: unknown[] = [];
     stubFetch({
@@ -27,6 +27,8 @@ describe('the providers of Artemis', () => {
           service: 'openai',
           limit: 1,
           keys: [{ id: 'k', keyHint: '7890', updatedAt: new Date(0).toISOString() }],
+          url: null,
+          region: null,
         };
         return Response.json(settings[1]);
       },
@@ -47,7 +49,7 @@ describe('the providers of Artemis', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(
-      await screen.findByText('Answers · Dictation · Image generation · ••••7890'),
+      await screen.findByText('Answers · Dictation · Image generation · Web search · ••••7890'),
     ).toBeTruthy();
     expect(saved).toEqual([{ key: 'sk-test-key-7890' }]);
     expect(screen.getByRole('button', { name: 'Manage OpenAI' })).toBeTruthy();

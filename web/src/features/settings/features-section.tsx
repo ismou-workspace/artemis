@@ -1,9 +1,9 @@
 import {
   type Feature,
+  FeatureProviderSchema,
   type FeatureSetting,
   type ModelOption,
   type ModelPrice,
-  ServiceSchema,
 } from '@ismou-workspace/artemis-contracts';
 import {
   useFeatures,
@@ -102,7 +102,10 @@ export function FeaturesSection() {
   });
 
   function providersOf({ providers }: FeatureSetting): SelectOption[] {
-    return providers.map((service) => ({ value: service, label: providerNames[service] }));
+    return providers.map((provider) => ({
+      value: provider,
+      label: provider === 'builtin' ? t.builtin : providerNames[provider],
+    }));
   }
 
   const error = models.error ?? features.error;
@@ -130,7 +133,7 @@ export function FeaturesSection() {
               disabled={selectFeature.isPending}
               onChange={(value) =>
                 selectFeature.mutate(
-                  { feature: setting.feature, provider: ServiceSchema.parse(value) },
+                  { feature: setting.feature, provider: FeatureProviderSchema.parse(value) },
                   { onSuccess: saved },
                 )
               }

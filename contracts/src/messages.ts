@@ -2,6 +2,7 @@ import type { UIMessage, UIMessageChunk } from 'ai';
 import { z } from 'zod';
 import {
   ANSWER_STATUSES,
+  ConversationFileSchema,
   ConversationSummarySchema,
   MessageEntitySchema,
   TOOL_NAMES,
@@ -73,15 +74,28 @@ export const SteerDataSchema = z.object({
 export type SteerData = z.infer<typeof SteerDataSchema>;
 
 /**
+ * A file of the sandbox an answer shows (a `sandbox:` link): its path, and the copy of it kept with
+ * the conversation, `null` when it could not be read.
+ */
+export const SharedFileDataSchema = z.object({
+  path: z.string(),
+  file: ConversationFileSchema.nullable(),
+});
+
+export type SharedFileData = z.infer<typeof SharedFileDataSchema>;
+
+/**
  * Artemis's data parts: `data-entity`, an entity attached to a person's message; `data-wait`
  * (its id the wait's), what an answer being written waits for; `data-title`, streamed only;
- * `data-steer`, what the person sent while the answer was written.
+ * `data-steer`, what the person sent while the answer was written; `data-file`, a file of the
+ * sandbox the answer shows.
  */
 export type ArtemisDataParts = {
   entity: z.infer<typeof MessageEntitySchema>;
   wait: WaitData;
   title: z.infer<typeof TitleDataSchema>;
   steer: SteerData;
+  file: SharedFileData;
 };
 
 export type ToolName = (typeof TOOL_NAMES)[keyof typeof TOOL_NAMES];
@@ -144,6 +158,7 @@ const NamedPartSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('data-wait'), id: z.string().optional(), data: WaitDataSchema }),
   z.object({ type: z.literal('data-steer'), id: z.string().optional(), data: SteerDataSchema }),
+  z.object({ type: z.literal('data-file'), id: z.string().optional(), data: SharedFileDataSchema }),
 ]);
 
 /*
@@ -157,7 +172,7 @@ const ToolPartSchema = z.object({
   input: z.record(z.string(), z.unknown()).optional(),
   output: ToolResultSchema.optional(),
   errorText: z.string().optional(),
-  /** Provider-executed legacy tool call retained for historical messages. */
+  /** A tool the model's provider ran itself (Claude's web search). */
   providerExecuted: z.boolean().optional(),
   callProviderMetadata: TimingMetadataSchema,
   resultProviderMetadata: TimingMetadataSchema,

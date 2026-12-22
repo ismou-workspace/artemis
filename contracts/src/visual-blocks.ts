@@ -23,6 +23,12 @@ export const VISUAL_LANGUAGES = {
  */
 export const FILE_LINK_SCHEME = 'artemis-file:';
 
+/**
+ * How the assistant shows a file of the account's sandbox in its answer: a link or a picture to
+ * `sandbox:/home/user/report.pdf`. A copy of the file is kept with the conversation.
+ */
+export const SANDBOX_LINK_SCHEME = 'sandbox:';
+
 /** The shapes of a picture strip's tiles: square (faces, things), photo, wide (places, scenes). */
 export const IMAGE_ASPECT_RATIOS = ['1:1', '5:4', '16:9'] as const;
 

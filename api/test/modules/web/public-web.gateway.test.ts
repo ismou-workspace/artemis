@@ -5,7 +5,7 @@ import {
   PublicWebError,
   publicUrl,
   type WebFetch,
-} from '../../../src/modules/visuals/public-web.gateway';
+} from '../../../src/modules/web/public-web.gateway';
 
 /** A site answering each address with what `pages` says. */
 function siteFetch(pages: Record<string, { status: number; location?: string; body?: string }>) {

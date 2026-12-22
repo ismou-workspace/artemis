@@ -58,6 +58,11 @@ export function letsMeliousConfirm(conversation: ConversationRecord): boolean {
   );
 }
 
+/** Whether the conversation started with the person's computer (and the memory kept on it). */
+export function hasSandbox(conversation: ConversationRecord): boolean {
+  return conversation.tools.some((tool) => 'name' in tool && tool.name === TOOL_NAMES.bash);
+}
+
 /** Whether the conversation started with `page_action`: older ones are told no page actions. */
 export function hasPageActions(conversation: ConversationRecord): boolean {
   return conversation.tools.some((tool) => 'name' in tool && tool.name === TOOL_NAMES.pageAction);

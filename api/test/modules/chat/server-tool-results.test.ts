@@ -13,7 +13,7 @@ describe('shorten', () => {
   });
 });
 
-describe('what a tool of Melious gave', () => {
+describe('what a tool of the provider gave', () => {
   it('is its sources for a web search, and why it failed when it did', () => {
     const found = serverToolOutcome(
       block({
@@ -60,103 +60,6 @@ describe('what a tool of Melious gave', () => {
         }),
       )?.output.error,
     ).toBe('url not accessible');
-  });
-
-  it('is what a command printed, both streams together, with the files it made', () => {
-    const outcome = serverToolOutcome(
-      block({
-        type: 'bash_code_execution_tool_result',
-        tool_use_id: 'srv_1',
-        content: {
-          type: 'bash_code_execution_result',
-          stdout: 'out',
-          stderr: 'warn',
-          return_code: 1,
-          content: [{ file_id: 'file_a' }, { file_id: 'file_b' }],
-        },
-      }),
-    );
-    expect(outcome?.output).toMatchObject({ output: 'out\nwarn', exitCode: 1 });
-    expect(outcome?.madeFileIds).toEqual(['file_a', 'file_b']);
-  });
-
-  it('is no output when a command printed nothing, and its error code when it failed', () => {
-    const silent = serverToolOutcome(
-      block({
-        type: 'code_execution_tool_result',
-        tool_use_id: 'srv_1',
-        content: {
-          type: 'code_execution_result',
-          stdout: '',
-          stderr: '',
-          return_code: 0,
-          content: [],
-        },
-      }),
-    );
-    expect(silent?.output).toMatchObject({ output: null, exitCode: 0 });
-
-    const failed = serverToolOutcome(
-      block({
-        type: 'code_execution_tool_result',
-        tool_use_id: 'srv_1',
-        content: { type: 'code_execution_tool_result_error', error_code: 'unavailable' },
-      }),
-    );
-    expect(failed?.output.error).toBe('unavailable');
-  });
-
-  it('keeps the output of code filtering the web to itself, with no error', () => {
-    const outcome = serverToolOutcome(
-      block({
-        type: 'code_execution_tool_result',
-        tool_use_id: 'srv_1',
-        content: { type: 'encrypted_code_execution_result' },
-      }),
-    );
-    expect(outcome?.output).toMatchObject({ output: null, exitCode: null, error: null });
-  });
-
-  it('is the text of a file the editor views, and its message when it failed', () => {
-    expect(
-      serverToolOutcome(
-        block({
-          type: 'text_editor_code_execution_tool_result',
-          tool_use_id: 'srv_1',
-          content: {
-            type: 'text_editor_code_execution_view_result',
-            file_type: 'text',
-            content: 'hello',
-          },
-        }),
-      )?.output.output,
-    ).toBe('hello');
-    expect(
-      serverToolOutcome(
-        block({
-          type: 'text_editor_code_execution_tool_result',
-          tool_use_id: 'srv_1',
-          content: {
-            type: 'text_editor_code_execution_view_result',
-            file_type: 'image',
-            content: '…',
-          },
-        }),
-      )?.output.output,
-    ).toBeNull();
-    expect(
-      serverToolOutcome(
-        block({
-          type: 'text_editor_code_execution_tool_result',
-          tool_use_id: 'srv_1',
-          content: {
-            type: 'text_editor_code_execution_tool_result_error',
-            error_code: 'file_not_found',
-            error_message: 'No such file.',
-          },
-        }),
-      )?.output.error,
-    ).toBe('No such file.');
   });
 
   it('is nothing for a block that does not answer a tool', () => {

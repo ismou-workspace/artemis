@@ -12,13 +12,18 @@ import { attributesOf, escapeBody, sizeOf } from './xml';
 type Piece = string | ImageBlockParam;
 
 /** A file, as the message gives it: its text, its picture, or only its name when Melious can't read it. */
-function filePieces(file: LocalMessageFile, entity: string | undefined): Piece[] {
+function filePieces(
+  file: LocalMessageFile,
+  entity: string | undefined,
+  path: string | undefined,
+): Piece[] {
   const attributes = attributesOf({
     type: 'file',
     name: file.name,
     mime: baseType(file.contentType),
     size: sizeOf(file.content.byteLength),
     entity,
+    path,
   });
   const picture = imageBlockOf(file);
   if (picture) return [`<attachment${attributes}/>`, picture];
@@ -61,7 +66,7 @@ export function userMessageBlocks(
   const pieces: Piece[] = ['<user_message>'];
   for (const attachment of content.attachments) {
     const file = attachment.fromEntity ? undefined : fileOf(attachment);
-    if (file) pieces.push(...filePieces(file, undefined));
+    if (file) pieces.push(...filePieces(file, undefined, attachment.path));
   }
 
   // The file an entity brings is kept with it: the first one of the entity's id, in order.
@@ -71,11 +76,11 @@ export function userMessageBlocks(
     const paired = index === -1 ? undefined : entityFiles.splice(index, 1)[0];
     const file = paired && fileOf(paired);
     pieces.push(entityPiece(entity, file?.name));
-    if (file) pieces.push(...filePieces(file, entity.id));
+    if (file) pieces.push(...filePieces(file, entity.id, paired?.path));
   }
   for (const attachment of entityFiles) {
     const file = fileOf(attachment);
-    if (file) pieces.push(...filePieces(file, undefined));
+    if (file) pieces.push(...filePieces(file, undefined, attachment.path));
   }
 
   pieces.push(`<content>\n${escapeBody(content.text)}\n</content>`, '</user_message>');
@@ -91,13 +96,13 @@ export function userMessageBlocks(
  * message of the conversation carries it).
  */
 export function steerBlocks(
-  steer: Pick<Steer, 'text' | 'fileIds' | 'entities'>,
+  steer: Pick<Steer, 'text' | 'fileIds' | 'entities' | 'paths'>,
   files: ReadonlyMap<string, LocalMessageFile>,
 ): ContentBlockParam[] {
   const pieces: Piece[] = ['<user_message>'];
   for (const fileId of steer.fileIds) {
     const file = files.get(fileId);
-    if (file) pieces.push(...filePieces(file, undefined));
+    if (file) pieces.push(...filePieces(file, undefined, steer.paths?.[fileId]));
   }
   for (const entity of steer.entities) pieces.push(entityPiece(entity, undefined));
   pieces.push(`<content>\n${escapeBody(steer.text)}\n</content>`, '</user_message>');

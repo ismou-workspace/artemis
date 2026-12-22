@@ -210,16 +210,28 @@ export function createFakeEntityCore() {
     })
     .post(CORE_API_PATHS.providerEntities, async (context) => {
       const { type, providerId } = context.req.param();
+      const id = `created-${state.entities.length + 1}`;
+      // A multipart creation uploads a file: its data describes it, its bytes are kept.
+      let data: unknown;
+      if (context.req.header('content-type')?.startsWith('multipart/')) {
+        const file = (await context.req.formData()).get('file') as File;
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const contentType = file.type || 'application/octet-stream';
+        state.contents.set(id, { contentType, bytes });
+        data = { name: file.name, contentType, size: file.size };
+      } else {
+        data = await context.req.json();
+      }
       const entity: Entity = {
         type,
         providerId,
         ownerId: 'owner',
-        id: `created-${state.entities.length + 1}`,
+        id,
         parent: null,
         url: null,
         createdAt: null,
         updatedAt: null,
-        data: await context.req.json(),
+        data,
         access: { permissions: ['read', 'write', 'share'], via: null },
       };
       state.entities.push(entity);

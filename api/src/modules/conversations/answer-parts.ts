@@ -1,6 +1,6 @@
 import type { ContentBlock, TextCitation } from '@anthropic-ai/sdk/resources/messages';
 import type { MessageEntity, Source, ToolResult, Wait } from '@ismou-workspace/artemis-contracts';
-import type { AnswerContent, BlockTime, EntitySnapshot } from './message-content';
+import type { AnswerContent, BlockTime, EntitySnapshot, SharedFile } from './message-content';
 
 /** `waiting`: the tool waits for the person (a change to confirm) or the page (an action). */
 export type ToolStatus = 'running' | 'waiting' | 'done' | 'failed';
@@ -25,6 +25,8 @@ export type AssistantPart =
   | (PartTimes & { kind: 'text'; text: string; sources: Source[] })
   /** What the person sent while the answer went on (a steer), where it joined the answer. */
   | { kind: 'steer'; text: string; fileIds: string[]; entities: MessageEntity[]; at: string }
+  /** A file of the person's computer the text before links to. */
+  | ({ kind: 'file' } & SharedFile)
   | (PartTimes & {
       kind: 'tool';
       id: string;
@@ -122,6 +124,7 @@ export function answerParts(content: AnswerContent, running: boolean): Assistant
       const part = partOfBlock(block, output, running, step.times[index]);
       if (part) parts.push(part);
     }
+    for (const shared of step.shared ?? []) parts.push({ kind: 'file', ...shared });
     for (const steer of step.steers ?? []) {
       parts.push({
         kind: 'steer',

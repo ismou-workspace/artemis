@@ -54,27 +54,31 @@ describe('the title of a step', () => {
     });
   });
 
-  it('tells what a command of the file editor did, by the file’s name', () => {
-    const editor = (command: string) =>
-      described(TOOL_NAMES.textEditor, { command, path: '/work/out/report.md' });
+  it('tells which file of the computer was opened, written or edited, by its name', () => {
+    const file = { path: '/home/user/work/report.md' };
 
-    expect(editor('view')).toMatchObject({ icon: 'read', title: 'Opened report.md' });
-    expect(editor('create')).toMatchObject({ icon: 'write', title: 'Wrote report.md' });
-    expect(editor('str_replace')).toMatchObject({ icon: 'update', title: 'Edited report.md' });
+    expect(described(TOOL_NAMES.read, file)).toMatchObject({
+      icon: 'read',
+      title: 'Opened report.md',
+    });
+    expect(described(TOOL_NAMES.write, file)).toMatchObject({
+      icon: 'write',
+      title: 'Wrote report.md',
+    });
+    expect(described(TOOL_NAMES.edit, file)).toMatchObject({
+      icon: 'update',
+      title: 'Edited report.md',
+    });
   });
 
-  it('tells what a command of the memory tool did, by the file’s name below the folder', () => {
-    const memory = (input: Record<string, unknown>) => described(TOOL_NAMES.memory, input).title;
+  it('tells what was remembered and recalled, by the memory file’s name', () => {
+    const file = { path: '/home/user/memory/profile.md' };
 
-    expect(memory({ command: 'view', path: '/memories' })).toBe('Looked through its memory');
-    expect(memory({ command: 'view', path: '/memories/profile.md' })).toBe('Recalled profile.md');
-    expect(memory({ command: 'delete', path: '/memories/old.md' })).toBe('Forgot old.md');
-    expect(
-      memory({ command: 'rename', old_path: '/memories/a.md', new_path: '/memories/b.md' }),
-    ).toBe('Renamed a.md to b.md in its memory');
-    expect(memory({ command: 'create', path: '/memories/profile.md' })).toBe(
-      'Remembered in profile.md',
-    );
+    expect(described(TOOL_NAMES.read, file)).toEqual({
+      icon: 'memory',
+      title: 'Recalled profile.md',
+    });
+    expect(described(TOOL_NAMES.write, file).title).toBe('Remembered in profile.md');
   });
 
   it('names a picture by the file kept, else by the name asked for', () => {

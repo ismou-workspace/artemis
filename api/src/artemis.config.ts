@@ -34,6 +34,11 @@ const ArtemisEnvironmentSchema = z.object({
   MISTRAL_API_KEY: optionalText(),
   BRAVE_API_KEY: optionalText(),
   OPENAI_API_KEY: optionalText(),
+  EXA_API_KEY: optionalText(),
+  ANTHROPIC_API_KEY: optionalText(),
+  /** The Dormice gateway (or daemon) giving each account its sandbox, and its token. */
+  DORMICE_ENDPOINT: optionalText(),
+  DORMICE_API_TOKEN: optionalText(),
   DATABASE_PATH: z.string().min(1).default('./data/artemis.db'),
   /** The key sealing the services' keys in the database; by default, a file beside it. */
   SECRET_KEY: secretKeyVariable(),
@@ -53,10 +58,13 @@ export function loadArtemisConfig(environment = process.env) {
     coreInternalUrl: variables.CORE_INTERNAL_URL,
     /** The services Artemis starts with, when none is set yet. */
     serviceSeeds: {
-      melious: variables.MELIOUS_API_KEY,
-      mistral: variables.MISTRAL_API_KEY,
-      brave: variables.BRAVE_API_KEY,
-      openai: variables.OPENAI_API_KEY,
+      melious: { key: variables.MELIOUS_API_KEY },
+      mistral: { key: variables.MISTRAL_API_KEY },
+      brave: { key: variables.BRAVE_API_KEY },
+      exa: { key: variables.EXA_API_KEY },
+      openai: { key: variables.OPENAI_API_KEY },
+      anthropic: { key: variables.ANTHROPIC_API_KEY },
+      dormice: { key: variables.DORMICE_API_TOKEN, url: variables.DORMICE_ENDPOINT },
     } satisfies ServiceSeeds,
     databasePath: variables.DATABASE_PATH,
     secretKey: variables.SECRET_KEY,

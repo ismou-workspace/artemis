@@ -5,6 +5,7 @@ import {
 } from '@ismou-workspace/artemis-contracts';
 import { describe, expect, it } from 'vitest';
 import { modelMessagesOf } from '../../../src/modules/models/engine-messages';
+import { openAiResult } from '../../../src/modules/models/web-blocks';
 import { createArtemisTest } from '../../support/artemis-test-app';
 import { answerOf, metadataOf, textOf } from '../../support/ui-messages';
 
@@ -130,7 +131,7 @@ describe('a conversation as the AI SDK takes it', () => {
   ] as never;
 
   it('gives a tool result as its own message, named after its call, and keeps the thought only for models that sign it', () => {
-    const signed = modelMessagesOf(history, { reasoning: true });
+    const signed = modelMessagesOf(history, { reasoning: true, hosted: true });
     expect(signed.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'user']);
     expect(signed[1]?.content).toMatchObject([
       { type: 'reasoning', providerOptions: { anthropic: { signature: 'sig' } } },
@@ -140,8 +141,36 @@ describe('a conversation as the AI SDK takes it', () => {
       { type: 'tool-result', toolCallId: 'call_1', toolName: 'web_search' },
     ]);
 
-    const unsigned = modelMessagesOf(history, { reasoning: false });
+    const unsigned = modelMessagesOf(history, { reasoning: false, hosted: false });
     expect(unsigned[1]?.content).toMatchObject([{ type: 'tool-call' }]);
     expect(unsigned[1]?.content).toHaveLength(1);
+  });
+});
+
+describe('OpenAI’s own search', () => {
+  it('is kept as what was asked and the pages found, which are not given back to it', () => {
+    const found = openAiResult('ws_1', {
+      action: { type: 'search', query: 'engines' },
+      sources: [{ type: 'url', url: 'https://example.org/engines' }],
+    });
+    expect(found).toMatchObject({
+      input: { query: 'engines' },
+      block: { content: [{ url: 'https://example.org/engines' }] },
+    });
+
+    const messages = modelMessagesOf(
+      [
+        {
+          role: 'assistant',
+          content: [
+            { type: 'server_tool_use', id: 'ws_1', name: 'web_search', input: found.input },
+            found.block,
+            { type: 'text', text: 'Here.' },
+          ],
+        },
+      ] as never,
+      { reasoning: false, hosted: false },
+    );
+    expect(messages).toEqual([{ role: 'assistant', content: [{ type: 'text', text: 'Here.' }] }]);
   });
 });

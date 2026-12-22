@@ -1,11 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import {
+  BUILTIN_SEARCH_SERVICES,
   type Capabilities,
   FEATURE_PROVIDERS,
   FEATURES,
   type Feature,
+  type FeatureProvider,
   type FeatureSetting,
+  type InferenceRegion,
   MODEL_PROVIDERS,
+  REGIONAL_SERVICES,
+  SELF_HOSTED_SERVICES,
   SERVICE_KEY_LIMITS,
   SERVICES,
   type Service,
@@ -22,21 +27,31 @@ const KEY_HINT_LENGTH = 4;
 /** What Artemis needs to reach a service. */
 export interface ServiceCredentials {
   key: string;
+  /** Where a self-hosted service is reached. */
+  url?: string;
+  /** Where its inference is kept, for a regional service. */
+  region?: InferenceRegion;
 }
 
-/** The keys the environment may set at first (`seed`), by service. */
-export type ServiceSeeds = Partial<Record<Service, string | undefined>>;
+/** The keys (and addresses) the environment may set at first (`seed`), by service. */
+export type ServiceSeeds = Partial<
+  Record<Service, { key: string | undefined; url?: string | undefined }>
+>;
 
 /** The services' names, as the errors say them. */
-const SERVICE_NAMES: Readonly<Record<Service, string>> = {
+const PROVIDER_NAMES: Readonly<Record<FeatureProvider, string>> = {
+  builtin: 'The model’s own search',
   melious: 'Melious',
   mistral: 'Mistral AI',
   brave: 'Brave Search',
+  exa: 'Exa',
   openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  dormice: 'Dormice',
 };
 
 /** The legacy services names removed during startup. */
-const LEGACY_SERVICES = ['anthropic', 'groq'] as const;
+const LEGACY_SERVICES = ['groq'] as const;
 
 export interface ServiceSettingsServiceOptions {
   keys: ServiceKeyRepository;
@@ -45,7 +60,7 @@ export interface ServiceSettingsServiceOptions {
 }
 
 /**
- * The outside services Artemis reaches (Melious, Brave Search, OpenAI), set by administrators of
+ * The outside services Artemis reaches (model providers, search, Dormice), set by administrators of
  * the platform's apps for every account with their keys: none at first (unless the environment
  * names them). Each feature besides answering is done by one of them (`FEATURE_PROVIDERS`), the
  * one an administrator chose; Brave Search takes up to three keys, handed over in turn.
@@ -64,6 +79,8 @@ export function createServiceSettingsService({
     service,
     keys: repository.list(service).map(toKey),
     limit: SERVICE_KEY_LIMITS[service],
+    url: repository.list(service)[0]?.url ?? null,
+    region: repository.list(service)[0]?.region ?? null,
   });
 
   /** The keys of a service, in the order Artemis uses them. */
@@ -72,16 +89,38 @@ export function createServiceSettingsService({
   }
 
   function find(service: Service): ServiceCredentials | undefined {
-    const [first] = keysOf(service);
-    return first === undefined ? undefined : { key: first };
+    const [first] = repository.list(service);
+    return (
+      first && {
+        key: first.key,
+        ...(first.url !== null && { url: first.url }),
+        ...(first.region !== null && { region: first.region }),
+      }
+    );
   }
 
-  /** The services with a key that can do a feature. */
-  const candidates = (feature: Feature): Service[] =>
-    FEATURE_PROVIDERS[feature].filter((service) => keysOf(service).length > 0);
+  const hasKey = (service: Service) => keysOf(service).length > 0;
 
-  /** The one doing it: the one chosen while its key stands, else the first that can. */
-  function providerFor(feature: Feature): Service | undefined {
+  /** The provider of the model new conversations start with: the one chosen, else the first set. */
+  function chatService(): Service | undefined {
+    const ref = selections.find('chat');
+    const chosen = MODEL_PROVIDERS.find((provider) => ref?.startsWith(`${provider}:`));
+    return chosen && hasKey(chosen) ? chosen : MODEL_PROVIDERS.find(hasKey);
+  }
+
+  const searchesItself = () => {
+    const service = chatService();
+    return service !== undefined && BUILTIN_SEARCH_SERVICES.includes(service);
+  };
+
+  /** Those that can do a feature now: services with a key, `builtin` when the model has it. */
+  const candidates = (feature: Feature): FeatureProvider[] =>
+    FEATURE_PROVIDERS[feature].filter((provider) =>
+      provider === 'builtin' ? searchesItself() : hasKey(provider),
+    );
+
+  /** The one doing it: the one chosen while it can, else the first that can. */
+  function providerFor(feature: Feature): FeatureProvider | undefined {
     const available = candidates(feature);
     const chosen = selections.find(feature);
     return available.find((service) => service === chosen) ?? available[0];
@@ -100,11 +139,14 @@ export function createServiceSettingsService({
 
     features,
 
-    /** Chooses who does a feature, among the services with a key that can. */
-    select(feature: Feature, provider: Service): FeatureSetting[] {
+    /** Chooses who does a feature, among those that can. */
+    select(feature: Feature, provider: FeatureProvider): FeatureSetting[] {
       if (!candidates(feature).includes(provider)) {
         throw new HTTPException(400, {
-          message: `${SERVICE_NAMES[provider]} can't do that now: set its key first.`,
+          message:
+            provider === 'builtin'
+              ? 'The model chosen for new conversations has no search of its own.'
+              : `${PROVIDER_NAMES[provider]} can't do that now: set its key first.`,
         });
       }
       selections.set(feature, provider);
@@ -123,7 +165,7 @@ export function createServiceSettingsService({
       const found = find(service);
       if (!found) {
         throw new HTTPException(503, {
-          message: `Artemis has no ${SERVICE_NAMES[service]} key yet: an administrator sets it in its settings.`,
+          message: `Artemis has no ${PROVIDER_NAMES[service]} key yet: an administrator sets it in its settings.`,
         });
       }
       return found;
@@ -140,6 +182,7 @@ export function createServiceSettingsService({
         visuals: set('brave'),
         dictation: dictation === undefined ? null : dictation === 'openai' ? 'live' : 'recorded',
         imageGeneration: set('openai'),
+        sandbox: providerFor('sandbox') !== undefined,
       };
     },
 
@@ -147,19 +190,52 @@ export function createServiceSettingsService({
      * Adds a key to a service. A one-key service has its key replaced; a service with several
      * keys refuses one more past its limit: an administrator removes one first.
      */
-    update(service: Service, key: string, updatedBy: string): ServiceSetting {
+    update(
+      service: Service,
+      { key, url }: { key: string; url?: string | undefined },
+      updatedBy: string,
+    ): ServiceSetting {
       const limit = SERVICE_KEY_LIMITS[service];
-      const record = { id: randomUUID(), service, key, updatedBy, updatedAt: new Date() };
+      const selfHosted = SELF_HOSTED_SERVICES.includes(service);
+      if (selfHosted && !url) {
+        throw new HTTPException(400, {
+          message: `${PROVIDER_NAMES[service]} is hosted by you: give its address.`,
+        });
+      }
+      const record = {
+        id: randomUUID(),
+        service,
+        key,
+        url: selfHosted ? (url ?? null) : null,
+        // A key replaced keeps where its inference was to run.
+        region: repository.list(service)[0]?.region ?? null,
+        updatedBy,
+        updatedAt: new Date(),
+      };
       if (limit === 1) {
         repository.replace(record);
       } else {
         if (repository.list(service).length >= limit) {
           throw new HTTPException(409, {
-            message: `${SERVICE_NAMES[service]} takes ${limit} keys: remove one before adding another.`,
+            message: `${PROVIDER_NAMES[service]} takes ${limit} keys: remove one before adding another.`,
           });
         }
         repository.add(record);
       }
+      return settingOf(service);
+    },
+
+    /** Keeps a regional service's inference to a region, or lets the provider place it. */
+    setRegion(service: Service, region: InferenceRegion | null): ServiceSetting {
+      if (!REGIONAL_SERVICES.includes(service)) {
+        throw new HTTPException(400, {
+          message: `${PROVIDER_NAMES[service]} has no choice of region.`,
+        });
+      }
+      if (!hasKey(service)) {
+        throw new HTTPException(404, { message: `Set the ${PROVIDER_NAMES[service]} key first.` });
+      }
+      repository.setRegion(service, region);
       return settingOf(service);
     },
 
@@ -184,12 +260,15 @@ export function createServiceSettingsService({
     seed(seeds: ServiceSeeds): void {
       for (const legacy of LEGACY_SERVICES) repository.deleteService(legacy);
       for (const service of SERVICES) {
-        const key = seeds[service];
+        const { key, url } = seeds[service] ?? {};
         if (!key || keysOf(service).length > 0) continue;
+        if (SELF_HOSTED_SERVICES.includes(service) && !url) continue;
         repository.add({
           id: randomUUID(),
           service,
           key,
+          url: url ?? null,
+          region: null,
           updatedBy: 'environment',
           updatedAt: new Date(),
         });

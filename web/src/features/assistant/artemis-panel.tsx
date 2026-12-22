@@ -2,6 +2,7 @@ import type { ArtemisUIMessage, TurnPage } from '@ismou-workspace/artemis-contra
 import {
   filesOf,
   isRunning,
+  linkedFilesOf,
   segmentsOf,
   sourcesOf,
   useAttachments,
@@ -137,6 +138,7 @@ export function ArtemisPanel({
   );
   const sources = useMemo(() => sourcesOf(parts), [parts]);
   const files = useMemo(() => filesOf(parts), [parts]);
+  const linked = useMemo(() => linkedFilesOf(parts), [parts]);
   const status = answer?.metadata?.status;
   const failed = status === 'failed';
   // Its card shows once it has something to show: its text, its files, how it ended.
@@ -232,7 +234,7 @@ export function ArtemisPanel({
                       key={segment.start}
                       text={segment.text}
                       sources={sources}
-                      files={files}
+                      files={linked}
                       streaming={followed.running && index === texts.length - 1}
                     />
                   ))}

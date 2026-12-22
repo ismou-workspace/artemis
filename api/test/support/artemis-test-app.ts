@@ -14,7 +14,8 @@ import { HTTPException } from 'hono/http-exception';
 import { artemisPlatformConfig, createArtemisApp } from '../../src/artemis.app';
 import { loadArtemisConfig } from '../../src/artemis.config';
 import { openArtemisDatabase } from '../../src/database/artemis-database';
-import type { WebFetch, WebResponse } from '../../src/modules/visuals/public-web.gateway';
+import type { WebFetch, WebResponse } from '../../src/modules/web/public-web.gateway';
+import { createFakeDormice, DORMICE_URL } from './fake-dormice';
 import { createFakeEntityCore } from './fake-entity-core';
 
 export const PUBLIC_URL = 'http://localhost:4600';
@@ -33,7 +34,10 @@ export interface ScriptedCitation {
 export type ScriptedBlock =
   | { type: 'text'; text: string; citations?: ScriptedCitation[] }
   | { type: 'thinking'; thinking: string }
-  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> };
+  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
+  /** A tool the provider runs itself (Claude's web), and what it gave. */
+  | { type: 'server_tool_use'; id: string; name: string; input: Record<string, unknown> }
+  | { type: 'web_search_tool_result'; tool_use_id: string; content: unknown };
 
 /** One message Melious answers with. */
 export interface ScriptedMessage {
@@ -103,6 +107,10 @@ function messageEvents(
         delta(index, { type: 'thinking_delta', thinking: block.thinking });
         delta(index, { type: 'signature_delta', signature: `signature-${index}` });
         break;
+      case 'web_search_tool_result':
+        start(index, block);
+        break;
+      case 'server_tool_use':
       case 'tool_use':
         start(index, {
           type: block.type,
@@ -157,6 +165,9 @@ function createFakeMelious() {
 
   const fetch = (async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
+    if (url.pathname === '/v1/models' && url.hostname === 'api.anthropic.com') {
+      return Response.json({ data: [{ id: 'claude-opus-5-5', type: 'model' }] });
+    }
     if (url.pathname === '/v1/models') {
       // With `include_meta`, Melious gives each model's prices, in euros per million tokens.
       return Response.json({
@@ -363,6 +374,9 @@ export interface ArtemisTestOptions {
     mistral?: boolean;
     brave?: boolean;
     openai?: boolean;
+    anthropic?: boolean;
+    exa?: boolean;
+    dormice?: boolean;
   };
 }
 
@@ -415,12 +429,35 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
     ...(services.mistral && { MISTRAL_API_KEY: 'mistral-test-key-5678' }),
     ...(services.brave && { BRAVE_API_KEY: 'brave-test-key-9012' }),
     ...(services.openai && { OPENAI_API_KEY: 'sk-openai-test-key-7890' }),
+    ...(services.anthropic && { ANTHROPIC_API_KEY: 'sk-ant-test-key-3456' }),
+    ...(services.exa && { EXA_API_KEY: 'exa-test-key-2468' }),
+    ...(services.dormice && {
+      DORMICE_ENDPOINT: DORMICE_URL,
+      DORMICE_API_TOKEN: 'dormice-test-token',
+    }),
   });
   const secrets = createSecretBox(loadSecretKey({ databasePath: IN_MEMORY_DATABASE }));
   const entities = createFakeEntityCore();
   const core = createTestCore({ coreUrl: CORE_URL, appId: 'artemis', routes: entities.routes });
   const melious = createFakeMelious();
   const memory = createMemoryStorage();
+  const dormice = createFakeDormice();
+  /** Exa: one page found, and its text. */
+  const exa = {
+    requests: [] as { path: string; body: Record<string, unknown> }[],
+    fetch: (async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      exa.requests.push({ path, body: JSON.parse(String(init?.body)) });
+      const page = { title: 'Ada', url: 'https://example.org/ada' };
+      return Response.json({
+        results: [
+          path === '/search'
+            ? { ...page, highlights: ['A pioneer.'] }
+            : { ...page, text: 'Her life.' },
+        ],
+      });
+    }) as typeof globalThis.fetch,
+  };
 
   const brave = {
     requests: [] as URL[],
@@ -552,6 +589,9 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
     braveFetch: brave.fetch,
     openaiFetch: openai.fetch,
     webFetch: web.fetch,
+    anthropicFetch: melious.fetch,
+    exaFetch: exa.fetch,
+    dormiceFetch: dormice.fetch,
   });
 
   /**
@@ -664,6 +704,8 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
     brave,
     openai,
     web,
+    exa,
+    dormice: dormice.state,
     storage: memory.files,
     signedIn,
     call,

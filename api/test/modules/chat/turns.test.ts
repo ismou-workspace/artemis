@@ -109,8 +109,6 @@ describe('turns', () => {
     expect(tools.map(({ type, name }) => type ?? name)).toEqual([
       TOOL_NAMES.webSearch,
       TOOL_NAMES.webFetch,
-      TOOL_NAMES.codeExecution,
-      TOOL_NAMES.memory,
       TOOL_NAMES.sendMessage,
       TOOL_NAMES.react,
       TOOL_NAMES.staySilent,
@@ -239,51 +237,6 @@ describe('turns', () => {
       type: `tool-${TOOL_NAMES.webSearch}`,
       state: 'output-error',
     });
-  });
-
-  it('runs code through Melious’s hosted execution tool', async () => {
-    const test = createArtemisTest();
-    test.melious.script.push({
-      blocks: [
-        {
-          type: 'tool_use',
-          id: 'toolu_code',
-          name: TOOL_NAMES.codeExecution,
-          input: { code: 'print(1 + 1)' },
-        },
-      ],
-      stopReason: 'tool_use',
-    });
-    const ada = test.signedIn();
-
-    const { started, conversation } = await test.send(ada, {
-      kind: 'message',
-      parentId: null,
-      text: 'Calculate 1 + 1.',
-    });
-
-    const [tool] = answerOf(conversation).parts;
-    expect(tool).toMatchObject({
-      type: `tool-${TOOL_NAMES.codeExecution}`,
-      input: { code: 'print(1 + 1)' },
-      state: 'output-available',
-      output: {
-        output: JSON.stringify({ stdout: 'Written.', stderr: '', return_code: 0 }, null, 2),
-      },
-    });
-    expect(test.melious.toolExecutions).toContainEqual({
-      slug: 'code-execution',
-      parameters: { code: 'print(1 + 1)' },
-    });
-    expect(
-      (
-        await test.call(
-          'DELETE',
-          fillPath(ARTEMIS_API_PATHS.conversation, { conversationId: started.conversationId }),
-          ada,
-        )
-      ).status,
-    ).toBe(204);
   });
 
   it('continues a response after a hosted tool call', async () => {

@@ -18,7 +18,6 @@ import {
 } from '@ismou-workspace/ui';
 import {
   BrainIcon,
-  CodeIcon,
   CursorClickIcon,
   FileTextIcon,
   GlobeIcon,
@@ -47,7 +46,6 @@ const STEP_ICONS: Record<ToolStepIcon, React.ReactNode> = {
   'page-action': <CursorClickIcon />,
   'web-search': <MagnifyingGlassIcon />,
   'web-fetch': <GlobeIcon />,
-  code: <CodeIcon />,
   terminal: <TerminalWindowIcon />,
   write: <PencilSimpleLineIcon />,
   memory: <BrainIcon />,

@@ -1,11 +1,20 @@
 import { createMistral } from '@ai-sdk/mistral';
+import {
+  type InferenceRegion,
+  type ModelPrice,
+  REGIONAL_PRICE_FACTOR,
+} from '@ismou-workspace/artemis-contracts';
 import { type KnownModel, ModelProvider } from '../model-provider';
+
+/** Mistral's API, everywhere or in one region (its regional endpoints). */
+const apiUrl = (region: InferenceRegion | undefined) =>
+  `https://api.${region ? `${region}.` : ''}mistral.ai/v1`;
 
 /** Mistral AI. Its Mistral 5 models are previews (open weights, released 2026-12-17). */
 export class MistralProvider extends ModelProvider {
   readonly id = 'mistral';
   readonly name = 'Mistral AI';
-  protected readonly modelsUrl = 'https://api.mistral.ai/v1/models';
+  protected readonly modelsUrl = `${apiUrl(undefined)}/models`;
   protected readonly known: readonly KnownModel[] = [
     {
       id: 'mistral-5-flash',
@@ -23,7 +32,22 @@ export class MistralProvider extends ModelProvider {
     },
   ];
 
-  chat(apiKey: string, modelId: string) {
-    return createMistral({ apiKey, fetch: this.fetch })(modelId);
+  chat(apiKey: string, modelId: string, region?: InferenceRegion) {
+    return createMistral({ apiKey, baseURL: apiUrl(region), fetch: this.fetch })(modelId);
+  }
+
+  protected override modelsUrlIn(region: InferenceRegion | undefined): string {
+    return `${apiUrl(region)}/models`;
+  }
+
+  protected override priceIn(price: ModelPrice, region: InferenceRegion | undefined): ModelPrice {
+    if (!region) return price;
+    const billed = (amount: number) => Number((amount * REGIONAL_PRICE_FACTOR).toFixed(6));
+    return {
+      ...price,
+      input: billed(price.input),
+      output: billed(price.output),
+      cachedInput: price.cachedInput === null ? null : billed(price.cachedInput),
+    };
   }
 }

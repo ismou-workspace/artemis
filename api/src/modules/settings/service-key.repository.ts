@@ -1,3 +1,4 @@
+import type { InferenceRegion } from '@ismou-workspace/artemis-contracts';
 import type { SecretBox } from '@ismou-workspace/server-kit';
 import { and, asc, eq } from 'drizzle-orm';
 import type { ArtemisDatabase } from '../../database/artemis-database';
@@ -9,6 +10,10 @@ export interface ServiceKeyRecord {
   service: string;
   position: number;
   key: string;
+  /** Where a self-hosted service is reached. */
+  url: string | null;
+  /** Where its inference is kept, for a regional service. */
+  region: InferenceRegion | null;
   updatedBy: string;
   updatedAt: Date;
 }
@@ -57,6 +62,11 @@ export function createServiceKeyRepository(database: ArtemisDatabase, secrets: S
           .values({ ...record, key: secrets.seal(record.key), position: 0 })
           .run();
       });
+    },
+
+    /** Keeps a service's inference to a region, or to none. */
+    setRegion(service: string, region: InferenceRegion | null): void {
+      database.update(serviceKeys).set({ region }).where(eq(serviceKeys.service, service)).run();
     },
 
     /** Removes one key of a service. */

@@ -1,6 +1,7 @@
 import {
   featuresOf,
   MIN_SERVICE_KEY_LENGTH,
+  SELF_HOSTED_SERVICES,
   SERVICES,
   type Service,
   type ServiceSetting,
@@ -82,7 +83,7 @@ function ProviderChoice({
   );
 }
 
-/** A provider's API key, saved: its first, its replacement, or one more. */
+/** A provider's API key (and, self-hosted, its address), saved: its first, its replacement, or one more. */
 function ProviderKey({
   service,
   onBack,
@@ -97,14 +98,18 @@ function ProviderKey({
   const messages = t.settings.providers;
   const save = useSaveService();
   const [key, setKey] = useState('');
+  const [url, setUrl] = useState('');
+  const selfHosted = SELF_HOSTED_SERVICES.includes(service);
+  const address = url.trim();
   const trimmed = key.trim();
+  const incomplete = trimmed === '' || (selfHosted && !URL.canParse(address));
   const tooShort = trimmed !== '' && trimmed.length < MIN_SERVICE_KEY_LENGTH;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (trimmed === '' || tooShort) return;
+    if (incomplete || tooShort) return;
     save.mutate(
-      { service, input: { key: trimmed } },
+      { service, input: { key: trimmed, ...(selfHosted && { url: address }) } },
       {
         onSuccess: () => {
           toast.success(messages.saved(messages.names[service]));
@@ -125,6 +130,19 @@ function ProviderKey({
       </DialogHeader>
       <form onSubmit={submit} className="contents">
         <Stack gap="md">
+          {selfHosted && (
+            <FormField label={messages.address} htmlFor="provider-url">
+              <Input
+                id="provider-url"
+                type="url"
+                spellCheck={false}
+                autoFocus
+                placeholder="https://"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+              />
+            </FormField>
+          )}
           <FormField
             label={messages.key}
             htmlFor="provider-key"
@@ -135,7 +153,7 @@ function ProviderKey({
               type="password"
               autoComplete="new-password"
               spellCheck={false}
-              autoFocus
+              autoFocus={!selfHosted}
               value={key}
               aria-invalid={tooShort || undefined}
               onChange={(event) => setKey(event.target.value)}
@@ -144,7 +162,7 @@ function ProviderKey({
           <ErrorAlert title={messages.saveFailed} error={save.error} />
         </Stack>
         <DialogFooter>
-          <Button type="submit" loading={save.isPending} disabled={trimmed === '' || tooShort}>
+          <Button type="submit" loading={save.isPending} disabled={incomplete || tooShort}>
             {t.common.save}
           </Button>
         </DialogFooter>

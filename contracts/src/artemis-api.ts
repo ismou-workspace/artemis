@@ -73,7 +73,10 @@ export const ARTEMIS_API_PATHS = {
   transcriptionSessions: '/api/transcriptions/sessions',
   /** GET → `Preferences`; PUT `Preferences` → `Preferences`: the account's own. */
   preferences: '/api/preferences',
-  /** GET → `MemoryFile[]`, by path; DELETE → 204: forgets everything about the account. */
+  /**
+   * GET → `MemoryFile[]`, by path; DELETE → 204: forgets everything about the account. Memory lies
+   * in the account's sandbox: 503 without one.
+   */
   memoryFiles: '/api/memory-files',
   /**
    * GET → `MemoryFileContent`; PUT `MemoryFileInput` → `MemoryFile`; DELETE → 204: one file of
@@ -93,6 +96,8 @@ export const ARTEMIS_API_PATHS = {
   service: '/api/settings/services/:service',
   /** DELETE → `ServiceSetting`: one key of an outside service, by its id. */
   serviceKey: '/api/settings/services/:service/keys/:keyId',
+  /** PUT `ServiceRegionInput` → `ServiceSetting`: where a regional service's inference is kept. Administrators only. */
+  serviceRegion: '/api/settings/services/:service/region',
   /** GET → `FeatureSetting[]`: who does each feature. Administrators only. */
   features: '/api/settings/features',
   /** PUT `FeatureInput` → `FeatureSetting[]`: the provider of one feature. Administrators only. */
@@ -125,8 +130,13 @@ export const ARTEMIS_TOPICS = {
 
 /** What Artemis can do, as administrators set it up: each outside service it reaches. */
 export const CapabilitiesSchema = z.object({
-  /** A language model's key is set (Melious, Mistral, OpenAI): Artemis answers and remembers. */
+  /** A language model's key is set (Melious, Mistral, OpenAI, Anthropic): Artemis answers. */
   assistant: z.boolean(),
+  /**
+   * Dormice is set: each account has a computer of its own (a sandbox) Artemis runs commands and
+   * keeps files and its memory on.
+   */
+  sandbox: z.boolean(),
   /** Brave Search is set: Artemis shows pictures and products. */
   visuals: z.boolean(),
   /**
@@ -218,20 +228,16 @@ export const ToolResultSchema = z.object({
 
 export type ToolResult = z.infer<typeof ToolResultSchema>;
 
-/**
- * Tool names used by current Melious-hosted and Artemis-local tools, plus legacy names retained
- * to display answers written before the Melious migration.
- */
+/** The tools an answer runs: the model provider's own (the web), and Artemis's. */
 export const TOOL_NAMES = {
   webSearch: 'web_search',
   webFetch: 'web_fetch',
-  /** Melious-hosted code execution. */
-  codeExecution: 'code_execution',
-  /** Legacy provider tool retained for displaying historical answers. */
-  bash: 'bash_code_execution',
-  /** Legacy provider tool retained for displaying historical answers. */
-  textEditor: 'text_editor_code_execution',
-  memory: 'memory',
+  /** A command run in the account's sandbox. */
+  bash: 'bash',
+  /** A file of the sandbox read, written, or changed by replacing text. */
+  read: 'read',
+  write: 'write',
+  edit: 'edit',
   /** A picture drawn, or edited, by OpenAI's GPT Image. */
   generateImage: 'generate_image',
   /** A message sent to the person while the answer goes on: shown as a message of its own. */
@@ -519,31 +525,36 @@ export const ConversationCompactionSchema = z.object({
 
 export type ConversationCompaction = z.infer<typeof ConversationCompactionSchema>;
 
+/** The home folder of an account's sandbox: relative paths start there. */
+export const SANDBOX_HOME = '/home/user';
+
+/** The folder of the sandbox holding the assistant's memory of the account. */
+export const MEMORY_FOLDER = `${SANDBOX_HOME}/memory`;
+
 /** The longest file of the assistant's memory, in characters. */
 export const MAX_MEMORY_FILE_LENGTH = 100_000;
 
 /**
- * The file of memory that says who the person is and how they like answers: Melious is given it
+ * The file of memory that says who the person is and how they like answers: the model is given it
  * whole in the system context, and sent again as its diff when it changes; the others are read
  * when they help.
  */
-export const MEMORY_PROFILE_PATH = '/memories/profile.md';
+export const MEMORY_PROFILE_PATH = `${MEMORY_FOLDER}/profile.md`;
 
 /**
  * The file of memory that holds the assistant's persona for the account: who it is and how it
  * answers. Until the file exists, the assistant has its default persona. Given whole in the system
  * context, and sent again whole when it changes.
  */
-export const MEMORY_PERSONA_PATH = '/memories/persona.md';
+export const MEMORY_PERSONA_PATH = `${MEMORY_FOLDER}/persona.md`;
 
 /**
- * A file of the assistant's memory of an account: Melious writes there what it learns of the
- * person (`/memories` and below); its profile is given as each conversation starts, the others
- * read when they help.
+ * A file of the assistant's memory of an account, in the account's sandbox (`MEMORY_FOLDER` and
+ * below): the assistant writes there what it learns of the person, with its file tools.
  */
 export const MemoryFileSchema = z.object({
   id: z.string(),
-  /** Where Melious keeps it: `/memories/preferences.md`. */
+  /** Where it lies: `/home/user/memory/preferences.md`. */
   path: z.string(),
   /** In characters. */
   size: z.number().int().nonnegative(),
@@ -564,7 +575,15 @@ export const MemoryFileInputSchema = z.object({
 export type MemoryFileInput = z.infer<typeof MemoryFileInputSchema>;
 
 /** The outside services Artemis reaches, each set by administrators with its key. */
-export const SERVICES = ['melious', 'mistral', 'brave', 'openai'] as const;
+export const SERVICES = [
+  'melious',
+  'mistral',
+  'brave',
+  'exa',
+  'openai',
+  'anthropic',
+  'dormice',
+] as const;
 
 export const ServiceSchema = z.enum(SERVICES);
 
@@ -581,8 +600,25 @@ export const SERVICE_KEY_LIMITS: Record<Service, number> = {
   melious: 1,
   mistral: 1,
   brave: 3,
+  exa: 1,
   openai: 1,
+  anthropic: 1,
+  dormice: 1,
 };
+
+/** The services an administrator hosts: they are reached at an address set with their key. */
+export const SELF_HOSTED_SERVICES: readonly Service[] = ['dormice'];
+
+/** The model providers whose inference administrators may keep to a region, at a higher price. */
+export const REGIONAL_SERVICES: readonly Service[] = ['mistral'];
+
+/** Where inference may be kept to; no region chosen (`null`) lets the provider place it. */
+export const InferenceRegionSchema = z.enum(['eu', 'us']);
+
+export type InferenceRegion = z.infer<typeof InferenceRegionSchema>;
+
+/** What inference kept to a region costs, times the list price. */
+export const REGIONAL_PRICE_FACTOR = 1.1;
 
 /** One key of an outside service, as administrators see it: its key never shows again, its end does. */
 export const ServiceKeySchema = z.object({
@@ -600,35 +636,59 @@ export const ServiceSettingSchema = z.object({
   keys: z.array(ServiceKeySchema),
   /** How many keys the service takes (`SERVICE_KEY_LIMITS`). */
   limit: z.number().int().positive(),
+  /** Where a self-hosted service is reached (`SELF_HOSTED_SERVICES`); `null` for the others. */
+  url: z.string().nullable(),
+  /** Where its inference is kept (`REGIONAL_SERVICES`); `null`: wherever it places it. */
+  region: InferenceRegionSchema.nullable(),
 });
 
 export type ServiceSetting = z.infer<typeof ServiceSettingSchema>;
 
 export const ServiceInputSchema = z.object({
   key: z.string().trim().min(MIN_SERVICE_KEY_LENGTH).max(500),
+  /** A self-hosted service's address, required for those (`SELF_HOSTED_SERVICES`). */
+  url: WebUrlSchema.optional(),
 });
 
 export type ServiceInput = z.input<typeof ServiceInputSchema>;
+
+export const ServiceRegionInputSchema = z.object({ region: InferenceRegionSchema.nullable() });
+
+export type ServiceRegionInput = z.infer<typeof ServiceRegionInputSchema>;
 
 /** The outside services that run language models: each one's key gives its models. */
 export const MODEL_PROVIDERS = [
   'melious',
   'mistral',
   'openai',
+  'anthropic',
 ] as const satisfies readonly Service[];
 
 export type ModelProviderId = (typeof MODEL_PROVIDERS)[number];
 
 /**
+ * Who does a feature: an outside service, or `builtin`, the answering model's own provider (only
+ * for web search, which some have).
+ */
+export const FeatureProviderSchema = z.enum([...SERVICES, 'builtin']);
+
+export type FeatureProvider = z.infer<typeof FeatureProviderSchema>;
+
+/** The model providers that search the web themselves: `builtin` is offered with their models. */
+export const BUILTIN_SEARCH_SERVICES: readonly Service[] = ['anthropic', 'melious', 'openai'];
+
+/**
  * What an outside service does for Artemis, besides answering (that is the model chosen): each
- * with the services that can, the first of them used until an administrator chooses.
+ * with those that can, the first of them used until an administrator chooses.
  */
 export const FEATURE_PROVIDERS = {
   dictation: ['openai', 'melious'],
   images: ['openai'],
   visuals: ['brave'],
-  webTools: ['melious'],
-} as const satisfies Record<string, readonly Service[]>;
+  /** Searching the web and reading pages. A model without its own search gets Brave or Exa. */
+  webSearch: ['builtin', 'brave', 'exa'],
+  sandbox: ['dormice'],
+} as const satisfies Record<string, readonly FeatureProvider[]>;
 
 export type Feature = keyof typeof FEATURE_PROVIDERS;
 
@@ -641,23 +701,27 @@ export function featuresOf(service: Service): ('chat' | Feature)[] {
   const chat = (MODEL_PROVIDERS as readonly Service[]).includes(service) ? (['chat'] as const) : [];
   return [
     ...chat,
-    ...FEATURES.filter((feature) =>
-      (FEATURE_PROVIDERS[feature] as readonly Service[]).includes(service),
-    ),
+    ...FEATURES.filter((feature) => {
+      const providers: readonly FeatureProvider[] = FEATURE_PROVIDERS[feature];
+      return (
+        providers.includes(service) ||
+        (providers.includes('builtin') && BUILTIN_SEARCH_SERVICES.includes(service))
+      );
+    }),
   ];
 }
 
 export const FeatureSettingSchema = z.object({
   feature: FeatureSchema,
-  /** The services with a key that can do it. */
-  providers: z.array(ServiceSchema),
+  /** Those that can do it now. */
+  providers: z.array(FeatureProviderSchema),
   /** The one doing it (`null`: none can). */
-  selected: ServiceSchema.nullable(),
+  selected: FeatureProviderSchema.nullable(),
 });
 
 export type FeatureSetting = z.infer<typeof FeatureSettingSchema>;
 
-export const FeatureInputSchema = z.object({ provider: ServiceSchema });
+export const FeatureInputSchema = z.object({ provider: FeatureProviderSchema });
 
 export type FeatureInput = z.infer<typeof FeatureInputSchema>;
 

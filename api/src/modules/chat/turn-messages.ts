@@ -20,10 +20,11 @@ import type { Attachment, EntitySnapshot, Steer } from '../conversations/message
 import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
-import type { MeliousGateway } from '../melious/melious.gateway';
+
 import { LEGACY_MODEL_REF, type ModelCatalog } from '../models/model-catalog';
-import type { ServiceSettingsService } from '../settings/service-settings.service';
-import type { ConversationStarter, HostedTools } from './conversation-starter';
+import type { WebService } from '../web/web.service';
+import type { ChatTool } from './chat-tools';
+import type { ConversationStarter } from './conversation-starter';
 import { attachmentModeOf } from './file-content';
 import { type Asker, hasPageActions } from './turn-job';
 
@@ -66,8 +67,7 @@ export interface TurnMessagesOptions {
   conversations: ConversationRepository;
   messages: MessageRepository;
   files: Pick<ConversationFileService, 'attachable' | 'link' | 'keep' | 'freeName' | 'deleteByIds'>;
-  melious: Pick<MeliousGateway, 'tools'>;
-  settings: Pick<ServiceSettingsService, 'find'>;
+  web: Pick<WebService, 'toolsFor'>;
   models: Pick<ModelCatalog, 'defaultRef'>;
   starter: ConversationStarter;
   /** The core's entities, for the person asking. */
@@ -89,8 +89,7 @@ export function createTurnMessages({
   conversations,
   messages,
   files,
-  melious,
-  settings,
+  web,
   models,
   starter,
   entities,
@@ -99,14 +98,14 @@ export function createTurnMessages({
   function createConversation(
     target: TurnTarget,
     asker: Asker,
-    hosted: HostedTools,
+    webTools: readonly ChatTool[],
     model: string,
   ): ConversationRecord {
     return conversations.create(
       starter.newConversationFor(
         asker.accountId,
         { id: target.conversationId, isMain: false },
-        hosted,
+        webTools,
         model,
       ),
     );
@@ -159,7 +158,7 @@ export function createTurnMessages({
     input: TurnInput,
     attachedEntities: readonly ReadEntity[],
     kept: readonly KeptEntityFile[],
-    hosted: HostedTools,
+    webTools: readonly ChatTool[],
     model: string,
   ): SavedTurn {
     const record = claim(target);
@@ -186,7 +185,7 @@ export function createTurnMessages({
       });
     }
     const attached = files.attachable(asker.accountId, record?.id ?? null, input.fileIds);
-    const conversation = record ?? createConversation(target, asker, hosted, model);
+    const conversation = record ?? createConversation(target, asker, webTools, model);
     files.link(
       attached.map((file) => file.id),
       conversation.id,
@@ -336,11 +335,10 @@ export function createTurnMessages({
     ): Promise<SavedTurn> {
       const kept: KeptEntityFile[] = [];
       try {
-        const key = target.record ? undefined : settings.find('melious')?.key;
-        const hosted: HostedTools = key ? await melious.tools(key) : [];
         const model = target.record ? '' : await models.defaultRef('chat');
+        const webTools = target.record ? [] : await web.toolsFor(model);
         await keepContent(asker, target.conversationId, attachedEntities, kept);
-        return writeTurn(asker, target, input, attachedEntities, kept, hosted, model);
+        return writeTurn(asker, target, input, attachedEntities, kept, webTools, model);
       } catch (error) {
         await files.deleteByIds(kept.map(({ file }) => file.id));
         throw error;

@@ -60,6 +60,9 @@ export function uiPartsOf(parts: readonly AssistantPart[]): ArtemisUIMessagePart
         },
       ];
     }
+    if (part.kind === 'file') {
+      return [{ type: 'data-file', data: { path: part.path, file: part.file } }];
+    }
     const state = part.endedAt === null ? 'streaming' : 'done';
     const providerMetadata = timingMetadata(part.startedAt, part.endedAt);
     switch (part.kind) {

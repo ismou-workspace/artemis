@@ -33,14 +33,14 @@ describe('the status line of a running answer', () => {
     expect(currentStepLabel([tool('web_fetch', true)], t)).toBe('Searching the web…');
   });
 
-  it('says running code while code goes on, in any of its tools', () => {
-    expect(currentStepLabel([tool('code_execution', true)], t)).toBe('Running code…');
-    expect(currentStepLabel([tool('bash_code_execution', true)], t)).toBe('Running code…');
-    expect(currentStepLabel([tool('text_editor_code_execution', true)], t)).toBe('Running code…');
+  it('says what the computer is doing: a command, or work on its files', () => {
+    expect(currentStepLabel([tool('bash', true)], t)).toBe('Running a command…');
+    expect(currentStepLabel([tool('read', true)], t)).toBe('Working on files…');
+    expect(currentStepLabel([tool('write', true)], t)).toBe('Working on files…');
+    expect(currentStepLabel([tool('edit', true)], t)).toBe('Working on files…');
   });
 
-  it('says consulting its memory, and drawing a picture, for those tools', () => {
-    expect(currentStepLabel([tool('memory', true)], t)).toBe('Consulting its memory…');
+  it('says drawing a picture for that tool', () => {
     expect(currentStepLabel([tool('generate_image', true)], t)).toBe('Drawing a picture…');
   });
 
@@ -67,8 +67,8 @@ describe('the status line of a running answer', () => {
   });
 
   it('reads the last step, not the first', () => {
-    expect(currentStepLabel([tool('web_search', true), tool('code_execution', true)], t)).toBe(
-      'Running code…',
+    expect(currentStepLabel([tool('web_search', true), tool('bash', true)], t)).toBe(
+      'Running a command…',
     );
   });
 

@@ -9,7 +9,7 @@ import type { TurnEvent } from './turn-registry';
 
 /** What was sent of one part of the answer, so each chunk tells only what is new. */
 interface SentPart {
-  kind: 'thinking' | 'text' | 'tool' | 'steer';
+  kind: 'thinking' | 'text' | 'tool' | 'steer' | 'file';
   /** The id of a text or reasoning part's chunks. */
   id: string;
   /** How much of its text went. */
@@ -33,7 +33,7 @@ export function createUIChunkWriter(messageId: string, metadata: MessageMetadata
 
   const endOpen = (): ArtemisUIMessageChunk[] =>
     [...parts.values()].flatMap((sent): ArtemisUIMessageChunk[] => {
-      if (sent.kind === 'tool' || sent.kind === 'steer' || sent.ended) return [];
+      if (sent.kind === 'tool' || sent.ended) return [];
       sent.ended = true;
       return [{ type: sent.kind === 'text' ? 'text-end' : 'reasoning-end', id: sent.id }];
     });
@@ -55,6 +55,11 @@ export function createUIChunkWriter(messageId: string, metadata: MessageMetadata
           },
         },
       ];
+    }
+    if (current.kind === 'file') {
+      if (parts.has(index)) return [];
+      parts.set(index, { kind: 'file', id: '', sent: 0, ended: true });
+      return [{ type: 'data-file', data: { path: current.path, file: current.file } }];
     }
     const chunks: ArtemisUIMessageChunk[] = [];
     let sent = parts.get(index);

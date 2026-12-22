@@ -10,11 +10,7 @@ import type { ArtemisMessages } from '../../translations/en';
 export type StepMessages = ArtemisMessages['chat']['status'];
 
 const SEARCH_TOOLS = new Set<string>([TOOL_NAMES.webSearch, TOOL_NAMES.webFetch]);
-const CODE_TOOLS = new Set<string>([
-  TOOL_NAMES.codeExecution,
-  TOOL_NAMES.bash,
-  TOOL_NAMES.textEditor,
-]);
+const FILE_TOOLS = new Set<string>([TOOL_NAMES.read, TOOL_NAMES.write, TOOL_NAMES.edit]);
 
 /**
  * What an answer being written is doing now, in a few words: from its last step (a thought or a
@@ -29,8 +25,8 @@ export function currentStepLabel(parts: readonly ArtemisUIMessagePart[], t: Step
   if (last && isToolPart(last) && toolStatusOf(last) === 'running') {
     const name = last.type.slice('tool-'.length);
     if (SEARCH_TOOLS.has(name)) return t.searching;
-    if (CODE_TOOLS.has(name)) return t.code;
-    if (name === TOOL_NAMES.memory) return t.memory;
+    if (name === TOOL_NAMES.bash) return t.command;
+    if (FILE_TOOLS.has(name)) return t.files;
     if (name === TOOL_NAMES.generateImage) return t.drawing;
   }
   return t.working;

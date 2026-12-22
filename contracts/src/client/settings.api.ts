@@ -11,6 +11,7 @@ import {
   ModelSettingsSchema,
   type Service,
   type ServiceInput,
+  type ServiceRegionInput,
   ServiceSettingSchema,
 } from '../index.ts';
 
@@ -32,6 +33,13 @@ export function fetchServices(signal?: AbortSignal) {
 
 export function saveService(service: Service, input: ServiceInput) {
   return fetchJson(fillPath(ARTEMIS_API_PATHS.service, { service }), ServiceSettingSchema, {
+    method: 'PUT',
+    body: input,
+  });
+}
+
+export function saveServiceRegion(service: Service, input: ServiceRegionInput) {
+  return fetchJson(fillPath(ARTEMIS_API_PATHS.serviceRegion, { service }), ServiceSettingSchema, {
     method: 'PUT',
     body: input,
   });

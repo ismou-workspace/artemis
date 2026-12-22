@@ -158,8 +158,8 @@ export const en = {
     /** The status line under the header while an answer runs: the step it is on. */
     status: {
       searching: 'Searching the web…',
-      code: 'Running code…',
-      memory: 'Consulting its memory…',
+      command: 'Running a command…',
+      files: 'Working on files…',
       drawing: 'Drawing a picture…',
       thinking: 'Thinking…',
       working: 'Working…',
@@ -293,14 +293,21 @@ export const en = {
         mistral: 'Mistral AI',
         brave: 'Brave Search',
         openai: 'OpenAI',
+        exa: 'Exa',
+        anthropic: 'Anthropic',
+        dormice: 'Dormice',
       } satisfies Record<Service, string>,
       removeDescriptions: {
         melious:
-          'Conversations that use a Melious model stop answering, and web search and code execution stop, until Melious is set again.',
+          'Conversations that use a Melious model stop answering, and its web search stops, until Melious is set again.',
         mistral: 'Conversations that use a Mistral model stop answering until it is set again.',
         brave: 'Answers stop showing pictures and products.',
         openai:
           'Artemis stops drawing pictures and writing live dictation, and conversations that use an OpenAI model stop answering.',
+        exa: 'Artemis stops searching the web with Exa.',
+        anthropic: 'Conversations that use a Claude model stop answering until it is set again.',
+        dormice:
+          'Computers stop working, and memory with them. The sandboxes stay on the Dormice server.',
       } satisfies Record<Service, string>,
       keyDescriptions: {
         melious: 'Its API key, from your Melious account.',
@@ -308,8 +315,19 @@ export const en = {
         brave:
           'Up to three keys are used in turn: the credit error comes only when all of them are spent.',
         openai: 'Its API key, from your OpenAI account.',
+        exa: 'Its API key, from your Exa account.',
+        anthropic: 'Its API key, from your Claude Console account.',
+        dormice: 'The address of your Dormice server and its API token.',
       } satisfies Record<Service, string>,
       key: 'API key',
+      address: 'Server address',
+      region: {
+        label: (name: string) => `Where ${name} runs`,
+        auto: 'Auto',
+        eu: 'EU',
+        us: 'US',
+        price: (factor: number) => `×${factor} price`,
+      },
       keyTooShort: (length: number) => `At least ${length} characters.`,
       options: (name: string) => `Manage ${name}`,
       replaceKey: 'Replace the key',
@@ -329,6 +347,7 @@ export const en = {
       description: 'Which provider does what, among those set up above.',
       loadFailed: 'The features could not be loaded',
       none: 'No provider',
+      builtin: 'Built into the model',
       saved: 'Choice saved',
       saveFailed: 'The choice could not be saved',
       names: {
@@ -336,14 +355,17 @@ export const en = {
         dictation: 'Dictation',
         images: 'Image generation',
         visuals: 'Pictures and products',
-        webTools: 'Web search and code',
+        webSearch: 'Web search',
+        sandbox: 'Computer and memory',
       } satisfies Record<'chat' | Feature, string>,
       descriptions: {
         chat: 'The model of new conversations. A conversation keeps the one it started with.',
         dictation: 'OpenAI writes as you speak; Melious once you are done.',
         images: 'Pictures drawn and edited.',
         visuals: 'Pictures and products found on the web.',
-        webTools: 'Searching and reading the web, running code.',
+        webSearch:
+          'Searching and reading the web. Built in: the model’s own, when it has one; else Brave or Exa.',
+        sandbox: 'A permanent sandbox per person, and the memory kept in it.',
       } satisfies Record<'chat' | Feature, string>,
       price: (price: { currency: string; input: number; output: number }) =>
         `${price.input} / ${price.output} ${price.currency} per million tokens (in / out)`,

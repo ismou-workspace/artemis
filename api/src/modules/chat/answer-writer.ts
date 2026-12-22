@@ -22,13 +22,15 @@ import type { AnswerContent, AnswerStep, BlockTime, Steer } from '../conversatio
 import type { EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
-import type { MemoryService } from '../memory/memory.service';
+
 import type { AnswerMessage } from '../models/answer-stream';
 import { ModelRequestError } from '../models/answer-stream';
 import type { LanguageEngine } from '../models/language-engine';
 import type { OpenAiGateway } from '../openai/openai.gateway';
+import { type Sandbox, type SandboxService, uploadTo } from '../sandbox/sandbox.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { SkillService } from '../skills/skill.service';
+import type { WebService } from '../web/web.service';
 import {
   answerable,
   deltaText,
@@ -45,8 +47,10 @@ import { type CompactedHistory, historyFor } from './conversation-history';
 import type { ConversationNaming } from './conversation-naming';
 import type { EntityToolsOptions } from './entity-tool-runner';
 import type { LocalMessageFile } from './file-content';
+import { serverToolOutcome } from './server-tool-results';
+import { sharedPathsOf, shareFiles } from './shared-files';
 import { createToolRunner, type ToolRunner } from './tool-runner';
-import { hasEntityTools, type Job, letsMeliousConfirm } from './turn-job';
+import { hasEntityTools, hasSandbox, type Job, letsMeliousConfirm } from './turn-job';
 import type { TurnPreparation } from './turn-preparation';
 import type { TurnHandle } from './turn-registry';
 
@@ -127,7 +131,9 @@ export interface AnswerWriterOptions {
   messages: Pick<MessageRepository, 'updateAnswer'>;
   files: Pick<ConversationFileService, 'content' | 'findByName' | 'findMany' | 'freeName' | 'keep'>;
   settings: Pick<ServiceSettingsService, 'get' | 'find' | 'capabilities'>;
-  memory: Pick<MemoryService, 'run'>;
+  sandbox: Pick<SandboxService, 'of'>;
+
+  web: Pick<WebService, 'search' | 'read'>;
   skills: Pick<SkillService, 'usable'>;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   melious: Pick<MeliousGateway, 'executeTool'>;
@@ -147,7 +153,8 @@ export function createAnswerWriter({
   messages,
   files,
   settings,
-  memory,
+  sandbox,
+  web,
   skills,
   openai,
   melious,
@@ -255,6 +262,20 @@ export function createAnswerWriter({
         } else if (event.type === 'content_block_stop') {
           completed.add(event.index);
           const block = stream.currentMessage?.content[event.index];
+          // What a tool of the provider's gave completes its call, shown before it.
+          const answered = block && serverToolOutcome(block);
+          if (answered) {
+            outputs[answered.toolUseId] = answered.output;
+            const at = parts.findIndex(
+              (part) => part.kind === 'tool' && part.id === answered.toolUseId,
+            );
+            const call = parts[at];
+            if (call?.kind === 'tool') {
+              const status = answered.output.error === null ? 'done' : 'failed';
+              const endedAt = new Date().toISOString();
+              replace(at, { ...call, status, result: answered.output, endedAt });
+            }
+          }
           const index = partOf.get(event.index);
           const time = times[event.index];
           // A tool call shows its whole input once the model has written it.
@@ -278,6 +299,7 @@ export function createAnswerWriter({
    */
   function entityToolsFor(
     job: Job,
+    computer: Sandbox | undefined,
     parts: AssistantPart[],
     handle: TurnHandle,
   ): EntityToolsOptions | undefined {
@@ -297,6 +319,7 @@ export function createAnswerWriter({
       page: job.person.content.page,
       askByDefault: !letsMeliousConfirm(job.conversation),
       files: { give: (file, signal) => preparation.giveEntityFile(job, file, signal) },
+      sandbox: computer,
       async wait(toolUseId, request, timeoutMs) {
         try {
           return await handle.wait(request, timeoutMs, (wait) =>
@@ -342,6 +365,47 @@ export function createAnswerWriter({
     }
   }
 
+  /** Keeps and shows the files of the computer the step's text links to. */
+  async function share(
+    job: Job,
+    computer: Sandbox | undefined,
+    step: AnswerStep,
+    parts: AssistantPart[],
+    handle: TurnHandle,
+  ): Promise<void> {
+    const paths = computer ? sharedPathsOf(step.blocks) : [];
+    if (!computer || paths.length === 0) return;
+    step.shared = await shareFiles(paths, handle.signal, {
+      files,
+      sandbox: computer,
+      accountId: job.conversation.accountId,
+      conversationId: job.conversation.id,
+      logger,
+    });
+    for (const shared of step.shared) {
+      const part: AssistantPart = { kind: 'file', ...shared };
+      parts.push(part);
+      handle.emit({ type: 'part', index: parts.length - 1, part });
+    }
+  }
+
+  /** What the person sent meanwhile, its files copied to their computer. */
+  async function drain(handle: TurnHandle, computer: Sandbox | undefined): Promise<Steer[]> {
+    const steers = handle.drainSteers();
+    if (!computer) return steers;
+    return Promise.all(
+      steers.map(async (steer) => {
+        const paths: Record<string, string> = {};
+        for (const file of files.findMany(steer.fileIds)) {
+          const content = await files.content(file);
+          const path = await uploadTo(computer, file, content, handle.signal);
+          if (path) paths[file.id] = path;
+        }
+        return { ...steer, paths };
+      }),
+    );
+  }
+
   return {
     /** Writes the answer, saving each step as it ends. Never rejects: failures end the answer. */
     async write(job: Job, handle: TurnHandle): Promise<void> {
@@ -365,8 +429,10 @@ export function createAnswerWriter({
         const view = await viewOf(job, compaction.stateOf(conversation.id, job.person.id));
         // One tool runner per answer: its state (confirmations given for the answer) lasts across
         // its requests.
+        const computer = hasSandbox(conversation) ? sandbox.of(conversation.accountId) : undefined;
         const tools = createToolRunner({
-          memory,
+          sandbox: computer,
+          web,
           files,
           settings,
           openai,
@@ -375,7 +441,7 @@ export function createAnswerWriter({
           tools: conversation.tools,
           accountId: conversation.accountId,
           conversationId: conversation.id,
-          entities: entityToolsFor(job, parts, handle),
+          entities: entityToolsFor(job, computer, parts, handle),
           compaction: () => view.scope,
         });
         for (let count = 0; count < MAX_REQUESTS_PER_ANSWER; count++) {
@@ -405,14 +471,20 @@ export function createAnswerWriter({
             break;
           }
           const step: AnswerStep = { blocks: message.content, results: [], outputs, times };
+          // The provider paused its own tools: the next request goes on where it stopped.
+          if (message.stop_reason === 'pause_turn') {
+            content.steps.push(step);
+            continue;
+          }
           if (message.stop_reason === 'refusal') {
             content.steps.push(step);
             end = { status: 'failed', error: 'The model declined to answer this.' };
             break;
           }
           if (message.stop_reason !== 'tool_use' || calls.length === 0) {
+            await share(job, computer, step, parts, handle);
             content.steps.push(step);
-            const meanwhile = handle.drainSteers();
+            const meanwhile = await drain(handle, computer);
             if (meanwhile.length === 0) {
               end = { status: 'complete', error: null };
               break;
@@ -425,9 +497,10 @@ export function createAnswerWriter({
           }
           running = step;
           await runTools(calls, tools, parts, handle, running);
+          await share(job, computer, running, parts, handle);
           content.steps.push(running);
           // What the person wrote meanwhile joins the answer before Melious is asked again.
-          const meanwhile = handle.drainSteers();
+          const meanwhile = await drain(handle, computer);
           joinSteers(running, meanwhile, parts, handle);
           running = undefined;
           save('running', null);

@@ -36,10 +36,7 @@ export {
   forgetMemoryFile,
   writeMemoryFile,
 } from './memories.api.ts';
-export {
-  isMemoryFolder,
-  memoryFileName,
-} from './memory-file-name.ts';
+export { memoryFileName } from './memory-file-name.ts';
 export {
   type ActivityPart,
   attachedEntitiesOf,
@@ -48,6 +45,7 @@ export {
   type FilePart,
   filesOf,
   isRunning,
+  linkedFilesOf,
   openWaitsOf,
   type ReasoningPart,
   type Segment,
@@ -159,6 +157,7 @@ export {
   useSaveService,
   useSelectFeature,
   useSelectModel,
+  useSelectRegion,
   useServices,
 } from './use-services.ts';
 export {

@@ -1,16 +1,18 @@
 import { readFileSync } from 'node:fs';
-import { VISUAL_LANGUAGES } from '@ismou-workspace/artemis-contracts';
+import { MEMORY_FOLDER, VISUAL_LANGUAGES } from '@ismou-workspace/artemis-contracts';
+import { UPLOADS_FOLDER } from '../sandbox/sandbox.service';
 
 /**
  * The prompts are Markdown with placeholders, in `prompts/`: the build copies the folder next to
  * the bundle, so they are read from the same place in development and in production.
  */
 const BASE_SYSTEM = readFileSync(new URL('./prompts/base-system.md', import.meta.url), 'utf8');
-const VISUALS = readFileSync(new URL('./prompts/visuals.md', import.meta.url), 'utf8');
-const IMAGE_GENERATION = readFileSync(
-  new URL('./prompts/image-generation.md', import.meta.url),
-  'utf8',
-);
+const prompt = (name: string) =>
+  readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), 'utf8');
+const WEB = prompt('web');
+const SANDBOX = prompt('sandbox');
+const VISUALS = prompt('visuals');
+const IMAGE_GENERATION = prompt('image-generation');
 
 export interface SystemPromptOptions {
   /** The conversation's secret: the name its system context is tagged with. */
@@ -19,8 +21,13 @@ export interface SystemPromptOptions {
   visuals: boolean;
   /** Whether pictures can be drawn (an OpenAI key): the image generation module. */
   images: boolean;
-  /** How people name the conversation's model: it is told which one it is. */
+  /** How people name the conversation's model and its provider: it is told which it is. */
   model: string;
+  provider: string;
+  /** Whether it searches the web and reads pages. */
+  web: boolean;
+  /** Whether the person has a computer (Dormice): its tools, and the memory kept on it. */
+  sandbox: boolean;
 }
 
 /**
@@ -38,9 +45,20 @@ function fillPlaceholders(text: string, values: Record<string, string>): string 
  * What Melious is told before every message of a conversation, written once when it starts: the
  * base prompt, then the modules set up. Each part is a file, so nothing is conditional inside one.
  */
-export function systemPromptFor({ secret, visuals, images, model }: SystemPromptOptions): string {
+export function systemPromptFor({
+  secret,
+  visuals,
+  images,
+  model,
+  provider,
+  web,
+  sandbox,
+}: SystemPromptOptions): string {
   const values = {
     model,
+    provider,
+    uploads: UPLOADS_FOLDER,
+    'memory.folder': MEMORY_FOLDER,
     'conversation.secret': secret,
     'visual.images': VISUAL_LANGUAGES.images,
     'visual.products': VISUAL_LANGUAGES.products,
@@ -48,7 +66,12 @@ export function systemPromptFor({ secret, visuals, images, model }: SystemPrompt
     'visual.chart': VISUAL_LANGUAGES.chart,
     'visual.diagram': VISUAL_LANGUAGES.diagram,
   };
-  return [BASE_SYSTEM, ...(visuals ? [VISUALS] : []), ...(images ? [IMAGE_GENERATION] : [])]
-    .map((part) => fillPlaceholders(part, values).trim())
-    .join('\n\n');
+  const modules = [
+    BASE_SYSTEM,
+    ...(web ? [WEB] : []),
+    ...(sandbox ? [SANDBOX] : []),
+    ...(visuals ? [VISUALS] : []),
+    ...(images ? [IMAGE_GENERATION] : []),
+  ];
+  return modules.map((part) => fillPlaceholders(part, values).trim()).join('\n\n');
 }

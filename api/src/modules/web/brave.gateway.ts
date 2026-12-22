@@ -25,7 +25,15 @@ const BraveImageResponseSchema = z.object({
 
 const BraveWebResponseSchema = z.object({
   web: z
-    .object({ results: z.array(z.object({ title: z.string().optional(), url: z.string() })) })
+    .object({
+      results: z.array(
+        z.object({
+          title: z.string().optional(),
+          url: z.string(),
+          description: z.string().optional(),
+        }),
+      ),
+    })
     .optional(),
 });
 
@@ -45,6 +53,8 @@ export interface FoundImage {
 export interface FoundLink {
   title: string;
   url: string;
+  /** What the page says about the query (empty when Brave gives nothing). */
+  description: string;
 }
 
 /**
@@ -62,7 +72,7 @@ export interface BraveGatewayOptions {
   fetch?: typeof globalThis.fetch;
 }
 
-/** Brave Search: the pictures and the product pages of visuals. */
+/** Brave Search: web searches, and the pictures and the product pages of visuals. */
 export function createBraveGateway({ fetch = globalThis.fetch }: BraveGatewayOptions = {}) {
   async function search<Schema extends z.ZodType>(
     apiKey: string,
@@ -127,6 +137,7 @@ export function createBraveGateway({ fetch = globalThis.fetch }: BraveGatewayOpt
       return (web?.results ?? []).map((result) => ({
         title: result.title ?? result.url,
         url: result.url,
+        description: result.description ?? '',
       }));
     },
   };

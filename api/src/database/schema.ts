@@ -7,7 +7,6 @@ export { conversationChunks } from '../modules/compaction/conversation-chunk.ent
 export { conversations } from '../modules/conversations/conversation.entity';
 export { messages } from '../modules/conversations/message.entity';
 export { conversationFiles } from '../modules/files/conversation-file.entity';
-export { memoryFiles } from '../modules/memory/memory-file.entity';
 export { modelSelections } from '../modules/models/model-selection.entity';
 export { accountPreferences } from '../modules/preferences/account-preference.entity';
 export { messageSearchEntries } from '../modules/search/message-search-entry.entity';

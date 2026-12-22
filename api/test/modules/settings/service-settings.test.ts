@@ -3,6 +3,7 @@ import {
   ARTEMIS_API_PATHS,
   type Capabilities,
   type FeatureSetting,
+  type ModelSettings,
   SERVICES,
   type ServiceSetting,
 } from '@ismou-workspace/artemis-contracts';
@@ -58,6 +59,7 @@ describe("Artemis's outside services", () => {
       visuals: false,
       dictation: 'recorded',
       imageGeneration: false,
+      sandbox: false,
     });
 
     await test.call('PUT', servicePath('brave'), administrator, { key: BRAVE_KEY });
@@ -66,6 +68,7 @@ describe("Artemis's outside services", () => {
       visuals: true,
       dictation: 'recorded',
       imageGeneration: false,
+      sandbox: false,
     });
   });
 
@@ -198,5 +201,48 @@ describe("Artemis's outside services", () => {
       403,
     );
     expect((await test.call('DELETE', servicePath('melious'), member)).status).toBe(403);
+  });
+
+  it('keeps a regional provider’s inference where an administrator says, at its price', async () => {
+    const { test, administrator, setting } = setup();
+    const regionPath = fillPath(ARTEMIS_API_PATHS.serviceRegion, { service: 'mistral' });
+    const flash = async () => {
+      const response = await test.call('GET', ARTEMIS_API_PATHS.models, administrator);
+      const { models } = (await response.json()) as ModelSettings;
+      return models.find((model) => model.ref === 'mistral:mistral-5-flash');
+    };
+
+    expect((await test.call('PUT', regionPath, administrator, { region: 'eu' })).status).toBe(404);
+    await test.call('PUT', servicePath('mistral'), administrator, { key: 'mistral-test-key-5678' });
+    expect(await setting('mistral')).toMatchObject({ region: null });
+    expect((await flash())?.price).toMatchObject({ input: 0.21, output: 0.6 });
+
+    const chosen = await test.call('PUT', regionPath, administrator, { region: 'eu' });
+    expect(await chosen.json()).toMatchObject({ region: 'eu' });
+    expect((await flash())?.price).toMatchObject({ input: 0.231, output: 0.66 });
+
+    // A new key keeps the region.
+    await test.call('PUT', servicePath('mistral'), administrator, { key: 'mistral-new-key-9999' });
+    expect(await setting('mistral')).toMatchObject({ region: 'eu' });
+
+    const elsewhere = fillPath(ARTEMIS_API_PATHS.serviceRegion, { service: 'brave' });
+    expect((await test.call('PUT', elsewhere, administrator, { region: 'eu' })).status).toBe(400);
+  });
+
+  it('offers the model’s own search only while the model chosen has one', async () => {
+    const { test, administrator } = setup();
+    const searchers = async () => {
+      const response = await test.call('GET', ARTEMIS_API_PATHS.features, administrator);
+      const features = (await response.json()) as FeatureSetting[];
+      return features.find((entry) => entry.feature === 'webSearch')?.providers;
+    };
+    await test.call('PUT', servicePath('brave'), administrator, { key: BRAVE_KEY });
+    expect(await searchers()).toEqual(['builtin', 'brave']);
+
+    await test.call('PUT', servicePath('mistral'), administrator, { key: 'mistral-test-key-5678' });
+    await test.call('PUT', ARTEMIS_API_PATHS.models, administrator, {
+      chat: 'mistral:mistral-5-flash',
+    });
+    expect(await searchers()).toEqual(['brave']);
   });
 });

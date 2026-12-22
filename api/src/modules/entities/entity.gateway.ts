@@ -74,6 +74,9 @@ export interface EntityGatewayOptions {
  * types, who provides them, and the entities themselves. Every refusal throws an
  * `EntityCallError`, a person signed out included (401).
  */
+/** The part of a multipart creation holding the file, for a type that may be files. */
+const FILE_PART = 'file';
+
 export function createEntityGateway({ core }: EntityGatewayOptions) {
   async function send(session: AppSession, path: string, init: RequestInit = {}) {
     let response: Response;
@@ -129,18 +132,26 @@ export function createEntityGateway({ core }: EntityGatewayOptions) {
       return json(session, withParams(entityPath(ref), viaParam(via)), EntityResultSchema);
     },
 
+    /** Creates an entity from its data, or, for a type that may be files, from a file. */
     create(
       session: AppSession,
       { type, providerId }: Pick<EntityRef, 'type' | 'providerId'>,
       data: unknown,
       parent: { ownerId: string; id: string } | null,
       via: EntityPointer | null,
+      file?: File,
     ): Promise<EntityResult> {
       const path = withParams(fillPath(CORE_API_PATHS.providerEntities, { type, providerId }), {
         ...viaParam(via),
         [ENTITY_PARAMS.parent]: parent ? formatOwnedId(parent) : undefined,
       });
-      return json(session, path, EntityResultSchema, jsonBody('POST', data));
+      let body = jsonBody('POST', data);
+      if (file) {
+        const form = new FormData();
+        form.set(FILE_PART, file);
+        body = { method: 'POST', body: form };
+      }
+      return json(session, path, EntityResultSchema, body);
     },
 
     /**

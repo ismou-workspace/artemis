@@ -2,17 +2,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import { MEMORY_PERSONA_PATH, MEMORY_PROFILE_PATH } from '@ismou-workspace/artemis-contracts';
 import { diffLines } from 'diff';
 import type { SentContext } from '../conversations/message-content';
+import type { MemoryState } from '../memory/memory.service';
+import { DEFAULT_PERSONA } from '../memory/persona';
 import type { EntityTypeEntry, PageEntry } from './entity-context';
 import { attributesOf, escapeBody } from './xml';
-
-/** What the person's memory holds now: the persona, the profile (none until Melious writes it), the other files. */
-export interface MemoryState {
-  /** The assistant's persona: the account's own file, or the default one. */
-  persona: string;
-  profile: string | undefined;
-  /** The other files' paths, all but the profile's. */
-  paths: string[];
-}
 
 /** The message before, as far as the system context goes. */
 export interface PreviousContext {
@@ -34,7 +27,11 @@ export interface SystemContextOptions {
   secret: string;
   now: Date;
   user: UserEntry;
-  memory: MemoryState;
+  /**
+   * The person's memory: `'unavailable'` when their computer did not answer, `undefined` when they
+   * have none (the default persona stands, and there is no memory).
+   */
+  memory: MemoryState | 'unavailable' | undefined;
   /** The entity types the person reaches; `'unavailable'` when the core did not answer; `undefined` without entity tools. */
   entityTypes: EntityTypeEntry[] | 'unavailable' | undefined;
   /** The page the message comes from, in the assistant's dock. */
@@ -119,14 +116,23 @@ export function systemContextFor({
   blocks.push(`<user${attributesOf({ name: user.name, email: user.email })}${administrator}/>`);
 
   // The persona is written whole when it changes: there is no diff of an instruction.
-  const personaPrint = fingerprint(memory.persona);
-  if (base?.persona?.fingerprint === personaPrint) {
+  const known = typeof memory === 'object' ? memory : undefined;
+  if (memory === 'unavailable' && base?.persona) {
     sent.persona = base.persona;
   } else {
-    const revision = (base?.persona?.revision ?? 0) + 1;
-    sent.persona = { revision, fingerprint: personaPrint };
-    const attributes = attributesOf({ path: MEMORY_PERSONA_PATH, revision: String(revision) });
-    blocks.push(`<persona${attributes}>\n${escapeBody(memory.persona)}\n</persona>`);
+    const persona = known?.persona ?? DEFAULT_PERSONA;
+    const print = fingerprint(persona);
+    if (base?.persona?.fingerprint === print) {
+      sent.persona = base.persona;
+    } else {
+      const revision = (base?.persona?.revision ?? 0) + 1;
+      sent.persona = { revision, fingerprint: print };
+      const attributes = attributesOf({
+        path: known && MEMORY_PERSONA_PATH,
+        revision: String(revision),
+      });
+      blocks.push(`<persona${attributes}>\n${escapeBody(persona)}\n</persona>`);
+    }
   }
 
   // Unknown now (the core did not answer): what was known stays, and nothing is known yet otherwise.
@@ -145,29 +151,36 @@ export function systemContextFor({
     }
   }
 
-  // The profile is sent whole the first time, then as its diff; the other paths ride along.
+  // The profile is sent whole the first time, then as its diff; the other paths ride along. Without
+  // an answer from the computer, what was known stays.
   const memoryBase = base?.memory;
-  const profile = memory.profile ?? '';
-  const paths = [...memory.paths].sort();
-  const baseProfile = previous.memoryText ?? '';
-  const memoryChanged =
-    memoryBase === undefined ||
-    baseProfile !== profile ||
-    memoryBase.paths.join('\n') !== paths.join('\n');
-  if (memoryBase && !memoryChanged) {
-    sent.memory = { revision: memoryBase.revision, paths: memoryBase.paths };
+  if (!known) {
+    if (memory === 'unavailable' && memoryBase) {
+      sent.memory = { revision: memoryBase.revision, paths: memoryBase.paths };
+    }
   } else {
-    const revision = (memoryBase?.revision ?? 0) + 1;
-    sent.memory = { revision, paths, text: profile };
-    const body = memoryBase
-      ? profileDiff(baseProfile, profile)
-      : (memory.profile ?? 'No profile yet.');
-    const attributes = attributesOf({
-      path: MEMORY_PROFILE_PATH,
-      revision: String(revision),
-      others: paths.join(', '),
-    });
-    blocks.push(`<memory_profile${attributes}>\n${escapeBody(body)}\n</memory_profile>`);
+    const profile = known.profile ?? '';
+    const paths = [...known.paths].sort();
+    const baseProfile = previous.memoryText ?? '';
+    const memoryChanged =
+      memoryBase === undefined ||
+      baseProfile !== profile ||
+      memoryBase.paths.join('\n') !== paths.join('\n');
+    if (memoryBase && !memoryChanged) {
+      sent.memory = { revision: memoryBase.revision, paths: memoryBase.paths };
+    } else {
+      const revision = (memoryBase?.revision ?? 0) + 1;
+      sent.memory = { revision, paths, text: profile };
+      const body = memoryBase
+        ? profileDiff(baseProfile, profile)
+        : (known.profile ?? 'No profile yet.');
+      const attributes = attributesOf({
+        path: MEMORY_PROFILE_PATH,
+        revision: String(revision),
+        others: paths.join(', '),
+      });
+      blocks.push(`<memory_profile${attributes}>\n${escapeBody(body)}\n</memory_profile>`);
+    }
   }
 
   // The page is what the dock shows now: sent with every message written from it, never kept.
