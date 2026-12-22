@@ -18,6 +18,7 @@ export class MistralProvider extends ModelProvider {
   protected readonly known: readonly KnownModel[] = [
     {
       id: 'mistral-5-flash',
+      reasoningLevels: ['low', 'high', 'max'],
       name: 'Mistral 5 Flash',
       role: 'chat',
       price: { input: 0.21, output: 0.6, cachedInput: 0.025 },
@@ -25,6 +26,7 @@ export class MistralProvider extends ModelProvider {
     },
     {
       id: 'mistral-5-nano',
+      reasoningLevels: ['low', 'high', 'max'],
       name: 'Mistral 5 Nano',
       role: 'chat',
       price: { input: 0.105, output: 0.3, cachedInput: 0.0125 },

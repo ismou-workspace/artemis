@@ -2,7 +2,7 @@ import { ARTEMIS_API_PATHS, MAX_SKILLS, type Skill } from '@ismou-workspace/arte
 import { fillPath } from '@ismou-workspace/contracts';
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { createArtemisTest, GRACE, PUBLIC_URL } from '../../support/artemis-test-app';
+import { ADA, createArtemisTest, GRACE, PUBLIC_URL } from '../../support/artemis-test-app';
 import { answerOf } from '../../support/ui-messages';
 
 /** A `SKILL.md` of front matter `name` and `description`. */
@@ -24,7 +24,7 @@ const zipOf = (files: Record<string, string>, name = 'skill.zip') =>
   );
 
 function setup() {
-  const test = createArtemisTest();
+  const test = createArtemisTest({ services: { melious: true, dormice: true } });
   const ada = test.signedIn();
   const upload = (file: File, cookie = ada) => {
     const form = new FormData();
@@ -37,12 +37,14 @@ function setup() {
   };
   const list = async (cookie = ada) =>
     (await (await test.call('GET', ARTEMIS_API_PATHS.skills, cookie)).json()) as Skill[];
-  return { test, ada, upload, list };
+  /** What the model was given with the messages of its last request. */
+  const given = () => JSON.stringify(test.melious.requests.at(-1)?.messages);
+  return { test, ada, upload, list, given };
 }
 
 describe('skills', () => {
-  it('stores the uploaded skill files in Artemis and includes its instructions in new conversations', async () => {
-    const { test, ada, upload, list } = setup();
+  it('keeps the uploaded skill on the computer, listed to the model by name and path', async () => {
+    const { test, ada, upload, list, given } = setup();
     const response = await upload(
       zipOf({
         'meeting-notes/SKILL.md': skillFile('meeting-notes'),
@@ -57,15 +59,20 @@ describe('skills', () => {
       enabled: true,
     });
     expect((await list()).map((skill) => skill.name)).toEqual(['meeting-notes']);
+    expect(test.dormice.textOf(ADA.id, '/home/user/skills/meeting-notes/scripts/format.py')).toBe(
+      'print("notes")',
+    );
 
     await test.send(ada, { kind: 'message', parentId: null, text: 'Take notes.' });
-    expect(test.melious.requests[0]?.system).toContain('# meeting-notes');
-    expect(test.melious.requests[0]?.system).toContain('Write the notes.');
-    expect(JSON.stringify(test.melious.requests[0]?.system)).not.toContain('format.py');
+    expect(given()).toContain('/home/user/skills/meeting-notes/SKILL.md');
+    expect(given()).toContain('Writes meeting notes.');
+    // Read when needed: neither its instructions nor its other files are given.
+    expect(given()).not.toContain('Write the notes.');
+    expect(given()).not.toContain('format.py');
   });
 
-  it('takes a SKILL.md alone and replaces a skill with the same name locally', async () => {
-    const { test, upload, list } = setup();
+  it('takes a SKILL.md alone and replaces a skill of the same name', async () => {
+    const { test, upload, list, given } = setup();
     await upload(new File([skillFile('haiku-writer', 'Writes haikus.')], 'SKILL.md'));
     const again = await upload(
       zipOf({ 'SKILL.md': skillFile('haiku-writer', 'Writes better haikus.') }),
@@ -75,7 +82,7 @@ describe('skills', () => {
     const [skill] = await list();
     expect(skill?.description).toBe('Writes better haikus.');
     await test.send(test.signedIn(), { kind: 'message', parentId: null, text: 'Write one.' });
-    expect(test.melious.requests.at(-1)?.system).toContain('Writes better haikus.');
+    expect(given()).toContain('Writes better haikus.');
   });
 
   it('refuses invalid skill packages', async () => {
@@ -115,10 +122,10 @@ describe('skills', () => {
       expect((await upload(new File([skillFile(`skill-${index}`)], 'SKILL.md'))).status).toBe(201);
     }
     expect((await upload(new File([skillFile('one-more')], 'SKILL.md'))).status).toBe(400);
-  });
+  }, 30_000);
 
   it('respects disabled skills, and keeps deleted skills out of later requests', async () => {
-    const { test, ada, upload } = setup();
+    const { test, ada, upload, given } = setup();
     const notes = (await (
       await upload(new File([skillFile('meeting-notes')], 'SKILL.md'))
     ).json()) as Skill;
@@ -129,13 +136,9 @@ describe('skills', () => {
       enabled: false,
     });
 
-    const first = await test.send(ada, {
-      kind: 'message',
-      parentId: null,
-      text: 'Take notes.',
-    });
-    expect(test.melious.requests[0]?.system).toContain('# meeting-notes');
-    expect(test.melious.requests[0]?.system).not.toContain('# off-skill');
+    const first = await test.send(ada, { kind: 'message', parentId: null, text: 'Take notes.' });
+    expect(given()).toContain('skills/meeting-notes/SKILL.md');
+    expect(given()).not.toContain('skills/off-skill');
     expect(notes.enabled).toBe(true);
 
     await test.call('DELETE', fillPath(ARTEMIS_API_PATHS.skill, { skillId: notes.id }), ada);
@@ -144,7 +147,14 @@ describe('skills', () => {
       { kind: 'message', parentId: answerOf(first.conversation).id, text: 'Again' },
       first.started.conversationId,
     );
-    expect(test.melious.requests.at(-1)?.system).not.toContain('# meeting-notes');
+    // The list is written again, without it.
+    expect(given()).toContain('<skills revision=\\"2\\"/>');
+  });
+
+  it('has none without computers', async () => {
+    const test = createArtemisTest();
+    const response = await test.call('GET', ARTEMIS_API_PATHS.skills, test.signedIn());
+    expect(response.status).toBe(503);
   });
 
   it('isolates skills by account', async () => {

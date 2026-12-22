@@ -48,7 +48,7 @@ function AttachmentView({
       contentType={attachment.contentType}
       thumbnailUrl={file && image ? fileContentUrl(file.id) : undefined}
       uploading={attachment.status === 'uploading'}
-      invalid={attachment.status === 'tooLarge' || attachment.status === 'failed'}
+      invalid={['tooLarge', 'unsupported', 'failed'].includes(attachment.status)}
       onRemove={onRemove}
     />
   );
@@ -59,12 +59,15 @@ const BYTES_PER_MEGABYTE = 1024 * 1024;
 /** Why a file can't go, if it can't. */
 function useRefusal(attachments: readonly PendingAttachment[]): string | undefined {
   const t = useMessages().chat;
-  const refused = attachments.find(
-    (attachment) => attachment.status === 'tooLarge' || attachment.status === 'failed',
+  const refused = attachments.find((attachment) =>
+    ['tooLarge', 'unsupported', 'failed'].includes(attachment.status),
   );
   if (!refused) return undefined;
-  return refused.status === 'tooLarge'
-    ? t.attachmentTooLarge(refused.name, MAX_ATTACHMENT_BYTES / BYTES_PER_MEGABYTE)
+  if (refused.status === 'tooLarge') {
+    return t.attachmentTooLarge(refused.name, MAX_ATTACHMENT_BYTES / BYTES_PER_MEGABYTE);
+  }
+  return refused.status === 'unsupported'
+    ? t.attachmentUnsupported(refused.name)
     : t.attachmentFailed(refused.name, refused.error ?? t.unknownError);
 }
 

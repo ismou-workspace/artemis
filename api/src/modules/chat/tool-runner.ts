@@ -8,7 +8,7 @@ import { createCompactionTools } from '../compaction/compaction-tools';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
 import { IMAGE_SOURCE_TYPES, type ImageSource, type OpenAiGateway } from '../openai/openai.gateway';
-import { type Sandbox, uploadTo } from '../sandbox/sandbox.service';
+import { attachmentPath, type Sandbox, uploadTo } from '../sandbox/sandbox.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { WebService } from '../web/web.service';
 import {
@@ -106,7 +106,8 @@ export function createToolRunner({
       content,
     });
     // A copy goes to the computer, to work on it. The picture stands without it.
-    const path = sandbox && (await uploadTo(sandbox, made, content, signal));
+    const target = attachmentPath(made.name, made.id);
+    const path = sandbox && (await uploadTo(sandbox, target, content, signal)) ? target : undefined;
     const copy = path ? ` It is also at ${path}.` : '';
     return {
       ...succeeded(

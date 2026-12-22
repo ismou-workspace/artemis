@@ -79,7 +79,7 @@ export const ReadEntityFileInputSchema = z.object({
     .min(1)
     .max(1_000)
     .optional()
-    .describe('With `sandbox`, where to save it (`uploads/<name>` when left out).'),
+    .describe('With `sandbox`, where to save it (under `attachments/` when left out).'),
 });
 
 export type ReadEntityFileInput = z.output<typeof ReadEntityFileInputSchema>;

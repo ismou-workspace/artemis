@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   type ConversationFile,
   MAX_ATTACHMENT_BYTES,
@@ -19,9 +20,11 @@ import type {
 import type { Attachment, EntitySnapshot, Steer } from '../conversations/message-content';
 import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
-import type { ConversationFileService } from '../files/conversation-file.service';
+import type { ConversationFileRecord } from '../files/conversation-file.repository';
+import { type ConversationFileService, unreadable } from '../files/conversation-file.service';
 
 import { LEGACY_MODEL_REF, type ModelCatalog } from '../models/model-catalog';
+import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { ConversationStarter } from './conversation-starter';
 import { attachmentModeOf } from './file-content';
 import type { Asker } from './turn-job';
@@ -69,6 +72,7 @@ export interface TurnMessagesOptions {
   starter: ConversationStarter;
   /** The core's entities, for the person asking. */
   entities: EntityGateway;
+  settings: Pick<ServiceSettingsService, 'capabilities'>;
 }
 
 /** Where a turn's messages go: the conversation they are saved in, new when `record` is none. */
@@ -89,7 +93,15 @@ export function createTurnMessages({
   models,
   starter,
   entities,
+  settings,
 }: TurnMessagesOptions) {
+  /** Without a computer, a file the model isn't given (attached while there was one) is refused. */
+  function assertOpenable(attached: readonly ConversationFileRecord[]): void {
+    if (settings.capabilities().sandbox) return;
+    const closed = attached.find((file) => attachmentModeOf(file) === 'file');
+    if (closed) throw unreadable(closed.name);
+  }
+
   /** A side conversation, under the id its client chose, started by this first message. */
   function createConversation(target: TurnTarget, asker: Asker, model: string): ConversationRecord {
     return conversations.create(
@@ -174,6 +186,7 @@ export function createTurnMessages({
       });
     }
     const attached = files.attachable(asker.accountId, record?.id ?? null, input.fileIds);
+    assertOpenable(attached);
     const conversation = record ?? createConversation(target, asker, model);
     files.link(
       attached.map((file) => file.id),
@@ -297,11 +310,13 @@ export function createTurnMessages({
       attachedEntities: readonly ReadEntity[],
     ): Steer {
       const attached = files.attachable(asker.accountId, conversationId, input.fileIds);
+      assertOpenable(attached);
       files.link(
         attached.map((file) => file.id),
         conversationId,
       );
       return {
+        id: input.id ?? randomUUID(),
         text: input.text,
         fileIds: attached.map((file) => file.id),
         entities: attachedEntities.map(({ snapshot }) => snapshot),

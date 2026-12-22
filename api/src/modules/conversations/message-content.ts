@@ -32,8 +32,6 @@ export interface Attachment {
   fromEntity?: boolean;
   /** For such a file: the id of the entity it comes from (`EntitySnapshot.id`). */
   entityId?: string;
-  /** Where its copy is on the person's computer. */
-  path?: string;
 }
 
 /**
@@ -61,15 +59,31 @@ interface MessagePage {
  * its entry from the message before.
  */
 export interface SentContext {
-  /** The persona's block: `fingerprint` tells when its text changed. */
-  persona?: { revision: number; fingerprint: string };
+  /** Whether there was a computer then: its gaining or losing one sends every block again. */
+  computer?: boolean;
+  /** The persona's block. */
+  persona?: SentBlock;
   /** The entity types' block, as its children were rendered. */
-  entityTypes?: { revision: number; fingerprint: string };
+  entityTypes?: SentBlock;
   /**
-   * The memory block: `text` (the profile as it was sent) is stored only by a message that sent
-   * the block, so the next diff can be made against it.
+   * The profile's block: `text` (the profile as it was sent) is stored only by a message that
+   * sent the block, so the next diff can be made against it.
    */
-  memory?: { revision: number; paths: string[]; text?: string };
+  profile?: { revision: number; fingerprint: string; text?: string };
+  /** The list of the other files of memory. */
+  memoryFiles?: SentBlock;
+  /** The list of the skills. */
+  skills?: SentBlock;
+}
+
+/**
+ * A block of the system context as a message left it: `fingerprint` tells when it changed, and
+ * `block` (the element as written) is stored only by a message that sent it.
+ */
+export interface SentBlock {
+  revision: number;
+  fingerprint: string;
+  block?: string;
 }
 
 /** A person's message, as stored. */
@@ -98,11 +112,11 @@ export interface BlockTime {
  * person's. `at` is when it was sent.
  */
 export interface Steer {
+  /** Its client's name for it; none for those sent before they had one. */
+  id?: string;
   text: string;
   /** Its files, which Melious is given as the other attachments of the conversation are. */
   fileIds: string[];
-  /** Where their copies are on the person's computer, by file id. */
-  paths?: Record<string, string>;
   /** The entities it attaches, as they were when it was sent. */
   entities: EntitySnapshot[];
   at: string;

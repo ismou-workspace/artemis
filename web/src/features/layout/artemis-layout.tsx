@@ -27,13 +27,17 @@ function AssistantLauncher({ label, onClick }: { label: string; onClick: () => v
 
 /**
  * Artemis's frame: the search and the chats in the sidebar, each page in its panel. Artemis, the
- * platform's assistant, floats over every page: its button, and its panel (⌘J / Ctrl J opens it).
+ * platform's assistant, floats over every page but its own conversation: its button, and its panel
+ * (⌘J / Ctrl J opens it).
  */
 export function ArtemisLayout() {
   const t = useMessages();
   const apps = useLauncherApps();
   const canSend = useCapabilities().data?.assistant ?? true;
   const settings = useMatch({ path: ARTEMIS_WEB_PATHS.settings, end: false }) !== null;
+  // The main conversation is Artemis's own page: nothing floats over it, its panel least of all
+  // (it would write in the conversation shown).
+  const main = useMatch(ARTEMIS_WEB_PATHS.home) !== null;
   // A page entered by a link comes from the right, one reached by the history's back from the left.
   const { pathname } = useLocation();
   const navigation = useNavigationType();
@@ -53,16 +57,19 @@ export function ArtemisLayout() {
   }, []);
   const closePanel = useCallback(() => setOpen(false), []);
   const panelExited = useCallback(() => setButtonShown(true), []);
+  useEffect(() => {
+    if (main) setOpen(false);
+  }, [main]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!isModShortcut(event, ASSISTANT_DOCK_SHORTCUT)) return;
+      if (main || !isModShortcut(event, ASSISTANT_DOCK_SHORTCUT)) return;
       event.preventDefault();
       openPanel();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openPanel]);
+  }, [main, openPanel]);
 
   return (
     <>
@@ -88,7 +95,9 @@ export function ArtemisLayout() {
       >
         <Outlet />
       </AppFrame>
-      {buttonShown && <AssistantLauncher label={t.layout.askArtemis} onClick={openPanel} />}
+      {buttonShown && !main && (
+        <AssistantLauncher label={t.layout.askArtemis} onClick={openPanel} />
+      )}
       <ArtemisPanel
         open={open}
         onClose={closePanel}

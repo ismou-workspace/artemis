@@ -12,6 +12,8 @@ export type TurnEvent =
   | { type: 'part'; index: number; part: AssistantPart }
   /** More text for the text or thinking part at `index`. */
   | { type: 'delta'; index: number; text: string }
+  /** The person sent a message, which waits for the answer's next step to join it. */
+  | { type: 'queued'; steer: Steer }
   /** The conversation got its title. */
   | { type: 'title'; title: string }
   /** The answer waits for the person or a page (`turnWait` answers it). */
@@ -114,6 +116,7 @@ interface RunningTurn extends TurnIdentity {
   endStatus: TurnEnding['status'];
   /** What was sent while it runs, not yet written into the answer. */
   inbox: Steer[];
+  emit(event: TurnEvent): void;
 }
 
 /** Follows a turn: what `follow` gives, even once it ended (its events replay). */
@@ -195,6 +198,7 @@ export function createTurnRegistry({ onEnd }: TurnRegistryOptions = {}) {
         followedAtEnd: false,
         endStatus: undefined,
         inbox: [],
+        emit: (event) => emit(event),
       };
       const emit = (event: TurnEvent) => {
         if (event.type === 'end') {
@@ -268,6 +272,8 @@ export function createTurnRegistry({ onEnd }: TurnRegistryOptions = {}) {
       const turn = turns.get(conversationId);
       if (!turn || turn.controller.signal.aborted) return false;
       turn.inbox.push(steer);
+      // Told to every page following the answer, a reloaded one included: it waits there.
+      turn.emit({ type: 'queued', steer });
       return true;
     },
 

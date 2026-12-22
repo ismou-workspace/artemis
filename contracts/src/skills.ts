@@ -1,12 +1,19 @@
 import { z } from 'zod';
 
 /*
- * Skills: locally stored folders with a `SKILL.md` at their root. Artemis includes enabled
- * instructions in new conversations; supplementary files are retained but are not exposed yet.
+ * Skills: folders of the account's sandbox (`SKILLS_FOLDER`) with a `SKILL.md` at their root. The
+ * assistant is told their names and descriptions, reads one when it needs it, and may write its
+ * own; a `.disabled` file in a skill's folder turns it off.
  */
 
-/** The most skills an account keeps: each conversation is given its skills turned on. */
-export const MAX_SKILLS = 16;
+/** The most skills of an account looked at. */
+export const MAX_SKILLS = 64;
+
+/** The file that makes a folder a skill: its front matter names and describes it. */
+export const SKILL_FILE = 'SKILL.md';
+
+/** The file that turns a skill off, beside its `SKILL.md`. */
+export const SKILL_DISABLED_FILE = '.disabled';
 
 /** The largest skill package, its files unpacked. */
 export const MAX_SKILL_BYTES = 30 * 1024 * 1024;
@@ -19,11 +26,12 @@ export const MAX_SKILL_DESCRIPTION_LENGTH = 1024;
 
 /** One skill of an account, named and described by its `SKILL.md`. */
 export const SkillSchema = z.object({
+  /** The name of its folder. */
   id: z.string(),
-  /** Its name, as its `SKILL.md` gives it: `meeting-notes`. */
+  /** Its name, its folder's: `meeting-notes`. */
   name: z.string(),
   description: z.string(),
-  /** Turned on: the account's new conversations are given it. */
+  /** Turned on: the assistant is told of it. */
   enabled: z.boolean(),
   updatedAt: z.iso.datetime(),
 });

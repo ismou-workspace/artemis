@@ -4,6 +4,7 @@ import type {
   ToolName,
   Wait,
 } from '@ismou-workspace/artemis-contracts';
+import { entityOf } from '../conversations/answer-parts';
 import { NO_TOOL_RESULT, timingMetadata } from '../conversations/ui-messages';
 import type { TurnEvent } from './turn-registry';
 
@@ -48,6 +49,7 @@ export function createUIChunkWriter(messageId: string, metadata: MessageMetadata
         {
           type: 'data-steer',
           data: {
+            id: current.id,
             text: current.text,
             fileIds: current.fileIds,
             entities: current.entities,
@@ -187,6 +189,22 @@ export function createUIChunkWriter(messageId: string, metadata: MessageMetadata
               delta: event.text,
             });
           }
+          break;
+        }
+        case 'queued': {
+          const { steer } = event;
+          const id = steer.id ?? steer.at;
+          chunks.push({
+            type: 'data-queued',
+            id,
+            data: {
+              id,
+              text: steer.text,
+              fileIds: steer.fileIds,
+              entities: steer.entities.map(entityOf),
+              at: steer.at,
+            },
+          });
           break;
         }
         case 'title':

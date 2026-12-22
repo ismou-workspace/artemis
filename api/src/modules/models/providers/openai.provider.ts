@@ -17,6 +17,7 @@ export class OpenAiProvider extends ModelProvider {
   protected readonly known: readonly KnownModel[] = [
     {
       id: 'gpt-5.6-luna',
+      reasoningLevels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
       name: 'GPT-5.6 Luna',
       role: 'chat',
       price: { input: 0.2, output: 1.2, cachedInput: 0.02 },

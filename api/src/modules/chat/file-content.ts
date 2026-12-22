@@ -127,3 +127,8 @@ export function readableTextOf(file: LocalMessageFile): string | undefined {
   if (!isTextFile(file) || file.content.byteLength > MAX_TEXT_BYTES) return undefined;
   return asText(file.content);
 }
+
+/** Whether the model can be given the file itself: without a computer, only such files are taken. */
+export function readableByModel(file: LocalMessageFile): boolean {
+  return imageBlockOf(file) !== undefined || readableTextOf(file) !== undefined;
+}

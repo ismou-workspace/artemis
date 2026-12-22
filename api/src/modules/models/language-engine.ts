@@ -1,4 +1,5 @@
 import type { ContentBlock, MessageParam } from '@anthropic-ai/sdk/resources/messages';
+import type { ReasoningLevel } from '@ismou-workspace/artemis-contracts';
 import { generateText, jsonSchema, streamText, type TextStreamPart, type ToolSet, tool } from 'ai';
 import type { ChatTool } from '../chat/chat-tools';
 import {
@@ -21,6 +22,8 @@ export interface AnswerRequest {
   system: string;
   tools: ChatTool[];
   messages: MessageParam[];
+  /** The level chosen for this message; without one, the model's own. */
+  reasoning?: ReasoningLevel | undefined;
 }
 
 type Parts = AsyncIterable<TextStreamPart<ToolSet>>;
@@ -312,7 +315,7 @@ export interface CompletionRequest {
  */
 export function createLanguageEngine({ models }: { models: ModelCatalog }) {
   return {
-    /** Streams one request of an answer, at the highest reasoning. `ref` is the conversation's model. */
+    /** Streams one request of an answer. `ref` is the conversation's model. */
     stream(ref: string | null, request: AnswerRequest, signal: AbortSignal): AnswerStream {
       const model = models.resolve(ref);
       const result = streamText({
@@ -327,7 +330,7 @@ export function createLanguageEngine({ models }: { models: ModelCatalog }) {
         tools: toolSetOf(request.tools, model.provider),
         maxOutputTokens: MAX_ANSWER_TOKENS,
         abortSignal: signal,
-        ...model.provider.thinking('high'),
+        ...model.provider.thinking(request.reasoning ?? model.reasoning, model.modelId),
       });
       return new ModelStream(result.fullStream, model.provider, signal);
     },
@@ -345,7 +348,7 @@ export function createLanguageEngine({ models }: { models: ModelCatalog }) {
           messages: [{ role: 'user', content: user }],
           maxOutputTokens: model.provider.completionTokens(maxTokens),
           abortSignal: signal,
-          ...model.provider.thinking('none'),
+          ...model.provider.thinking('none', model.modelId),
         });
         return {
           text: result.text,

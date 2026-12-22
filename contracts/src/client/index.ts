@@ -2,7 +2,7 @@
 
 export { type AnswerBubble, answerBubbles, type BlockKind } from './answer-bubbles.ts';
 export { reactionOf } from './answer-reaction.ts';
-export { fetchConversationCompaction } from './compaction.api.ts';
+export { fetchConversationCompaction, fetchRawMessage } from './compaction.api.ts';
 export {
   answerWait,
   deleteAllConversations,
@@ -79,6 +79,7 @@ export {
   setSkillEnabled,
   uploadSkill,
 } from './skills.api.ts';
+export { type PendingSteer, pendingSteersOf, type SteerMessage, useSteers } from './steers.ts';
 export {
   TOOL_STEP_MESSAGES,
   type ToolStepMessages,
@@ -144,6 +145,7 @@ export {
   usePreferences,
   useSavePreferences,
 } from './use-preferences.ts';
+export { useRawMessage } from './use-raw-message.ts';
 export {
   SEARCH_DEBOUNCE_MS,
   searchQueryKeys,

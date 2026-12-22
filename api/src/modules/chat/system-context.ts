@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { MEMORY_PERSONA_PATH, MEMORY_PROFILE_PATH } from '@ismou-workspace/artemis-contracts';
 import { diffLines } from 'diff';
-import type { SentContext } from '../conversations/message-content';
+import type { SentBlock, SentContext } from '../conversations/message-content';
 import type { MemoryState } from '../memory/memory.service';
 import { DEFAULT_PERSONA } from '../memory/persona';
+import type { SkillEntry } from '../skills/skill.service';
 import type { EntityTypeEntry, PageEntry } from './entity-context';
 import { attributesOf, escapeBody } from './xml';
 
@@ -11,8 +12,8 @@ import { attributesOf, escapeBody } from './xml';
 export interface PreviousContext {
   /** What the message before sent. */
   sent: SentContext | undefined;
-  /** The profile text the memory was last sent with, when some message sent it. */
-  memoryText: string | undefined;
+  /** The profile as it was last sent, when some message sent it. */
+  profileText: string | undefined;
 }
 
 /** The person who writes the message. */
@@ -28,15 +29,21 @@ export interface SystemContextOptions {
   now: Date;
   user: UserEntry;
   /**
-   * The person's memory: `'unavailable'` when their computer did not answer, `undefined` when they
-   * have none (the default persona stands, and there is no memory).
+   * What the person's computer holds; `undefined` when they have none (the default persona
+   * stands, and there is neither memory nor skills).
    */
-  memory: MemoryState | 'unavailable' | undefined;
+  computer: ComputerState | undefined;
   /** The entity types the person reaches; `'unavailable'` when the core did not answer; `undefined` without entity tools. */
   entityTypes: EntityTypeEntry[] | 'unavailable' | undefined;
   /** The page the message comes from, in the assistant's dock. */
   page: PageEntry | undefined;
   previous: PreviousContext;
+}
+
+/** The memory and the skills of a computer, each `'unavailable'` when it did not answer. */
+export interface ComputerState {
+  memory: MemoryState | 'unavailable';
+  skills: SkillEntry[] | 'unavailable';
 }
 
 export interface SystemContext {
@@ -92,95 +99,143 @@ function entityTypesElement(revision: number, types: readonly string[]): string 
   return types.length === 0 ? `${open}/>` : `${open}>\n${types.join('\n')}\n</entity_types>`;
 }
 
+function memoryFilesElement(revision: number, paths: readonly string[]): string {
+  const open = `<memory_files${attributesOf({ revision: String(revision) })}`;
+  return paths.length === 0
+    ? `${open}/>`
+    : `${open}>\n${escapeBody(paths.join('\n'))}\n</memory_files>`;
+}
+
+function skillsElement(revision: number, skills: readonly string[]): string {
+  const open = `<skills${attributesOf({ revision: String(revision) })}`;
+  return skills.length === 0 ? `${open}/>` : `${open}>\n${skills.join('\n')}\n</skills>`;
+}
+
+const skillElement = ({ name, description, path }: SkillEntry) =>
+  `<skill${attributesOf({ name, path })}>${escapeBody(description)}</skill>`;
+
+function personaElement(revision: number, persona: string, path: string | undefined): string {
+  const attributes = attributesOf({ path, revision: String(revision) });
+  return `<persona${attributes}>\n${escapeBody(persona)}\n</persona>`;
+}
+
+function profileElement(revision: number, body: string): string {
+  const attributes = attributesOf({ path: MEMORY_PROFILE_PATH, revision: String(revision) });
+  return `<memory_profile${attributes}>\n${escapeBody(body)}\n</memory_profile>`;
+}
+
+const NO_PROFILE = 'No profile yet.';
+
+/**
+ * A block sent only when it changed since the message before: `source` tells whether it did, and
+ * `render` writes it at its new revision. Unchanged, it is left out and keeps its entry.
+ */
+function changedBlock(
+  before: SentBlock | undefined,
+  source: unknown,
+  render: (revision: number) => string,
+): SentBlock {
+  const print = fingerprint(source);
+  if (before?.fingerprint === print) return { revision: before.revision, fingerprint: print };
+  const revision = (before?.revision ?? 0) + 1;
+  return { revision, fingerprint: print, block: render(revision) };
+}
+
+/** A block the computer did not tell of this time: what was known stands. */
+const kept = (before: SentBlock | undefined) =>
+  before && { revision: before.revision, fingerprint: before.fingerprint };
+
 /**
  * The system context of a message, written before its text in the same user turn. The person and
  * the page are written with every message; each other block carries its revision and is written
  * only when it changed since the message before (`previous`). One that didn't is left out, and the
- * message keeps its entry (`sent`).
+ * message keeps its entry (`sent`). Gaining or losing a computer writes them all again.
  */
 export function systemContextFor({
   secret,
   now,
   user,
-  memory,
+  computer,
   entityTypes,
   page,
   previous,
 }: SystemContextOptions): SystemContext {
-  const base = previous.sent;
-  const sent: SentContext = {};
+  const hasComputer = computer !== undefined;
+  const before = previous.sent;
+  const base = before && before.computer === hasComputer ? before : undefined;
+  const sent: SentContext = { computer: hasComputer };
   const blocks: string[] = [];
+  const add = (entry: SentBlock | undefined) => {
+    if (entry?.block) blocks.push(entry.block);
+    return entry;
+  };
 
   // Who writes: `admin` is there only for an administrator of the platform's apps.
   const administrator = user.administrator ? ' admin' : '';
   blocks.push(`<user${attributesOf({ name: user.name, email: user.email })}${administrator}/>`);
 
-  // The persona is written whole when it changes: there is no diff of an instruction.
-  const known = typeof memory === 'object' ? memory : undefined;
+  // The persona is written whole when it changes: there is no diff of an instruction. Without a
+  // computer it is the default one, in no file.
+  const memory = computer?.memory;
   if (memory === 'unavailable' && base?.persona) {
-    sent.persona = base.persona;
+    sent.persona = kept(base.persona);
   } else {
-    const persona = known?.persona ?? DEFAULT_PERSONA;
-    const print = fingerprint(persona);
-    if (base?.persona?.fingerprint === print) {
-      sent.persona = base.persona;
-    } else {
-      const revision = (base?.persona?.revision ?? 0) + 1;
-      sent.persona = { revision, fingerprint: print };
-      const attributes = attributesOf({
-        path: known && MEMORY_PERSONA_PATH,
-        revision: String(revision),
-      });
-      blocks.push(`<persona${attributes}>\n${escapeBody(persona)}\n</persona>`);
-    }
+    const persona = typeof memory === 'object' ? memory.persona : DEFAULT_PERSONA;
+    const path = typeof memory === 'object' ? MEMORY_PERSONA_PATH : undefined;
+    sent.persona = add(
+      changedBlock(base?.persona, persona, (revision) => personaElement(revision, persona, path)),
+    );
   }
 
   // Unknown now (the core did not answer): what was known stays, and nothing is known yet otherwise.
   if (entityTypes === 'unavailable') {
-    if (base?.entityTypes) sent.entityTypes = base.entityTypes;
+    if (before?.entityTypes) sent.entityTypes = kept(before.entityTypes);
     else blocks.push('<entity_types status="unavailable"/>');
   } else if (entityTypes) {
     const rendered = entityTypes.map(typeElement);
-    const print = fingerprint(rendered);
-    if (base?.entityTypes?.fingerprint === print) {
-      sent.entityTypes = base.entityTypes;
-    } else {
-      const revision = (base?.entityTypes?.revision ?? 0) + 1;
-      sent.entityTypes = { revision, fingerprint: print };
-      blocks.push(entityTypesElement(revision, rendered));
-    }
+    // Entity types don't depend on the computer: its coming or going sends them again all the same,
+    // since what a compaction or a removed block leaves must be whole.
+    sent.entityTypes = add(
+      changedBlock(base?.entityTypes, rendered, (revision) =>
+        entityTypesElement(revision, rendered),
+      ),
+    );
   }
 
-  // The profile is sent whole the first time, then as its diff; the other paths ride along. Without
-  // an answer from the computer, what was known stays.
-  const memoryBase = base?.memory;
-  if (!known) {
-    if (memory === 'unavailable' && memoryBase) {
-      sent.memory = { revision: memoryBase.revision, paths: memoryBase.paths };
+  // The profile is sent whole the first time, then as its diff. Without an answer from the
+  // computer, what was known stays.
+  if (memory === 'unavailable') {
+    if (base?.profile) {
+      sent.profile = { revision: base.profile.revision, fingerprint: base.profile.fingerprint };
     }
-  } else {
-    const profile = known.profile ?? '';
-    const paths = [...known.paths].sort();
-    const baseProfile = previous.memoryText ?? '';
-    const memoryChanged =
-      memoryBase === undefined ||
-      baseProfile !== profile ||
-      memoryBase.paths.join('\n') !== paths.join('\n');
-    if (memoryBase && !memoryChanged) {
-      sent.memory = { revision: memoryBase.revision, paths: memoryBase.paths };
+    sent.memoryFiles = kept(base?.memoryFiles);
+  } else if (memory) {
+    const profile = memory.profile ?? '';
+    const print = fingerprint(profile);
+    if (base?.profile?.fingerprint === print) {
+      sent.profile = { revision: base.profile.revision, fingerprint: print };
     } else {
-      const revision = (memoryBase?.revision ?? 0) + 1;
-      sent.memory = { revision, paths, text: profile };
-      const body = memoryBase
-        ? profileDiff(baseProfile, profile)
-        : (known.profile ?? 'No profile yet.');
-      const attributes = attributesOf({
-        path: MEMORY_PROFILE_PATH,
-        revision: String(revision),
-        others: paths.join(', '),
-      });
-      blocks.push(`<memory_profile${attributes}>\n${escapeBody(body)}\n</memory_profile>`);
+      const revision = (base?.profile?.revision ?? 0) + 1;
+      sent.profile = { revision, fingerprint: print, text: profile };
+      const body = base?.profile
+        ? profileDiff(previous.profileText ?? '', profile)
+        : (memory.profile ?? NO_PROFILE);
+      blocks.push(profileElement(revision, body));
     }
+    const paths = [...memory.paths].sort();
+    sent.memoryFiles = add(
+      changedBlock(base?.memoryFiles, paths, (revision) => memoryFilesElement(revision, paths)),
+    );
+  }
+
+  const skills = computer?.skills;
+  if (skills === 'unavailable') {
+    sent.skills = kept(base?.skills);
+  } else if (skills) {
+    const rendered = skills.map(skillElement);
+    sent.skills = add(
+      changedBlock(base?.skills, rendered, (revision) => skillsElement(revision, rendered)),
+    );
   }
 
   // The page is what the dock shows now: sent with every message written from it, never kept.
@@ -196,4 +251,55 @@ export function systemContextFor({
     `</${tag}>`,
   ].join('\n');
   return { context, sent };
+}
+
+/** The first element of `context` of this name, whole. */
+function elementOf(context: string, name: string): string | undefined {
+  // A body never holds a closing tag (`escapeBody`), so the first one closes the element.
+  return new RegExp(`<${name}(?: [^\\n]*)?/>|<${name}[ >][\\s\\S]*?</${name}>`).exec(context)?.[0];
+}
+
+/**
+ * The system context of the first message sent verbatim of a compacted path, written again in
+ * full: the messages its blocks were sent with, or were diffs of, are no longer sent. `sent` is
+ * what that message and those before it left, the nearest first, so it is the same at every
+ * request: each block as last sent at that point, the profile whole.
+ */
+export function fullContextOf(context: string, sent: readonly SentContext[]): string {
+  const [own] = sent;
+  if (!context || !own) return context;
+  const lines = context.split('\n');
+  const latest = (of: (entry: SentContext) => string | undefined) => {
+    for (const entry of sent) {
+      // Blocks sent before the computer came or went no longer stand.
+      if (entry.computer !== own.computer) return undefined;
+      const found = of(entry);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  const profileText = latest((entry) => entry.profile?.text);
+  return [
+    lines[0],
+    elementOf(context, 'user'),
+    latest((entry) => entry.persona?.block),
+    latest((entry) => entry.entityTypes?.block) ?? elementOf(context, 'entity_types'),
+    own.profile && profileText !== undefined
+      ? profileElement(own.profile.revision, profileText || NO_PROFILE)
+      : undefined,
+    latest((entry) => entry.memoryFiles?.block),
+    latest((entry) => entry.skills?.block),
+    elementOf(context, 'page'),
+    lines.at(-1),
+  ]
+    .filter((part) => part !== undefined)
+    .join('\n');
+}
+
+/** A stored context without what only a computer gives: for a conversation that has none now. */
+export function withoutComputerBlocks(context: string): string {
+  return context
+    .replace(/\n<persona path=[\s\S]*?<\/persona>/g, '')
+    .replace(/\n<(memory_profile|memory_files|skills)(?: [^\n]*)?\/>/g, '')
+    .replace(/\n<(memory_profile|memory_files|skills)[ >][\s\S]*?<\/\1>/g, '');
 }

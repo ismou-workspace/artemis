@@ -5,11 +5,11 @@ import { createMessageTree } from '../conversations/message-tree';
 import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
-import { type SandboxService, uploadTo } from '../sandbox/sandbox.service';
+import type { SkillService } from '../skills/skill.service';
 import type { ConversationSetup } from './conversation-setup';
 import { type EntityTypeEntry, entityTypeEntries, pageEntry } from './entity-context';
 import { asText, attachmentModeOf, type LocalMessageFile } from './file-content';
-import { systemContextFor } from './system-context';
+import { type ComputerState, systemContextFor } from './system-context';
 import type { Job } from './turn-job';
 
 /** A file read from Artemis storage. */
@@ -21,8 +21,18 @@ export interface TurnPreparationOptions {
   messages: Pick<MessageRepository, 'updatePerson' | 'listByConversation'>;
   files: Pick<ConversationFileService, 'findMany' | 'content' | 'keep' | 'freeName'>;
   memory: Pick<MemoryService, 'current'>;
-  sandbox: Pick<SandboxService, 'of'>;
+  skills: Pick<SkillService, 'current'>;
   entities: EntityGateway;
+}
+
+/**
+ * Whether a message's context is still to be written: it has none yet, or it was written with a
+ * computer and there is none now, or the other way round (an answer written again).
+ */
+export function needsPreparation(content: PersonContent, sandbox: boolean): boolean {
+  if (!content.context) return true;
+  const written = content.sent?.computer;
+  return written !== undefined && written !== sandbox;
 }
 
 /** The person's messages before this one on its path, the nearest first. */
@@ -40,18 +50,28 @@ function earlierPersons(
 
 /**
  * Prepares Artemis-owned attachment references and conversation context once. File bytes stay in
- * Artemis storage and are read into supported Melious message content when a request is made.
+ * Artemis storage, and reach each request from there (and the person's computer).
  */
 export function createTurnPreparation({
   messages,
   files,
   memory,
-  sandbox,
+  skills,
   entities,
 }: TurnPreparationOptions) {
-  /** The person's memory, when they have a computer. */
-  const memoryOf = ({ conversation }: Job, setup: ConversationSetup, signal?: AbortSignal) =>
-    setup.sandbox ? memory.current(conversation.accountId, signal) : undefined;
+  /** What the person's computer holds now; none without one. */
+  async function computerOf(
+    { conversation }: Job,
+    setup: ConversationSetup,
+    signal: AbortSignal,
+  ): Promise<ComputerState | undefined> {
+    if (!setup.sandbox) return undefined;
+    const [held, known] = await Promise.all([
+      memory.current(conversation.accountId, signal),
+      skills.current(conversation.accountId, signal),
+    ]);
+    return { memory: held ?? 'unavailable', skills: known ?? 'unavailable' };
+  }
 
   /**
    * The entity types the person reaches: `'unavailable'` when the core does not answer.
@@ -67,30 +87,21 @@ export function createTurnPreparation({
   }
 
   return {
-    /**
-     * Writes the file descriptors and context once. Attachments remain in Artemis's own storage,
-     * with a copy on the person's computer.
-     */
+    /** Writes the file descriptors and context once. */
     async prepare(job: Job, setup: ConversationSetup, signal: AbortSignal): Promise<PersonContent> {
       const { person, conversation } = job;
-      const computer = setup.sandbox ? sandbox.of(conversation.accountId) : undefined;
       const found = new Map(
         files
           .findMany(person.content.attachments.map((attachment) => attachment.fileId))
           .map((file) => [file.id, file]),
       );
-      const entries: { attachment: Attachment; file: GivenFile }[] = [];
+      const attachments: Attachment[] = [];
       for (const attachment of person.content.attachments) {
         const file = found.get(attachment.fileId);
         if (!file) continue;
-        const content = await files.content(file);
-        const mode =
-          attachment.mode === 'text' && asText(content) === undefined ? 'file' : attachment.mode;
-        const path = computer && (await uploadTo(computer, file, content, signal));
-        entries.push({
-          attachment: { ...attachment, mode, ...(path && { path }) },
-          file: { ...file, content },
-        });
+        const readable =
+          attachment.mode !== 'text' || asText(await files.content(file)) !== undefined;
+        attachments.push({ ...attachment, mode: readable ? attachment.mode : 'file' });
       }
 
       const earlier = earlierPersons(messages, conversation, person);
@@ -102,47 +113,21 @@ export function createTurnPreparation({
           email: job.asker.email,
           administrator: job.asker.administrator,
         },
-        memory: await memoryOf(job, setup, signal),
+        computer: await computerOf(job, setup, signal),
         entityTypes: await entityTypesOf(job),
         page: job.page && pageEntry(job.page),
         previous: {
-          sent: earlier[0]?.content.sent,
-          memoryText: earlier
-            .map((message) => message.content.sent?.memory?.text)
+          sent: earlier.find((message) => message.content.sent)?.content.sent,
+          profileText: earlier
+            .map((message) => message.content.sent?.profile?.text)
             .find((text) => text !== undefined),
         },
       });
-      const content: PersonContent = {
-        ...person.content,
-        attachments: entries.map((entry) => entry.attachment),
-        context,
-        sent,
-      };
+      const content: PersonContent = { ...person.content, attachments, context, sent };
       messages.updatePerson(person.id, content);
       return content;
     },
 
-    /**
-     * The system context of a message written now, in full: every block, none as a diff of an
-     * earlier one. It is what the first message sent after a compaction is given, since the
-     * messages its diffs refer to are no longer sent. Nothing is stored.
-     */
-    async fullContextOf(job: Job, setup: ConversationSetup): Promise<string> {
-      const { context } = systemContextFor({
-        secret: setup.secret,
-        now: new Date(),
-        user: {
-          name: job.asker.name,
-          email: job.asker.email,
-          administrator: job.asker.administrator,
-        },
-        memory: await memoryOf(job, setup),
-        entityTypes: await entityTypesOf(job),
-        page: undefined,
-        previous: { sent: undefined, memoryText: undefined },
-      });
-      return context;
-    },
     /**
      * Keeps an entity file in the conversation's local storage for later model turns.
      */

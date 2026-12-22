@@ -10,7 +10,13 @@ import {
 import type { Logger } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
 import { SandboxError } from '../sandbox/dormice.gateway';
-import { type Sandbox, type SandboxService, shellQuote } from '../sandbox/sandbox.service';
+import {
+  listFiles,
+  type Sandbox,
+  type SandboxService,
+  shellQuote,
+} from '../sandbox/sandbox.service';
+import { reachingComputer } from '../sandbox/sandbox-routes';
 import { DEFAULT_PERSONA } from './persona';
 
 /** The most files of memory looked at. */
@@ -52,24 +58,10 @@ function textOf(bytes: Uint8Array): string {
 
 /** The files of memory, the default persona written first when there is none. */
 async function filesOf(sandbox: Sandbox, signal?: AbortSignal): Promise<MemoryFile[]> {
-  async function list() {
-    const folder = shellQuote(MEMORY_FOLDER);
-    const { stdout, stderr, exitCode } = await sandbox.run(
-      `mkdir -p ${folder} && find ${folder} -type f -printf '%s\\t%T@\\t%p\\n' | head -n ${MAX_MEMORY_FILES}`,
-      { signal },
+  const list = async () =>
+    (await listFiles(sandbox, MEMORY_FOLDER, { limit: MAX_MEMORY_FILES, signal })).map(
+      (file): MemoryFile => ({ id: idOf(file.path), ...file }),
     );
-    if (exitCode !== 0) throw new SandboxError(stderr.trim() || 'The memory could not be read.');
-    return stdout
-      .split('\n')
-      .flatMap((line): MemoryFile[] => {
-        const [size, time, ...rest] = line.split('\t');
-        const path = rest.join('\t');
-        if (!path) return [];
-        const updatedAt = new Date(Number(time) * 1000).toISOString();
-        return [{ id: idOf(path), path, size: Number(size), updatedAt }];
-      })
-      .sort((a, b) => a.path.localeCompare(b.path));
-  }
 
   const files = await list();
   if (files.some((file) => file.path === MEMORY_PERSONA_PATH)) return files;
@@ -84,23 +76,16 @@ async function filesOf(sandbox: Sandbox, signal?: AbortSignal): Promise<MemoryFi
  */
 export function createMemoryService({ sandbox, logger }: MemoryServiceOptions) {
   /** The account's computer, for the routes: their errors are HTTP ones. */
-  async function reaching<Result>(
-    accountId: string,
-    work: (computer: Sandbox) => Promise<Result>,
-  ): Promise<Result> {
-    if (!sandbox.available()) {
-      throw new HTTPException(503, {
-        message: 'Artemis has no memory: an administrator sets up Dormice in its settings.',
-      });
-    }
-    try {
-      return await work(sandbox.of(accountId));
-    } catch (error) {
-      if (!(error instanceof SandboxError)) throw error;
-      if (error.status === 404) throw notFound();
-      throw new HTTPException(502, { message: error.message });
-    }
-  }
+  const reaching = <Result>(accountId: string, work: (computer: Sandbox) => Promise<Result>) =>
+    reachingComputer(
+      sandbox,
+      accountId,
+      {
+        unavailable: 'Artemis has no memory: an administrator sets up Dormice in its settings.',
+        notFound,
+      },
+      work,
+    );
 
   async function fileOf(computer: Sandbox, id: string) {
     const path = pathOf(id);

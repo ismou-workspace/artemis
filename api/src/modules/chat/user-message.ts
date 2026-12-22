@@ -5,18 +5,24 @@ import type {
   PersonContent,
   Steer,
 } from '../conversations/message-content';
+import { attachmentPath } from '../sandbox/sandbox.service';
 import { baseType, imageBlockOf, type LocalMessageFile, readableTextOf } from './file-content';
 import { attributesOf, escapeBody, sizeOf } from './xml';
 
 /** A line of the message, or a picture Melious sees in its place. */
 type Piece = string | ImageBlockParam;
 
-/** A file, as the message gives it: its text, its picture, or only its name when Melious can't read it. */
+/**
+ * A file, as the message gives it: its path when it is on the person's computer (`onComputer`),
+ * else its text, its picture, or only its name when Melious can't read it.
+ */
 function filePieces(
+  fileId: string,
   file: LocalMessageFile,
   entity: string | undefined,
-  path: string | undefined,
+  onComputer: ReadonlySet<string>,
 ): Piece[] {
+  const path = onComputer.has(fileId) ? attachmentPath(file.name, fileId) : undefined;
   const attributes = attributesOf({
     type: 'file',
     name: file.name,
@@ -25,6 +31,7 @@ function filePieces(
     entity,
     path,
   });
+  if (path) return [`<attachment${attributes}/>`];
   const picture = imageBlockOf(file);
   if (picture) return [`<attachment${attributes}/>`, picture];
   const text = readableTextOf(file);
@@ -61,12 +68,13 @@ function entityPiece(entity: EntitySnapshot, file: string | undefined): string {
 export function userMessageBlocks(
   content: PersonContent,
   files: ReadonlyMap<string, LocalMessageFile>,
+  onComputer: ReadonlySet<string> = new Set(),
 ): ContentBlockParam[] {
   const fileOf = (attachment: Attachment) => files.get(attachment.fileId);
   const pieces: Piece[] = ['<user_message>'];
   for (const attachment of content.attachments) {
     const file = attachment.fromEntity ? undefined : fileOf(attachment);
-    if (file) pieces.push(...filePieces(file, undefined, attachment.path));
+    if (file) pieces.push(...filePieces(attachment.fileId, file, undefined, onComputer));
   }
 
   // The file an entity brings is kept with it: the first one of the entity's id, in order.
@@ -76,11 +84,11 @@ export function userMessageBlocks(
     const paired = index === -1 ? undefined : entityFiles.splice(index, 1)[0];
     const file = paired && fileOf(paired);
     pieces.push(entityPiece(entity, file?.name));
-    if (file) pieces.push(...filePieces(file, entity.id, paired?.path));
+    if (paired && file) pieces.push(...filePieces(paired.fileId, file, entity.id, onComputer));
   }
   for (const attachment of entityFiles) {
     const file = fileOf(attachment);
-    if (file) pieces.push(...filePieces(file, undefined, attachment.path));
+    if (file) pieces.push(...filePieces(attachment.fileId, file, undefined, onComputer));
   }
 
   pieces.push(`<content>\n${escapeBody(content.text)}\n</content>`, '</user_message>');
@@ -96,13 +104,14 @@ export function userMessageBlocks(
  * message of the conversation carries it).
  */
 export function steerBlocks(
-  steer: Pick<Steer, 'text' | 'fileIds' | 'entities' | 'paths'>,
+  steer: Pick<Steer, 'text' | 'fileIds' | 'entities'>,
   files: ReadonlyMap<string, LocalMessageFile>,
+  onComputer: ReadonlySet<string> = new Set(),
 ): ContentBlockParam[] {
   const pieces: Piece[] = ['<user_message>'];
   for (const fileId of steer.fileIds) {
     const file = files.get(fileId);
-    if (file) pieces.push(...filePieces(file, undefined, steer.paths?.[fileId]));
+    if (file) pieces.push(...filePieces(fileId, file, undefined, onComputer));
   }
   for (const entity of steer.entities) pieces.push(entityPiece(entity, undefined));
   pieces.push(`<content>\n${escapeBody(steer.text)}\n</content>`, '</user_message>');

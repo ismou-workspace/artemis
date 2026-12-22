@@ -2,13 +2,11 @@ import {
   MAX_SKILL_BYTES,
   MAX_SKILL_DESCRIPTION_LENGTH,
   MAX_SKILL_NAME_LENGTH,
+  SKILL_FILE,
 } from '@ismou-workspace/artemis-contracts';
 import { unzipSync } from 'fflate';
 import { HTTPException } from 'hono/http-exception';
 import { parse as parseYaml } from 'yaml';
-
-/** The file that makes a folder a skill: its front matter names and describes it. */
-export const SKILL_FILE = 'SKILL.md';
 
 /** A file of a skill, at its path in the skill's folder (`meeting-notes/SKILL.md`). */
 export interface SkillPackageFile {
@@ -38,7 +36,7 @@ function tooLarge(): HTTPException {
 }
 
 /** The front matter of a `SKILL.md`: its `name` and `description`, checked. */
-function frontMatterOf(markdown: string): { name: string; description: string } {
+export function frontMatterOf(markdown: string): { name: string; description: string } {
   const match = /^﻿?---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(markdown);
   if (!match?.[1]) {
     throw invalid(`${SKILL_FILE} starts with front matter (between --- lines) naming the skill.`);

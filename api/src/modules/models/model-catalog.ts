@@ -4,7 +4,10 @@ import type {
   ModelProviderId,
   ModelRole,
   ModelSettings,
+  ReasoningChoice,
+  ReasoningLevel,
 } from '@ismou-workspace/artemis-contracts';
+import { OFFERED_REASONING_LEVELS } from '@ismou-workspace/artemis-contracts';
 import { HTTPException } from 'hono/http-exception';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { ModelProvider } from './model-provider';
@@ -12,6 +15,12 @@ import type { ModelSelectionRepository } from './model-selection.repository';
 
 /** The model of a conversation made before there were several providers. */
 export const LEGACY_MODEL_REF = 'melious:glm-5.3-flash';
+
+/** How hard a model reasons until an administrator says otherwise. */
+const DEFAULT_REASONING: ReasoningLevel = 'high';
+
+/** Where a model's chosen reasoning is kept, among the roles' selections. */
+const reasoningKey = (ref: string) => `reasoning:${ref}`;
 
 /** The provider of a model named without one. */
 const LEGACY_PROVIDER: ModelProviderId = 'melious';
@@ -31,6 +40,12 @@ export interface ResolvedModel {
   apiKey: string;
   /** Where its inference is kept, when an administrator chose a region. */
   region: InferenceRegion | undefined;
+  /** How hard it reasons before answering, unless a message's own level is given. */
+  reasoning: ReasoningLevel;
+  /** The levels offered for it, lowest first. */
+  reasoningLevels: ReasoningLevel[];
+  /** An administrator left the level to the decision model, message by message. */
+  autoReasoning: boolean;
 }
 
 /** A model's name in a conversation: `provider:id`; an id alone (older conversations) is Melious's. */
@@ -54,19 +69,41 @@ export function createModelCatalog({ providers, settings, selections }: ModelCat
     return { provider, modelId };
   }
 
+  /** A model's lowest levels, and what an administrator chose among them or `auto`. */
+  function reasoningOf(provider: ModelProvider, modelId: string) {
+    const levels = provider.reasoningLevelsOf(modelId).slice(0, OFFERED_REASONING_LEVELS);
+    const router = settings.find('typesafe') !== undefined;
+    const choices: ReasoningChoice[] = router ? [...levels, 'auto'] : [...levels];
+    const stored = selections.find(reasoningKey(refOf(provider.id, modelId)));
+    // The default: `high` when offered, else the most the model offers.
+    const fallback = levels.find((level) => level === DEFAULT_REASONING) ?? levels.at(-1) ?? 'none';
+    const choice = choices.find((entry) => entry === stored) ?? fallback;
+    return {
+      levels: [...levels],
+      choices,
+      choice,
+      level: choice === 'auto' ? fallback : choice,
+    };
+  }
+
   async function options(signal?: AbortSignal): Promise<ModelOption[]> {
     const lists = await Promise.all(
       providers.map(async (provider): Promise<ModelOption[]> => {
         const credentials = settings.find(provider.id);
         if (!credentials) return [];
         const models = await provider.models(credentials.key, signal, credentials.region);
-        return models.map((model) => ({
-          ref: refOf(provider.id, model.id),
-          provider: provider.id,
-          name: model.name,
-          role: model.role,
-          price: model.price,
-        }));
+        return models.map((model) => {
+          const { choices, choice } = reasoningOf(provider, model.id);
+          return {
+            ref: refOf(provider.id, model.id),
+            provider: provider.id,
+            name: model.name,
+            role: model.role,
+            reasoningChoices: choices,
+            reasoning: choice,
+            price: model.price,
+          };
+        });
       }),
     );
     return lists.flat();
@@ -113,6 +150,16 @@ export function createModelCatalog({ providers, settings, selections }: ModelCat
       return modelSettings();
     },
 
+    /** Chooses how hard a model reasons, among what can be chosen for it. */
+    async selectReasoning(ref: string, level: ReasoningChoice): Promise<ModelSettings> {
+      const option = (await options()).find((candidate) => candidate.ref === ref);
+      if (!option?.reasoningChoices.includes(level)) {
+        throw new HTTPException(400, { message: 'This model doesn’t reason at that level.' });
+      }
+      selections.set(reasoningKey(ref), level);
+      return modelSettings();
+    },
+
     /** The model a new conversation starts with. */
     defaultRef,
 
@@ -126,6 +173,7 @@ export function createModelCatalog({ providers, settings, selections }: ModelCat
           message: `Artemis has no ${provider.name} key now: an administrator sets it in its settings.`,
         });
       }
+      const reasoning = reasoningOf(provider, modelId);
       return {
         provider,
         modelId,
@@ -133,6 +181,9 @@ export function createModelCatalog({ providers, settings, selections }: ModelCat
         name: provider.nameOf(modelId),
         apiKey: credentials.key,
         region: credentials.region,
+        reasoning: reasoning.level,
+        reasoningLevels: reasoning.levels,
+        autoReasoning: reasoning.choice === 'auto',
       };
     },
 

@@ -4,6 +4,7 @@ import {
   type FeatureSetting,
   type ModelOption,
   type ModelPrice,
+  ReasoningChoiceSchema,
 } from '@ismou-workspace/artemis-contracts';
 import {
   useFeatures,
@@ -40,7 +41,7 @@ function FeatureRow({
   disabled,
   onChange,
 }: {
-  feature: 'chat' | Feature;
+  feature: 'chat' | 'reasoning' | Feature;
   value: string | undefined;
   options: SelectOption[];
   disabled: boolean;
@@ -108,6 +109,11 @@ export function FeaturesSection() {
     }));
   }
 
+  const chatModels = models.data?.models.filter((model) => model.role === 'chat') ?? [];
+  // The model of new conversations: the one chosen, else the first.
+  const chat =
+    chatModels.find((model) => model.ref === models.data?.selected.chat) ?? chatModels[0];
+
   const error = models.error ?? features.error;
   return (
     <SettingsSection title={t.title} description={t.description}>
@@ -119,11 +125,28 @@ export function FeaturesSection() {
         <RowList>
           <FeatureRow
             feature="chat"
-            value={models.data.selected.chat ?? undefined}
-            options={models.data.models.filter((model) => model.role === 'chat').map(optionOf)}
+            value={chat?.ref}
+            options={chatModels.map(optionOf)}
             disabled={selectModel.isPending}
             onChange={(chat) => selectModel.mutate({ chat }, { onSuccess: saved })}
           />
+          {chat && (
+            <FeatureRow
+              feature="reasoning"
+              value={chat.reasoning}
+              options={chat.reasoningChoices.map((choice) => ({
+                value: choice,
+                label: t.levels[choice],
+              }))}
+              disabled={selectModel.isPending}
+              onChange={(value) =>
+                selectModel.mutate(
+                  { reasoning: { ref: chat.ref, level: ReasoningChoiceSchema.parse(value) } },
+                  { onSuccess: saved },
+                )
+              }
+            />
+          )}
           {features.data.map((setting) => (
             <FeatureRow
               key={setting.feature}

@@ -21,8 +21,8 @@ export interface SkillRoutesOptions {
 /** The signed-in account's skills: listed, uploaded, turned on or off, removed. */
 export function createSkillRoutes({ skillService, requirePermissions }: SkillRoutesOptions) {
   return new Hono()
-    .get(ARTEMIS_API_PATHS.skills, requirePermissions(), (context) =>
-      context.json(skillService.list(context.get('current').account.id) satisfies Skill[]),
+    .get(ARTEMIS_API_PATHS.skills, requirePermissions(), async (context) =>
+      context.json((await skillService.list(context.get('current').account.id)) satisfies Skill[]),
     )
     .post(
       ARTEMIS_API_PATHS.skills,
@@ -43,8 +43,8 @@ export function createSkillRoutes({ skillService, requirePermissions }: SkillRou
       requirePermissions(),
       validate('param', SkillParamsSchema),
       validate('json', SkillUpdateSchema),
-      (context) => {
-        const skill = skillService.setEnabled(
+      async (context) => {
+        const skill = await skillService.setEnabled(
           context.get('current').account.id,
           context.req.valid('param').skillId,
           context.req.valid('json').enabled,

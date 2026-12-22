@@ -56,7 +56,13 @@ export function uiPartsOf(parts: readonly AssistantPart[]): ArtemisUIMessagePart
       return [
         {
           type: 'data-steer',
-          data: { text: part.text, fileIds: part.fileIds, entities: part.entities, at: part.at },
+          data: {
+            id: part.id,
+            text: part.text,
+            fileIds: part.fileIds,
+            entities: part.entities,
+            at: part.at,
+          },
         },
       ];
     }

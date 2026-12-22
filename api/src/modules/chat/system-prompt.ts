@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { MEMORY_FOLDER, VISUAL_LANGUAGES } from '@ismou-workspace/artemis-contracts';
-import { UPLOADS_FOLDER } from '../sandbox/sandbox.service';
+import {
+  ATTACHMENTS_FOLDER,
+  MAX_SKILL_DESCRIPTION_LENGTH,
+  MEMORY_FOLDER,
+  SKILLS_FOLDER,
+  VISUAL_LANGUAGES,
+} from '@ismou-workspace/artemis-contracts';
 
 /**
  * The prompts are Markdown with placeholders, in `prompts/`: the build copies the folder next to
@@ -10,7 +15,12 @@ const BASE_SYSTEM = readFileSync(new URL('./prompts/base-system.md', import.meta
 const prompt = (name: string) =>
   readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), 'utf8');
 const WEB = prompt('web');
+const MAIN_CHAT = prompt('main-chat');
+const SIDE_CHAT = prompt('side-chat');
+const ATTACHMENTS = prompt('attachments');
 const SANDBOX = prompt('sandbox');
+const MEMORY = prompt('memory');
+const SKILLS = prompt('skills');
 const VISUALS = prompt('visuals');
 const IMAGE_GENERATION = prompt('image-generation');
 
@@ -26,8 +36,10 @@ export interface SystemPromptOptions {
   provider: string;
   /** Whether it searches the web and reads pages. */
   web: boolean;
-  /** Whether the person has a computer (Dormice): its tools, and the memory kept on it. */
+  /** Whether the person has a computer (Dormice): its tools, and the memory and skills kept on it. */
   sandbox: boolean;
+  /** Whether it is the person's main chat, or a side one. */
+  main: boolean;
 }
 
 /**
@@ -53,12 +65,15 @@ export function systemPromptFor({
   provider,
   web,
   sandbox,
+  main,
 }: SystemPromptOptions): string {
   const values = {
     model,
     provider,
-    uploads: UPLOADS_FOLDER,
+    attachments: ATTACHMENTS_FOLDER,
     'memory.folder': MEMORY_FOLDER,
+    'skills.folder': SKILLS_FOLDER,
+    'skills.description': String(MAX_SKILL_DESCRIPTION_LENGTH),
     'conversation.secret': secret,
     'visual.images': VISUAL_LANGUAGES.images,
     'visual.products': VISUAL_LANGUAGES.products,
@@ -68,8 +83,10 @@ export function systemPromptFor({
   };
   const modules = [
     BASE_SYSTEM,
+    main ? MAIN_CHAT : SIDE_CHAT,
     ...(web ? [WEB] : []),
-    ...(sandbox ? [SANDBOX] : []),
+    // Without a computer there is neither memory nor skills: nothing speaks of them.
+    ...(sandbox ? [SANDBOX, MEMORY, SKILLS] : [ATTACHMENTS]),
     ...(visuals ? [VISUALS] : []),
     ...(images ? [IMAGE_GENERATION] : []),
   ];

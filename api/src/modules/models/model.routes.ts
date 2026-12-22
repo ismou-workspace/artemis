@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import type { ModelCatalog } from './model-catalog';
 
 export interface ModelRoutesOptions {
-  models: Pick<ModelCatalog, 'settings' | 'select'>;
+  models: Pick<ModelCatalog, 'settings' | 'select' | 'selectReasoning'>;
   /** Administrators of the platform's apps only. */
   requireAdministrator: Platform['requireAdministrator'];
 }
@@ -25,9 +25,11 @@ export function createModelRoutes({ models, requireAdministrator }: ModelRoutesO
       ARTEMIS_API_PATHS.models,
       requireAdministrator,
       validate('json', ModelSelectionInputSchema),
-      async (context) =>
-        context.json(
-          (await models.select('chat', context.req.valid('json').chat)) satisfies ModelSettings,
-        ),
+      async (context) => {
+        const { chat, reasoning } = context.req.valid('json');
+        if (chat !== undefined) await models.select('chat', chat);
+        if (reasoning) await models.selectReasoning(reasoning.ref, reasoning.level);
+        return context.json((await models.settings()) satisfies ModelSettings);
+      },
     );
 }

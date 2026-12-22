@@ -17,12 +17,17 @@ export interface PendingAttachment {
   key: string;
   name: string;
   contentType: string;
-  status: 'uploading' | 'ready' | 'tooLarge' | 'failed';
+  /** `unsupported`: a file the assistant can't read, and there is no computer to open it on. */
+  status: 'uploading' | 'ready' | 'tooLarge' | 'unsupported' | 'failed';
   /** Once uploaded. */
   file?: ConversationFile;
   /** Why the upload failed, as the server said. */
   error?: string;
 }
+
+/** The server refused the file's type (415). */
+const isUnsupported = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'status' in error && error.status === 415;
 
 /**
  * The files attached to the message being written, each uploaded as soon as it is picked. The
@@ -57,7 +62,7 @@ export function useAttachments() {
         (uploaded) => update(attachment.key, { status: 'ready', file: uploaded }),
         (error: unknown) =>
           update(attachment.key, {
-            status: 'failed',
+            status: isUnsupported(error) ? 'unsupported' : 'failed',
             error: error instanceof Error ? error.message : undefined,
           }),
       );

@@ -95,6 +95,7 @@ describe('the steps of an answer', () => {
             kind: 'steer',
             start: 2,
             data: {
+              id: 'steer-1',
               text: 'And the roses',
               fileIds: [],
               entities: [],

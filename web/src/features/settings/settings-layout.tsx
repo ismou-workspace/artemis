@@ -23,14 +23,14 @@ function SettingsTab({ to, children }: { to: string; children: ReactNode }) {
 export function SettingsLayout() {
   const t = useMessages().settings;
   const { administrator } = useAppSession();
-  // Memory lives on the person's computer: without computers, there is none.
-  const remembers = useCapabilities().data?.sandbox ?? false;
+  // Memory and skills live on the person's computer: without computers, there are none.
+  const computer = useCapabilities().data?.sandbox ?? false;
   // The tabs in their order: a tab to the right of the one shown enters from the right, one to its
   // left from the left. The tab bar itself stays still.
   const order = [
     ARTEMIS_WEB_PATHS.memorySettings,
     ARTEMIS_WEB_PATHS.skillsSettings,
-    ARTEMIS_WEB_PATHS.conversationsSettings,
+    ARTEMIS_WEB_PATHS.dangerSettings,
     ARTEMIS_WEB_PATHS.adminSettings,
   ];
   const { pathname } = useLocation();
@@ -47,13 +47,13 @@ export function SettingsLayout() {
         <Stack gap="lg">
           <PageHeader title={t.title} description={t.description} />
           <TabNav label={t.title}>
-            {remembers && (
-              <SettingsTab to={ARTEMIS_WEB_PATHS.memorySettings}>{t.tabs.memory}</SettingsTab>
+            {computer && (
+              <>
+                <SettingsTab to={ARTEMIS_WEB_PATHS.memorySettings}>{t.tabs.memory}</SettingsTab>
+                <SettingsTab to={ARTEMIS_WEB_PATHS.skillsSettings}>{t.tabs.skills}</SettingsTab>
+              </>
             )}
-            <SettingsTab to={ARTEMIS_WEB_PATHS.skillsSettings}>{t.tabs.skills}</SettingsTab>
-            <SettingsTab to={ARTEMIS_WEB_PATHS.conversationsSettings}>
-              {t.tabs.conversations}
-            </SettingsTab>
+            <SettingsTab to={ARTEMIS_WEB_PATHS.dangerSettings}>{t.tabs.danger}</SettingsTab>
             {administrator && (
               <SettingsTab to={ARTEMIS_WEB_PATHS.adminSettings}>
                 {t.tabs.administration}

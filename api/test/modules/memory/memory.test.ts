@@ -57,7 +57,7 @@ describe('memory', () => {
     expect(test.dormice.textOf(ADA.id, NOTES)).toBe('Likes engines.');
     expect(test.dormice.textOf(ADA.id, MEMORY_PERSONA_PATH)).toBe(DEFAULT_PERSONA);
     expect(latestTexts(test, 0)).toContain(
-      `<memory_profile path="${MEMORY_PROFILE_PATH}" revision="1" others="">\nNo profile yet.\n</memory_profile>`,
+      `<memory_profile path="${MEMORY_PROFILE_PATH}" revision="1">\nNo profile yet.\n</memory_profile>`,
     );
 
     test.dormice.filesOf(ADA.id).set(MEMORY_PROFILE_PATH, Buffer.from('A mathematician.'));
@@ -68,7 +68,11 @@ describe('memory', () => {
       started.conversationId,
     );
     expect(latestTexts(test, next)).toContain(
-      `<memory_profile path="${MEMORY_PROFILE_PATH}" revision="2" others="${NOTES}">\n+ A mathematician.\n</memory_profile>`,
+      `<memory_profile path="${MEMORY_PROFILE_PATH}" revision="2">\n+ A mathematician.\n</memory_profile>`,
+    );
+    // The file the model wrote is listed from the next message on.
+    expect(latestTexts(test, next)).toContain(
+      `<memory_files revision="2">\n${NOTES}\n</memory_files>`,
     );
   });
 

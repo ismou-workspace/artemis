@@ -3,6 +3,7 @@ import type {
   ModelPrice,
   ModelProviderId,
   ModelRole,
+  ReasoningLevel,
 } from '@ismou-workspace/artemis-contracts';
 import type { LanguageModel, streamText, ToolSet } from 'ai';
 import type { ChatTool } from '../chat/chat-tools';
@@ -15,6 +16,8 @@ export interface KnownModel {
   id: string;
   name: string;
   role: ModelRole;
+  /** The reasoning levels its API takes, lowest first. */
+  reasoningLevels: readonly ReasoningLevel[];
   /** List prices in US dollars, for a provider whose own list gives none; `null` when none is on record. */
   price: Omit<ModelPrice, 'asOf' | 'currency'> | null;
   /** When the price was written down. */
@@ -26,6 +29,7 @@ export interface ModelInfo {
   id: string;
   name: string;
   role: ModelRole;
+  reasoningLevels: readonly ReasoningLevel[];
   price: ModelPrice | null;
 }
 
@@ -71,11 +75,25 @@ export abstract class ModelProvider {
   }
 
   /**
-   * What a request says of its reasoning, in the provider's terms. By default the AI SDK's own
+   * What a request says of its reasoning, in the provider's terms (`level` is one of the model's
+   * `reasoningLevels`, or `none` for a short task such as a title). By default the AI SDK's own
    * `reasoning` setting, which it maps for each provider; one that needs more overrides it.
    */
-  thinking(level: Thinking): { reasoning?: Thinking; providerOptions?: ProviderOptions } {
-    return { reasoning: level };
+  thinking(
+    level: ReasoningLevel,
+    _modelId: string,
+  ): { reasoning?: 'none'; providerOptions?: ProviderOptions } {
+    return level === 'none' ? { reasoning: 'none' } : { providerOptions: this.effort(level) };
+  }
+
+  /** The options asking for `level` by name, for a provider the default fits. */
+  protected effort(level: ReasoningLevel): ProviderOptions {
+    return { [this.id]: { reasoningEffort: level } };
+  }
+
+  /** The reasoning levels of a model; none for one Artemis doesn't know. */
+  reasoningLevelsOf(modelId: string): readonly ReasoningLevel[] {
+    return this.known.find((model) => model.id === modelId)?.reasoningLevels ?? [];
   }
 
   /** The web tools the provider runs itself; none for one that has none (Melious's serve then). */
@@ -182,6 +200,3 @@ export abstract class ModelProvider {
 
 /** How long a provider's list of models is kept. */
 const LIST_TTL_MS = 5 * 60 * 1000;
-
-/** How much a model reasons before it writes. */
-export type Thinking = 'high' | 'none';

@@ -10,6 +10,7 @@ const options = {
   sandbox: true,
   model: 'GLM 5.3 Flash',
   provider: 'Melious',
+  main: true,
 };
 
 describe('systemPromptFor', () => {
@@ -29,6 +30,21 @@ describe('systemPromptFor', () => {
     expect(bare).not.toContain('## Memory');
   });
 
+  it('teaches memory and skills with a computer only, attachments by their content without', () => {
+    const computer = systemPromptFor(options);
+    expect(computer).toContain('# Skills');
+    expect(computer).not.toContain('There is no computer');
+    const bare = systemPromptFor({ ...options, sandbox: false });
+    expect(bare).not.toContain('# Skills');
+    expect(bare).toContain('There is no computer');
+  });
+
+  it('says whether the chat is the main one or a side one', () => {
+    expect(systemPromptFor(options)).toContain('main chat');
+    expect(systemPromptFor({ ...options, main: false })).toContain('side chat');
+    expect(systemPromptFor({ ...options, main: false })).not.toBe(systemPromptFor(options));
+  });
+
   it('adds the visuals module only when pictures and products are set up', () => {
     expect(systemPromptFor(options)).toContain('# Visuals');
     expect(systemPromptFor({ ...options, visuals: false })).not.toContain('# Visuals');
@@ -43,6 +59,6 @@ describe('systemPromptFor', () => {
   });
 
   it('leaves the persona out of the system prompt: it is written in the system context', () => {
-    expect(systemPromptFor(options)).not.toContain('<persona');
+    expect(systemPromptFor(options)).not.toContain('<persona path=');
   });
 });

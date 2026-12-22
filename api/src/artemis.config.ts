@@ -35,6 +35,7 @@ const ArtemisEnvironmentSchema = z.object({
   BRAVE_API_KEY: optionalText(),
   OPENAI_API_KEY: optionalText(),
   EXA_API_KEY: optionalText(),
+  TYPESAFE_API_KEY: optionalText(),
   ANTHROPIC_API_KEY: optionalText(),
   /** The Dormice gateway (or daemon) giving each account its sandbox, and its token. */
   DORMICE_ENDPOINT: optionalText(),
@@ -62,6 +63,7 @@ export function loadArtemisConfig(environment = process.env) {
       mistral: { key: variables.MISTRAL_API_KEY },
       brave: { key: variables.BRAVE_API_KEY },
       exa: { key: variables.EXA_API_KEY },
+      typesafe: { key: variables.TYPESAFE_API_KEY },
       openai: { key: variables.OPENAI_API_KEY },
       anthropic: { key: variables.ANTHROPIC_API_KEY },
       dormice: { key: variables.DORMICE_API_TOKEN, url: variables.DORMICE_ENDPOINT },

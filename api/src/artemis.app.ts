@@ -26,6 +26,8 @@ import { createConversationRepository } from './modules/conversations/conversati
 import { createConversationRoutes } from './modules/conversations/conversation.routes';
 import { createConversationService } from './modules/conversations/conversation.service';
 import { createMessageRepository } from './modules/conversations/message.repository';
+import { createRawMessageRoutes } from './modules/developer/raw-message.routes';
+import { createRawMessageService } from './modules/developer/raw-message.service';
 import { createDictationRoutes } from './modules/dictation/dictation.routes';
 import { createDictationService } from './modules/dictation/dictation.service';
 import { createEntityGateway } from './modules/entities/entity.gateway';
@@ -43,6 +45,8 @@ import { AnthropicProvider } from './modules/models/providers/anthropic.provider
 import { MeliousProvider } from './modules/models/providers/melious.provider';
 import { MistralProvider } from './modules/models/providers/mistral.provider';
 import { OpenAiProvider } from './modules/models/providers/openai.provider';
+import { createReasoningRouter } from './modules/models/reasoning-router';
+import { createTypeSafeGateway } from './modules/models/typesafe.gateway';
 import { createOpenAiGateway } from './modules/openai/openai.gateway';
 import { createAccountPreferenceRepository } from './modules/preferences/account-preference.repository';
 import { createPreferencesRoutes } from './modules/preferences/preferences.routes';
@@ -55,7 +59,6 @@ import { createSearchService } from './modules/search/search.service';
 import { createServiceKeyRepository } from './modules/settings/service-key.repository';
 import { createServiceSettingsRoutes } from './modules/settings/service-settings.routes';
 import { createServiceSettingsService } from './modules/settings/service-settings.service';
-import { createSkillRepository } from './modules/skills/skill.repository';
 import { createSkillRoutes } from './modules/skills/skill.routes';
 import { createSkillService } from './modules/skills/skill.service';
 import { createVisualsRoutes } from './modules/visuals/visuals.routes';
@@ -89,6 +92,8 @@ export interface ArtemisAppOptions {
   braveFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to Exa (tests). */
   exaFetch?: typeof globalThis.fetch;
+  /** Outbound HTTP to TypeSafe AI (tests). */
+  typesafeFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to Anthropic (tests). */
   anthropicFetch?: typeof globalThis.fetch;
   /** Outbound HTTP to Dormice (tests). */
@@ -136,6 +141,7 @@ export function createArtemisApp({
   mistralFetch,
   braveFetch,
   exaFetch,
+  typesafeFetch,
   openaiFetch,
   anthropicFetch,
   dormiceFetch,
@@ -170,8 +176,8 @@ export function createArtemisApp({
       await conversationService.deleteOwnedBy(accountId);
       await fileService.deleteOwnedBy(accountId);
       preferencesService.forget(accountId);
+      // Their memory and skills go with their computer.
       await sandboxService.destroy(accountId);
-      await skillService.deleteOwnedBy(accountId);
     },
   });
 
@@ -186,16 +192,20 @@ export function createArtemisApp({
     selections,
   });
   const engine = createLanguageEngine({ models });
+  const reasoning = createReasoningRouter({
+    models,
+    settings: settingsService,
+    typesafe: createTypeSafeGateway({ fetch: typesafeFetch }),
+    logger: log,
+  });
   const tasks = createModelTasks({ engine });
   const meliousGateway = createMeliousGateway({ fetch: meliousFetch });
   const openai = createOpenAiGateway({ fetch: openaiFetch });
-  const skillService = createSkillService({
-    skills: createSkillRepository(database),
-  });
   const sandboxService = createSandboxService({
     dormice: createDormiceGateway({ fetch: dormiceFetch }),
     settings: settingsService,
   });
+  const skillService = createSkillService({ sandbox: sandboxService, logger: log });
   const braveGateway = createBraveGateway({ fetch: braveFetch });
   const braveKeys = createBraveKeys({ settings: settingsService, logger: log });
   const publicWeb = createPublicWebGateway({ fetch: webFetch });
@@ -234,6 +244,7 @@ export function createArtemisApp({
   const fileService = createConversationFileService({
     files: createConversationFileRepository(database),
     storage: storage ?? platform.storage,
+    sandbox: sandboxService,
     logger: log,
   });
   const compaction = createCompactionService({
@@ -263,6 +274,7 @@ export function createArtemisApp({
     skills: skillService,
     openai,
     engine,
+    reasoning,
     tasks,
     models,
     meliousGateway,
@@ -329,6 +341,17 @@ export function createArtemisApp({
       createCompactionRoutes({
         conversationService,
         compaction,
+        preferencesService,
+        requirePermissions: platform.requirePermissions,
+        requireAdministrator: platform.requireAdministrator,
+      }),
+      createRawMessageRoutes({
+        conversationService,
+        rawMessageService: createRawMessageService({
+          messages,
+          files: fileService,
+          settings: settingsService,
+        }),
         preferencesService,
         requirePermissions: platform.requirePermissions,
         requireAdministrator: platform.requireAdministrator,

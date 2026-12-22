@@ -64,6 +64,11 @@ export const en = {
     copyFullAnswer: 'Copy full answer',
     regenerate: 'Regenerate',
     seeSteps: 'See steps',
+    seeRaw: 'See raw message',
+    rawTitle: 'Raw message',
+    rawFailed: 'The raw message could not be loaded',
+    attachmentUnsupported: (name: string) =>
+      `Artemis can’t read “${name}”: without a computer, only images, PDFs and short text files can be attached.`,
     stepsTitle: 'Steps',
     /** Developer mode: the compacted spans of a conversation, between the messages they cover. */
     compaction: {
@@ -168,7 +173,8 @@ export const en = {
     /** A message sent while an answer is written: shown until the answer takes it in. */
     /** Under the message just sent, once Artemis got it. */
     seen: 'Seen',
-    steerPending: 'Sent to Artemis, taken into account at its next step',
+    steerPending: 'Waiting for the current step to end',
+    steerFiles: (count: number) => (count === 1 ? '1 file' : `${count} files`),
     tools: TOOL_STEP_MESSAGES.en,
     /** A change the person confirms before it is made. */
     confirmation: {
@@ -208,7 +214,7 @@ export const en = {
     tabs: {
       memory: 'Memory',
       skills: 'Skills',
-      conversations: 'Conversations',
+      danger: 'Danger zone',
       administration: 'Administration',
     },
     memory: {
@@ -230,7 +236,7 @@ export const en = {
     skills: {
       title: 'Skills',
       description:
-        'Instructions, scripts and resources Artemis uses for specific tasks, each in a folder with a SKILL.md file.',
+        'Instructions, scripts and resources Artemis uses for specific tasks, each in a folder of its computer with a SKILL.md file. It can write some too.',
       add: 'Add a skill',
       addHint:
         'A .zip of the skill’s folder, or just its SKILL.md. A skill with the same name as an existing one replaces it.',
@@ -294,6 +300,7 @@ export const en = {
         brave: 'Brave Search',
         openai: 'OpenAI',
         exa: 'Exa',
+        typesafe: 'TypeSafe AI',
         anthropic: 'Anthropic',
         dormice: 'Dormice',
       } satisfies Record<Service, string>,
@@ -305,6 +312,7 @@ export const en = {
         openai:
           'Artemis stops drawing pictures and writing live dictation, and conversations that use an OpenAI model stop answering.',
         exa: 'Artemis stops searching the web with Exa.',
+        typesafe: 'The reasoning effort is no longer chosen automatically.',
         anthropic: 'Conversations that use a Claude model stop answering until it is set again.',
         dormice:
           'Computers stop working, and memory with them. The sandboxes stay on the Dormice server.',
@@ -316,6 +324,8 @@ export const en = {
           'Up to three keys are used in turn: the credit error comes only when all of them are spent.',
         openai: 'Its API key, from your OpenAI account.',
         exa: 'Its API key, from your Exa account.',
+        typesafe:
+          'Its API key, from the TypeSafe AI console. Its decision model, Jev, can then choose the reasoning effort for each message.',
         anthropic: 'Its API key, from your Claude Console account.',
         dormice: 'The address of your Dormice server and its API token.',
       } satisfies Record<Service, string>,
@@ -350,23 +360,34 @@ export const en = {
       builtin: 'Built into the model',
       saved: 'Choice saved',
       saveFailed: 'The choice could not be saved',
+      levels: {
+        none: 'None',
+        low: 'Low',
+        medium: 'Medium',
+        high: 'High',
+        xhigh: 'Very high',
+        max: 'Maximum',
+        auto: 'Auto - Jev - Typesafe AI',
+      },
       names: {
         chat: 'Answers',
+        reasoning: 'Reasoning',
         dictation: 'Dictation',
         images: 'Image generation',
         visuals: 'Pictures and products',
         webSearch: 'Web search',
         sandbox: 'Computer and memory',
-      } satisfies Record<'chat' | Feature, string>,
+      } satisfies Record<'chat' | 'reasoning' | Feature, string>,
       descriptions: {
         chat: 'The model of new conversations. A conversation keeps the one it started with.',
+        reasoning: 'How hard the model thinks before answering, kept for each model.',
         dictation: 'OpenAI writes as you speak; Melious once you are done.',
         images: 'Pictures drawn and edited.',
         visuals: 'Pictures and products found on the web.',
         webSearch:
           'Searching and reading the web. Built in: the model’s own, when it has one; else Brave or Exa.',
         sandbox: 'A permanent sandbox per person, and the memory kept in it.',
-      } satisfies Record<'chat' | Feature, string>,
+      } satisfies Record<'chat' | 'reasoning' | Feature, string>,
       price: (price: { currency: string; input: number; output: number }) =>
         `${price.input} / ${price.output} ${price.currency} per million tokens (in / out)`,
     },

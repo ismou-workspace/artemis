@@ -57,6 +57,11 @@ export const ARTEMIS_API_PATHS = {
    * its compacted spans), for an administrator with developer mode on (403 otherwise).
    */
   compaction: '/api/conversations/:conversationId/compaction',
+  /**
+   * GET → `RawMessage`: a person's message (or a steer) as the model is given it, tags included,
+   * for an administrator with developer mode on (403 otherwise).
+   */
+  rawMessage: '/api/conversations/:conversationId/messages/:messageId/raw',
   /** POST multipart (`file`) → `ConversationFile`: a file to attach to the next message. */
   files: '/api/files',
   /** GET → the file's content: an attachment, or a file the assistant made. */
@@ -415,7 +420,12 @@ export const TurnInputSchema = z.discriminatedUnion('kind', [
    * person's message, without a new message (see `data-steer`). Same content as a message.
    */
   z
-    .object({ kind: z.literal('steer'), ...SentContentShape })
+    .object({
+      kind: z.literal('steer'),
+      /** The client's name for it: its `data-queued` and `data-steer` parts carry it. */
+      id: z.uuid().optional(),
+      ...SentContentShape,
+    })
     .refine(hasSomethingToSend, SOMETHING_TO_SEND),
   z.object({
     kind: z.literal('retry'),
@@ -516,6 +526,11 @@ export const CompactionStatusSchema = z.enum(['idle', 'compacting', 'paused']);
 
 export type CompactionStatus = z.infer<typeof CompactionStatusSchema>;
 
+/** A person's message as the model is given it, for developer mode. */
+export const RawMessageSchema = z.object({ content: z.string() });
+
+export type RawMessage = z.infer<typeof RawMessageSchema>;
+
 /** The compaction of a conversation's version shown, for developer mode. */
 export const ConversationCompactionSchema = z.object({
   status: CompactionStatusSchema,
@@ -527,6 +542,15 @@ export type ConversationCompaction = z.infer<typeof ConversationCompactionSchema
 
 /** The home folder of an account's sandbox: relative paths start there. */
 export const SANDBOX_HOME = '/home/user';
+
+/**
+ * The folder of the sandbox the files people attach are copied to, each in a folder of its own:
+ * `attachments/<file id>/<name>`.
+ */
+export const ATTACHMENTS_FOLDER = `${SANDBOX_HOME}/attachments`;
+
+/** The folder of the sandbox holding the account's skills: a folder each, with its `SKILL.md`. */
+export const SKILLS_FOLDER = `${SANDBOX_HOME}/skills`;
 
 /** The folder of the sandbox holding the assistant's memory of the account. */
 export const MEMORY_FOLDER = `${SANDBOX_HOME}/memory`;
@@ -583,6 +607,7 @@ export const SERVICES = [
   'openai',
   'anthropic',
   'dormice',
+  'typesafe',
 ] as const;
 
 export const ServiceSchema = z.enum(SERVICES);
@@ -604,6 +629,7 @@ export const SERVICE_KEY_LIMITS: Record<Service, number> = {
   openai: 1,
   anthropic: 1,
   dormice: 1,
+  typesafe: 1,
 };
 
 /** The services an administrator hosts: they are reached at an address set with their key. */
@@ -697,10 +723,14 @@ export const FEATURES = Object.keys(FEATURE_PROVIDERS) as [Feature, ...Feature[]
 export const FeatureSchema = z.enum(FEATURES);
 
 /** Everything a service can do for Artemis: what its provider is offered for. */
-export function featuresOf(service: Service): ('chat' | Feature)[] {
+export function featuresOf(service: Service): ('chat' | 'reasoning' | Feature)[] {
   const chat = (MODEL_PROVIDERS as readonly Service[]).includes(service) ? (['chat'] as const) : [];
+  const router = (REASONING_ROUTERS as readonly Service[]).includes(service)
+    ? (['reasoning'] as const)
+    : [];
   return [
     ...chat,
+    ...router,
     ...FEATURES.filter((feature) => {
       const providers: readonly FeatureProvider[] = FEATURE_PROVIDERS[feature];
       return (
@@ -725,6 +755,9 @@ export const FeatureInputSchema = z.object({ provider: FeatureProviderSchema });
 
 export type FeatureInput = z.infer<typeof FeatureInputSchema>;
 
+/** The services that pick how hard a model reasons, message by message. */
+export const REASONING_ROUTERS = ['typesafe'] as const satisfies readonly Service[];
+
 /** What a model does for Artemis. */
 export const MODEL_ROLES = ['chat'] as const;
 
@@ -745,10 +778,27 @@ export type ModelPrice = z.infer<typeof ModelPriceSchema>;
  * A model an administrator can choose, named `provider:id` (`ref`). Conversations keep their ref;
  * one without a provider (`glm-5.3-flash`, from before there were several) is Melious's.
  */
+/** How hard a model reasons before answering, from not at all to as much as it can. */
+export const REASONING_LEVELS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+export type ReasoningLevel = (typeof REASONING_LEVELS)[number];
+
+/** How many of a model's levels are offered: its lowest ones. */
+export const OFFERED_REASONING_LEVELS = 3;
+
+/** A level, or `auto`: a decision model picks one for each message (`REASONING_ROUTERS`). */
+export const ReasoningChoiceSchema = z.enum([...REASONING_LEVELS, 'auto']);
+
+export type ReasoningChoice = z.infer<typeof ReasoningChoiceSchema>;
+
 export const ModelOptionSchema = z.object({
   ref: z.string(),
   provider: z.enum(MODEL_PROVIDERS),
   name: z.string(),
+  /** What can be chosen for it: its lowest levels, then `auto` while a decision model is set. */
+  reasoningChoices: z.array(ReasoningChoiceSchema),
+  /** How hard it reasons before answering: the choice made for it. */
+  reasoning: ReasoningChoiceSchema,
   role: z.enum(MODEL_ROLES),
   /** `null` when the provider publishes none and Artemis has none on record. */
   price: ModelPriceSchema.nullable(),
@@ -764,7 +814,19 @@ export const ModelSettingsSchema = z.object({
 
 export type ModelSettings = z.infer<typeof ModelSettingsSchema>;
 
-export const ModelSelectionInputSchema = z.object({ chat: z.string().min(1).max(200) });
+export const ModelSelectionInputSchema = z
+  .object({
+    /** The model new conversations get. */
+    chat: z.string().min(1).max(200).optional(),
+    /** How hard one model reasons, for every conversation it answers. */
+    reasoning: z
+      .object({ ref: z.string().min(1).max(200), level: ReasoningChoiceSchema })
+      .optional(),
+  })
+  .refine(
+    (input) => input.chat !== undefined || input.reasoning !== undefined,
+    'Nothing to change.',
+  );
 
 export type ModelSelectionInput = z.infer<typeof ModelSelectionInputSchema>;
 

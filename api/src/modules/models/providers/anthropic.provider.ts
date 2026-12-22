@@ -1,9 +1,9 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
-import { TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
+import { type ReasoningLevel, TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
 import type { ToolSet } from 'ai';
 import type { ChatTool } from '../../chat/chat-tools';
 import { providerTool } from '../../chat/provider-tool';
-import { type KnownModel, ModelProvider, type Thinking } from '../model-provider';
+import { type KnownModel, ModelProvider } from '../model-provider';
 import { claudeResult } from '../web-blocks';
 
 const API_URL = 'https://api.anthropic.com/v1';
@@ -12,6 +12,11 @@ const API_VERSION = '2023-06-01';
 
 /** The most searches, and the most pages read, in one request. */
 const MAX_WEB_USES = 8;
+
+const EFFORTS: readonly ReasoningLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/** The one Claude whose thinking can be turned off. */
+const HAIKU = 'claude-haiku-5-5';
 
 /** Claude always thinks a little: a short answer asked of it needs the room for that too. */
 const MIN_COMPLETION_TOKENS = 4_000;
@@ -26,6 +31,7 @@ export class AnthropicProvider extends ModelProvider {
   protected readonly known: readonly KnownModel[] = [
     {
       id: 'claude-opus-5-5',
+      reasoningLevels: EFFORTS,
       name: 'Claude Opus 5.5',
       role: 'chat',
       price: { input: 4, output: 20, cachedInput: 0.2 },
@@ -33,13 +39,15 @@ export class AnthropicProvider extends ModelProvider {
     },
     {
       id: 'claude-sonnet-5-5',
+      reasoningLevels: EFFORTS,
       name: 'Claude Sonnet 5.5',
       role: 'chat',
       price: { input: 2, output: 10, cachedInput: 0.1 },
       pricedOn: '2026-11-03',
     },
     {
-      id: 'claude-haiku-5-5',
+      id: HAIKU,
+      reasoningLevels: ['none', ...EFFORTS],
       name: 'Claude Haiku 5.5',
       role: 'chat',
       price: { input: 0.1, output: 0.5, cachedInput: null },
@@ -47,6 +55,7 @@ export class AnthropicProvider extends ModelProvider {
     },
     {
       id: 'claude-fable-5-2',
+      reasoningLevels: EFFORTS,
       name: 'Claude Fable 5.2',
       role: 'chat',
       price: { input: 8, output: 40, cachedInput: 0.2 },
@@ -68,12 +77,14 @@ export class AnthropicProvider extends ModelProvider {
    * is dropped by the API rather than refused; a request its safeguards decline goes to the model
    * Anthropic chooses.
    */
-  override thinking(level: Thinking) {
+  override thinking(level: ReasoningLevel, modelId: string) {
     return {
       providerOptions: {
         anthropic:
           level === 'none'
-            ? { effort: 'low' }
+            ? modelId === HAIKU
+              ? { thinking: { type: 'disabled' }, cacheControl: { type: 'ephemeral' } }
+              : { effort: 'low' }
             : {
                 thinking: {
                   type: 'adaptive',

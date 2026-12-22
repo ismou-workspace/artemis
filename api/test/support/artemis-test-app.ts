@@ -368,6 +368,8 @@ interface MistralBody {
 }
 
 export interface ArtemisTestOptions {
+  /** What TypeSafe AI's decision model answers. */
+  typesafe?: { choice?: string; status?: number };
   /** The services the environment names the keys of, set from the start. */
   services?: {
     melious?: boolean;
@@ -415,7 +417,10 @@ export async function readChunks(
   }
 }
 
-export function createArtemisTest({ services = { melious: true } }: ArtemisTestOptions = {}) {
+export function createArtemisTest({
+  services = { melious: true },
+  typesafe: decision = {},
+}: ArtemisTestOptions = {}) {
   const { database } = openArtemisDatabase({
     databasePath: IN_MEMORY_DATABASE,
     migrationsFolder: resolve(import.meta.dirname, '../../drizzle'),
@@ -521,6 +526,15 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
   };
 
   /** Mistral: it answers every request with `reply`, and keeps what it was sent. */
+  /** TypeSafe AI: the decision asked for, then its choice. */
+  const typesafe = {
+    requests: [] as unknown[],
+    fetch: (async (_input, init) => {
+      typesafe.requests.push(JSON.parse(String(init?.body)));
+      const { choice = 'low', status = 200 } = decision;
+      return Response.json({ answers: { reasoning: { type: 'choice', choice } } }, { status });
+    }) as typeof globalThis.fetch,
+  };
   const mistral = {
     reply: 'Bonjour.',
     requests: [] as { url: string; authorization: string | null; body: MistralBody }[],
@@ -591,6 +605,7 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
     webFetch: web.fetch,
     anthropicFetch: melious.fetch,
     exaFetch: exa.fetch,
+    typesafeFetch: typesafe.fetch,
     dormiceFetch: dormice.fetch,
   });
 
@@ -705,6 +720,7 @@ export function createArtemisTest({ services = { melious: true } }: ArtemisTestO
     openai,
     web,
     exa,
+    typesafe,
     dormice: dormice.state,
     storage: memory.files,
     signedIn,

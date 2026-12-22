@@ -15,7 +15,6 @@ import {
 import {
   AttachmentChip,
   Caption,
-  ChatBubble,
   ChatMessage,
   ChatReply,
   ChatTyping,
@@ -34,6 +33,7 @@ import { ChangeConfirmation } from './change-confirmation';
 import { MessageMenu } from './message-menu';
 import { versionChoicesAction } from './message-versions';
 import { sameEntries } from './same-entries';
+import { SteerBubble } from './steer-bubble';
 
 /** Each bubble after the first of an answer that is written eases in a beat later. */
 const STAGGER_MS = 120;
@@ -228,7 +228,14 @@ export function AssistantMessageView({
       <ChatMessage author="assistant" data-message-id={message.id} highlighted={focused}>
         {shown.map((item, index) => {
           if (item.kind === 'steer') {
-            return <ChatBubble key={item.key}>{item.text}</ChatBubble>;
+            return (
+              <SteerBubble
+                key={item.key}
+                conversationId={conversationId}
+                steerId={item.id}
+                text={item.text}
+              />
+            );
           }
           const { bubble } = item;
           const variant =

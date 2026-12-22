@@ -24,7 +24,14 @@ export type AssistantPart =
   | (PartTimes & { kind: 'thinking'; text: string })
   | (PartTimes & { kind: 'text'; text: string; sources: Source[] })
   /** What the person sent while the answer went on (a steer), where it joined the answer. */
-  | { kind: 'steer'; text: string; fileIds: string[]; entities: MessageEntity[]; at: string }
+  | {
+      kind: 'steer';
+      id: string;
+      text: string;
+      fileIds: string[];
+      entities: MessageEntity[];
+      at: string;
+    }
   /** A file of the person's computer the text before links to. */
   | ({ kind: 'file' } & SharedFile)
   | (PartTimes & {
@@ -128,6 +135,7 @@ export function answerParts(content: AnswerContent, running: boolean): Assistant
     for (const steer of step.steers ?? []) {
       parts.push({
         kind: 'steer',
+        id: steer.id ?? steer.at,
         text: steer.text,
         fileIds: steer.fileIds,
         entities: steer.entities.map(entityOf),

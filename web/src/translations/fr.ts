@@ -57,6 +57,11 @@ export const fr: Translation<ArtemisMessages> = {
     copyFullAnswer: 'Copier la réponse entière',
     regenerate: 'Régénérer',
     seeSteps: 'Voir les étapes',
+    seeRaw: 'Voir le message brut',
+    rawTitle: 'Message brut',
+    rawFailed: 'Le message brut n’a pas pu être chargé',
+    attachmentUnsupported: (name: string) =>
+      `Artemis ne peut pas lire « ${name} » : sans ordinateur, seuls les images, les PDF et les textes courts peuvent être joints.`,
     stepsTitle: 'Étapes',
     /** Mode développeur : les blocs compactés d’une conversation, entre les messages qu’ils couvrent. */
     compaction: {
@@ -160,7 +165,8 @@ export const fr: Translation<ArtemisMessages> = {
     },
     /** Under the message just sent, once Artemis got it. */
     seen: 'Vu',
-    steerPending: 'Envoyé à Artemis, pris en compte à sa prochaine étape',
+    steerPending: 'En attente de la fin de l’étape en cours',
+    steerFiles: (count: number) => (count === 1 ? '1 fichier' : `${count} fichiers`),
     tools: TOOL_STEP_MESSAGES.fr,
     confirmation: {
       titles: {
@@ -198,7 +204,7 @@ export const fr: Translation<ArtemisMessages> = {
     tabs: {
       memory: 'Mémoire',
       skills: 'Compétences',
-      conversations: 'Conversations',
+      danger: 'Zone de danger',
       administration: 'Administration',
     },
     memory: {
@@ -221,7 +227,7 @@ export const fr: Translation<ArtemisMessages> = {
     skills: {
       title: 'Compétences',
       description:
-        'Des instructions, scripts et ressources qu’Artemis utilise pour certaines tâches, chacune dans un dossier contenant un fichier SKILL.md.',
+        'Des instructions, scripts et ressources qu’Artemis utilise pour certaines tâches, chacune dans un dossier de son ordinateur contenant un fichier SKILL.md. Il peut aussi en écrire lui-même.',
       add: 'Ajouter une compétence',
       addHint:
         'Un fichier .zip contenant le dossier de la compétence, ou simplement son SKILL.md. Une compétence portant le même nom qu’une existante la remplace.',
@@ -290,6 +296,7 @@ export const fr: Translation<ArtemisMessages> = {
         brave: 'Brave Search',
         openai: 'OpenAI',
         exa: 'Exa',
+        typesafe: 'TypeSafe AI',
         anthropic: 'Anthropic',
         dormice: 'Dormice',
       },
@@ -302,6 +309,7 @@ export const fr: Translation<ArtemisMessages> = {
         openai:
           'Artemis ne pourra plus générer d’images ni transcrire en direct, et les conversations qui utilisent un modèle OpenAI ne répondront plus.',
         exa: 'Artemis ne cherchera plus sur le web avec Exa.',
+        typesafe: 'Le niveau de raisonnement ne sera plus choisi automatiquement.',
         anthropic:
           'Les conversations qui utilisent un modèle Claude ne répondront plus tant qu’il n’aura pas été reconfiguré.',
         dormice:
@@ -314,6 +322,8 @@ export const fr: Translation<ArtemisMessages> = {
           'Jusqu’à trois clés sont utilisées à tour de rôle : l’erreur de crédit n’apparaît que lorsqu’elles sont toutes épuisées.',
         openai: 'Sa clé API, depuis votre compte OpenAI.',
         exa: 'Sa clé API, depuis votre compte Exa.',
+        typesafe:
+          'Sa clé API, depuis la console TypeSafe AI. Son modèle de décision, Jev, peut alors choisir le niveau de raisonnement à chaque message.',
         anthropic: 'Sa clé API, depuis votre compte Claude Console.',
         dormice: 'L’adresse de votre serveur Dormice et son jeton d’API.',
       },
@@ -348,8 +358,18 @@ export const fr: Translation<ArtemisMessages> = {
       builtin: 'Intégrée au modèle',
       saved: 'Choix enregistré',
       saveFailed: 'Le choix n’a pas pu être enregistré',
+      levels: {
+        none: 'Aucun',
+        low: 'Faible',
+        medium: 'Moyen',
+        high: 'Élevé',
+        xhigh: 'Très élevé',
+        max: 'Maximal',
+        auto: 'Auto - Jev - Typesafe AI',
+      },
       names: {
         chat: 'Réponses',
+        reasoning: 'Raisonnement',
         dictation: 'Dictée',
         images: 'Génération d’images',
         visuals: 'Images et produits',
@@ -358,6 +378,7 @@ export const fr: Translation<ArtemisMessages> = {
       },
       descriptions: {
         chat: 'Le modèle des nouvelles conversations. Une conversation garde celui avec lequel elle a commencé.',
+        reasoning: 'Combien le modèle réfléchit avant de répondre, retenu pour chaque modèle.',
         dictation: 'OpenAI écrit pendant que vous parlez ; Melious une fois que vous avez fini.',
         images: 'La génération et la retouche d’images.',
         visuals: 'Les images et produits trouvés sur le web.',

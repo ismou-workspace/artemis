@@ -97,9 +97,37 @@ describe("the person's computer", () => {
 
     await test.send(ada, { ...hello, fileIds: [file.id] });
 
-    const path = `/home/user/uploads/${file.id.slice(0, 8)}/data.csv`;
+    const path = `/home/user/attachments/${file.id}/data.csv`;
     expect(test.dormice.textOf(ADA.id, path)).toBe('a,b');
-    expect(JSON.stringify(test.melious.requests[0]?.messages)).toContain(`path=\\"${path}\\"`);
+    const sent = JSON.stringify(test.melious.requests[0]?.messages);
+    expect(sent).toContain(`path=\\"${path}\\"`);
+    // The path only: the model opens it on the computer.
+    expect(sent).not.toContain('a,b');
+  });
+
+  it('moves files larger than it takes at once, piece by piece', async () => {
+    const test = computers();
+    const ada = test.signedIn();
+    const large = new Uint8Array(20 * 1024 * 1024).fill(97);
+    const file = (await (
+      await test.upload(ada, new File([large], 'large.bin', { type: 'application/octet-stream' }))
+    ).json()) as { id: string };
+    test.dormice.filesOf(ADA.id).set('/home/user/back.bin', large);
+    test.melious.script.push({
+      blocks: [{ type: 'text', text: '[Back](sandbox:/home/user/back.bin)' }],
+    });
+
+    const { conversation } = await test.send(ada, { ...hello, fileIds: [file.id] });
+
+    const written = test.dormice.filesOf(ADA.id).get(`/home/user/attachments/${file.id}/large.bin`);
+    expect(written?.byteLength).toBe(large.byteLength);
+    expect(answerOf(conversation).parts.find((part) => part.type === 'data-file')).toMatchObject({
+      data: { file: { name: 'back.bin', size: large.byteLength } },
+    });
+    // The pieces are gone once the file is whole.
+    expect([...test.dormice.filesOf(ADA.id).keys()].some((path) => path.startsWith('/tmp/'))).toBe(
+      false,
+    );
   });
 
   it('keeps a copy of the files an answer links to, shown with it', async () => {
@@ -178,7 +206,11 @@ describe("the person's computer", () => {
 
     await test.send(ada, hello);
 
-    expect(test.dormice.filesOf(ADA.id).get('/home/user/uploads/budget.xlsx')).toHaveLength(4);
+    const [, content] =
+      [...test.dormice.filesOf(ADA.id)].find(([path]) =>
+        /^\/home\/user\/attachments\/[\w-]+\/budget\.xlsx$/.test(path),
+      ) ?? [];
+    expect(content).toHaveLength(4);
     const created = test.entities.state.entities.at(-1);
     expect(created?.data).toMatchObject({ name: 'out.csv', size: 3 });
   });

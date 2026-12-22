@@ -93,6 +93,7 @@ describe('an answer’s parts, as the chat shows them', () => {
 
   it('shows what the person sent meanwhile as a segment of its own, between the texts', () => {
     const steer = {
+      id: 'steer-1',
       text: 'Also the date?',
       fileIds: [],
       entities: [],

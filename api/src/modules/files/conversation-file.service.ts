@@ -8,6 +8,8 @@ import { MAX_STORED_FILE_BYTES } from '@ismou-workspace/contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
 import { uploadTooLarge } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
+import { type LocalMessageFile, readableByModel } from '../chat/file-content';
+import type { SandboxService } from '../sandbox/sandbox.service';
 import type {
   ConversationFileRecord,
   ConversationFileRepository,
@@ -22,6 +24,18 @@ const MAX_NAME_LENGTH = 255;
 const NO_TYPE = 'application/octet-stream';
 
 const notFound = () => new HTTPException(404, { message: 'File not found.' });
+
+/** Without a computer, a file the model can't be given is refused. */
+function assertReadable(file: LocalMessageFile): void {
+  if (!readableByModel(file)) throw unreadable(file.name);
+}
+
+/** The refusal of a file the model can't be given, when there is no computer to open it on. */
+export function unreadable(name: string): HTTPException {
+  return new HTTPException(415, {
+    message: `“${name}” can't be read: attach a picture (5 MB at most) or a UTF-8 text file (200 KB at most).`,
+  });
+}
 
 /** A file's own name: the end of a path some browsers send, without control characters. */
 export function fileNameOf(sentName: string): string {
@@ -55,6 +69,8 @@ export interface ConversationFileServiceOptions {
   files: ConversationFileRepository;
   /** Every file's content is a private file of this app on the core storage. */
   storage: Pick<CoreStorageClient, 'upload' | 'read' | 'delete'>;
+  /** With computers, any file can be attached: the assistant opens it there. */
+  sandbox: Pick<SandboxService, 'available'>;
   logger: Logger;
 }
 
@@ -65,6 +81,7 @@ export interface ConversationFileServiceOptions {
 export function createConversationFileService({
   files,
   storage,
+  sandbox,
   logger,
 }: ConversationFileServiceOptions) {
   /** Deletes deleted files' contents; one that can't be deleted now stays there, logged. */
@@ -99,6 +116,13 @@ export function createConversationFileService({
     /** A file people attach to their next message: it waits for it a day. */
     async upload(accountId: string, file: File): Promise<ConversationFile> {
       if (file.size > MAX_ATTACHMENT_BYTES) throw uploadTooLarge(MAX_ATTACHMENT_BYTES);
+      if (!sandbox.available()) {
+        assertReadable({
+          name: fileNameOf(file.name),
+          contentType: file.type || NO_TYPE,
+          content: new Uint8Array(await file.arrayBuffer()),
+        });
+      }
       const record = await store(file, {
         accountId,
         conversationId: null,

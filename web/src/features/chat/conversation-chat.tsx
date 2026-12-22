@@ -11,6 +11,7 @@ import {
   useEntityAttachments,
   useSelectBranch,
   useSendTurn,
+  useSteers,
   useStopTurn,
   useTurn,
 } from '@ismou-workspace/artemis-contracts/client';
@@ -31,7 +32,6 @@ import { CompactionSeparator } from './compaction-separator';
 import { ContextGauge } from './context-gauge';
 import { type ComposedMessage, MessageComposer } from './message-composer';
 import { TurnBusyContext } from './message-menu';
-import { type PendingSteer, steerTextsOf, unarrivedSteers } from './pending-steers';
 import { PersonMessageView } from './person-message';
 import { pickedFile } from './picked-file';
 import { useMessageFocus } from './use-message-focus';
@@ -255,24 +255,14 @@ export function ConversationChat({
   const [sentHere, setSentHere] = React.useState(false);
   const personMessages = shown.filter((message) => message.role === 'user').length;
   const lastPerson = shown.findLast((message) => message.role === 'user')?.id;
-  // What is sent while the answer is written: a steer, shown after the answer until the answer
-  // takes it in (its `data-steer` part). Nothing is pending once no answer is written.
-  const [pendingSteers, setPendingSteers] = React.useState<PendingSteer[]>([]);
-  React.useEffect(() => {
-    if (!running) setPendingSteers([]);
-  }, [running]);
-  const awaitingSteers = unarrivedSteers(pendingSteers, steerTextsOf(answer?.parts ?? []));
-  const sendSteer = ({ text, fileIds, entities: attached }: ComposedMessage) => {
-    const steer: PendingSteer = { key: crypto.randomUUID(), text };
-    if (text !== '') setPendingSteers((list) => [...list, steer]);
-    send.mutate(
-      { kind: 'steer', text, fileIds, entities: attached },
-      { onError: () => setPendingSteers((list) => list.filter((s) => s.key !== steer.key)) },
-    );
-  };
+  // What is sent while the answer is written waits, dashed, until the step under way ends: the
+  // answer then takes it in (its `data-steer` part).
+  const steers = useSteers(conversationId, running, answer?.parts ?? []);
   const sendMessage = (composed: ComposedMessage) => {
     if (running) {
-      sendSteer(composed);
+      const { text, fileIds, entities: attached } = composed;
+      // Shown waiting at once; a refused one is said by the composer's alert.
+      void steers.send({ text, fileIds, entities: attached }).catch(() => undefined);
       return;
     }
     // The previous message is still on its way: this one would answer nothing yet.
@@ -303,14 +293,14 @@ export function ConversationChat({
         <ChatThread
           // What the person sends takes the thread to the end, even from further up; what Artemis
           // writes follows only a thread already at its end, and tells a reader it came (`arrivalKey`).
-          followKey={`${conversationId}:${personMessages}:${pendingSteers.length}`}
+          followKey={`${conversationId}:${personMessages}:${steers.pending.length}`}
           arrivalKey={shown.length + (answer?.parts.length ?? 0)}
           header={header?.({ running: busy, answer })}
           composer={
             <Stack gap="sm">
               <ErrorAlert
                 title={t.sendFailed}
-                error={send.error ?? stop.error ?? selectBranch.error}
+                error={send.error ?? steers.error ?? stop.error ?? selectBranch.error}
               />
               <MessageComposer
                 attachments={attachments}
@@ -338,6 +328,7 @@ export function ConversationChat({
                   message.role === 'user' ? (
                     <PersonMessageView
                       key={keyOf(message, adopted.current)}
+                      conversationId={conversationId}
                       message={message}
                       focused={message.id === focused}
                       arriving={sentHere && message.id === lastPerson}
@@ -363,14 +354,17 @@ export function ConversationChat({
               })}
             </Stack>
           ))}
-          {awaitingSteers.length > 0 && (
+          {steers.pending.length > 0 && (
             <Stack gap="xs">
-              {awaitingSteers.map((steer) => (
-                <ChatMessage key={steer.key} author="person">
-                  <ChatBubble className="bg-muted text-muted-foreground">{steer.text}</ChatBubble>
-                  <Caption className="self-end">{t.steerPending}</Caption>
+              {steers.pending.map((steer) => (
+                <ChatMessage key={steer.id} author="person">
+                  {steer.files > 0 && (
+                    <Caption className="self-end">{t.steerFiles(steer.files)}</Caption>
+                  )}
+                  {steer.text !== '' && <ChatBubble pending>{steer.text}</ChatBubble>}
                 </ChatMessage>
               ))}
+              <Caption className="self-end">{t.steerPending}</Caption>
             </Stack>
           )}
         </ChatThread>

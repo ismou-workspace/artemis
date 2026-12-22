@@ -1,5 +1,9 @@
 import type { ToolResultBlockParam, ToolUseBlock } from '@anthropic-ai/sdk/resources/messages';
-import { TOOL_NAMES, type ToolResult } from '@ismou-workspace/artemis-contracts';
+import {
+  type ReasoningLevel,
+  TOOL_NAMES,
+  type ToolResult,
+} from '@ismou-workspace/artemis-contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
 import type {
   CompactionScope,
@@ -26,8 +30,9 @@ import type { MeliousGateway } from '../melious/melious.gateway';
 import type { AnswerMessage } from '../models/answer-stream';
 import { ModelRequestError } from '../models/answer-stream';
 import type { LanguageEngine } from '../models/language-engine';
+import type { ReasoningRouter } from '../models/reasoning-router';
 import type { OpenAiGateway } from '../openai/openai.gateway';
-import { type Sandbox, type SandboxService, uploadTo } from '../sandbox/sandbox.service';
+import type { Sandbox, SandboxService } from '../sandbox/sandbox.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
 import type { WebService } from '../web/web.service';
 import {
@@ -42,6 +47,7 @@ import {
   untilAborted,
 } from './answer-blocks';
 import { type ChatTool, compactionTools } from './chat-tools';
+import { type CopyToComputer, createComputerFiles } from './computer-files';
 import { type CompactedHistory, historyFor } from './conversation-history';
 import type { ConversationNaming } from './conversation-naming';
 import type { ConversationSetup, SetupOf } from './conversation-setup';
@@ -49,9 +55,10 @@ import type { EntityToolsOptions } from './entity-tool-runner';
 import type { LocalMessageFile } from './file-content';
 import { serverToolOutcome } from './server-tool-results';
 import { sharedPathsOf, shareFiles } from './shared-files';
+import { fullContextOf } from './system-context';
 import { createToolRunner, type ToolRunner } from './tool-runner';
 import type { Job } from './turn-job';
-import type { TurnPreparation } from './turn-preparation';
+import { needsPreparation, type TurnPreparation } from './turn-preparation';
 import type { TurnHandle } from './turn-registry';
 
 /**
@@ -97,6 +104,7 @@ function joinSteers(
   for (const steer of steers) {
     const part: AssistantPart = {
       kind: 'steer',
+      id: steer.id ?? steer.at,
       text: steer.text,
       fileIds: steer.fileIds,
       entities: steer.entities.map(entityOf),
@@ -129,6 +137,7 @@ export interface AnswerWriterOptions {
   openai: Pick<OpenAiGateway, 'drawImage'>;
   melious: Pick<MeliousGateway, 'executeTool'>;
   engine: LanguageEngine;
+  reasoning: Pick<ReasoningRouter, 'levelFor'>;
   entities: EntityGateway;
   preparation: TurnPreparation;
   naming: ConversationNaming;
@@ -150,6 +159,7 @@ export function createAnswerWriter({
   openai,
   melious,
   engine,
+  reasoning,
   entities,
   preparation,
   naming,
@@ -160,7 +170,7 @@ export function createAnswerWriter({
    * The view of a path: from its first message sent verbatim, with the compacted history before
    * it, and the compaction tools, when the path has a chunk. Without one, the path is whole.
    */
-  async function viewOf(job: Job, setup: ConversationSetup, state: CompactionState): Promise<View> {
+  function viewOf(setup: ConversationSetup, state: CompactionState): View {
     const { system, tools } = setup;
     const first = state.path[state.keptFrom];
     if (!state.active || !first) {
@@ -172,11 +182,23 @@ export function createAnswerWriter({
       tools: [...tools, ...compactionTools()],
       compacted: {
         firstKept: first.id,
-        context: await preparation.fullContextOf(job, setup),
+        context: compactedContextOf(state),
         prefix: compaction.memoryBlockOf(state),
       },
       scope: compaction.scopeOf(state),
     };
+  }
+
+  /** The system context of the first message kept verbatim, written again in full. */
+  function compactedContextOf({ path, keptFrom }: CompactionState): string {
+    const persons = path
+      .slice(0, keptFrom + 1)
+      .flatMap((message) => (message.author === 'person' ? [message] : []));
+    const context = persons.at(-1)?.content.context ?? '';
+    return fullContextOf(
+      context,
+      persons.reverse().flatMap((message) => message.content.sent ?? []),
+    );
   }
 
   /**
@@ -190,6 +212,8 @@ export function createAnswerWriter({
     parts: AssistantPart[],
     handle: TurnHandle,
     streaming: Streaming,
+    copyToComputer: CopyToComputer | undefined,
+    level: ReasoningLevel | undefined,
   ): Promise<AnswerMessage> {
     const { conversation } = job;
     const { path, system } = view;
@@ -213,7 +237,13 @@ export function createAnswerWriter({
         content: await files.content(file),
       });
     }
-    const history = historyFor(path, steps, localFiles, view.compacted);
+    const computer = copyToComputer && {
+      files: await copyToComputer(
+        [...localFiles].map(([id, file]) => ({ id, ...file })),
+        handle.signal,
+      ),
+    };
+    const history = historyFor(path, steps, localFiles, { compacted: view.compacted, computer });
     const size =
       estimateTokens(system) +
       estimateTokens(JSON.stringify(view.tools)) +
@@ -221,7 +251,7 @@ export function createAnswerWriter({
     if (size > HARD_CEILING_TOKENS) throw new ContextLimitError(TOO_LONG);
     const stream = engine.stream(
       conversation.model,
-      { system, tools: view.tools, messages: history },
+      { system, tools: view.tools, messages: history, reasoning: level },
       handle.signal,
     );
     const { times, outputs } = streaming;
@@ -375,23 +405,6 @@ export function createAnswerWriter({
     }
   }
 
-  /** What the person sent meanwhile, its files copied to their computer. */
-  async function drain(handle: TurnHandle, computer: Sandbox | undefined): Promise<Steer[]> {
-    const steers = handle.drainSteers();
-    if (!computer) return steers;
-    return Promise.all(
-      steers.map(async (steer) => {
-        const paths: Record<string, string> = {};
-        for (const file of files.findMany(steer.fileIds)) {
-          const content = await files.content(file);
-          const path = await uploadTo(computer, file, content, handle.signal);
-          if (path) paths[file.id] = path;
-        }
-        return { ...steer, paths };
-      }),
-    );
-  }
-
   return {
     /** Writes the answer, saving each step as it ends. Never rejects: failures end the answer. */
     async write(job: Job, handle: TurnHandle): Promise<void> {
@@ -407,16 +420,17 @@ export function createAnswerWriter({
 
       try {
         const setup = await untilAborted(setupOf(conversation), handle.signal);
-        if (!job.person.content.context) {
+        if (needsPreparation(job.person.content, setup.sandbox)) {
           await untilAborted(preparation.prepare(job, setup, handle.signal), handle.signal);
         }
         end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
         // The view is read once, as the turn starts: a chunk written meanwhile never changes the
         // context of this turn's later requests. The next turn sees it.
-        const view = await viewOf(job, setup, compaction.stateOf(conversation.id, job.person.id));
+        const view = viewOf(setup, compaction.stateOf(conversation.id, job.person.id));
         // One tool runner per answer: its state (confirmations given for the answer) lasts across
         // its requests.
         const computer = setup.sandbox ? sandbox.of(conversation.accountId) : undefined;
+        const copy = computer && createComputerFiles(computer);
         const tools = createToolRunner({
           sandbox: computer,
           web,
@@ -431,9 +445,23 @@ export function createAnswerWriter({
           entities: entityToolsFor(job, computer, parts, handle),
           compaction: () => view.scope,
         });
+        // Left to the decision model, the level is chosen once, from the message answered.
+        const level = await untilAborted(
+          reasoning.levelFor(conversation.model, job.person.content.text, handle.signal),
+          handle.signal,
+        );
         for (let count = 0; count < MAX_REQUESTS_PER_ANSWER; count++) {
           streaming = { times: [], outputs: {}, partial: { blocks: [], times: [] } };
-          const message = await request(job, view, content.steps, parts, handle, streaming);
+          const message = await request(
+            job,
+            view,
+            content.steps,
+            parts,
+            handle,
+            streaming,
+            copy,
+            level,
+          );
           const { times, outputs } = streaming;
           content.promptTokens = promptTokensOf(message.usage);
           const calls = message.content.filter(
@@ -471,7 +499,7 @@ export function createAnswerWriter({
           if (message.stop_reason !== 'tool_use' || calls.length === 0) {
             await share(job, computer, step, parts, handle);
             content.steps.push(step);
-            const meanwhile = await drain(handle, computer);
+            const meanwhile = handle.drainSteers();
             if (meanwhile.length === 0) {
               end = { status: 'complete', error: null };
               break;
@@ -487,7 +515,7 @@ export function createAnswerWriter({
           await share(job, computer, running, parts, handle);
           content.steps.push(running);
           // What the person wrote meanwhile joins the answer before Melious is asked again.
-          const meanwhile = await drain(handle, computer);
+          const meanwhile = handle.drainSteers();
           joinSteers(running, meanwhile, parts, handle);
           running = undefined;
           save('running', null);

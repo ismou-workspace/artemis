@@ -134,7 +134,12 @@ describe('an answer of Artemis', () => {
       metadata: { status: 'complete' },
     } as unknown as ArtemisUIMessage;
     const { container } = renderInClient(
-      <PersonMessageView message={message} onEdit={() => {}} onSelectVersion={() => {}} />,
+      <PersonMessageView
+        conversationId="c1"
+        message={message}
+        onEdit={() => {}}
+        onSelectVersion={() => {}}
+      />,
     );
 
     expect(container.querySelector('[data-slot="chat-bubble"]')?.textContent).toBe(
@@ -152,6 +157,7 @@ describe('an answer of Artemis', () => {
       }) as unknown as ArtemisUIMessage;
     const view = (text: string) => (
       <PersonMessageView
+        conversationId="c1"
         message={message(text)}
         seen
         reaction="👍"
@@ -270,7 +276,12 @@ describe('an answer of Artemis', () => {
     } as unknown as ArtemisUIMessage;
     const onEdit = vi.fn();
     const { container } = renderInClient(
-      <PersonMessageView message={message} onEdit={onEdit} onSelectVersion={() => {}} />,
+      <PersonMessageView
+        conversationId="c1"
+        message={message}
+        onEdit={onEdit}
+        onSelectVersion={() => {}}
+      />,
     );
 
     fireEvent.contextMenu(container.querySelector('[data-slot="chat-bubble"]') as HTMLElement);

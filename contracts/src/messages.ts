@@ -65,6 +65,8 @@ export const TitleDataSchema = z.object({ title: z.string() });
  * joined it (between two of its steps, or at its end). `at` is when it was sent.
  */
 export const SteerDataSchema = z.object({
+  /** What the client named it (the server's name for one sent without). */
+  id: z.string(),
   text: z.string(),
   fileIds: z.array(z.string()),
   entities: z.array(MessageEntitySchema),
@@ -87,13 +89,14 @@ export type SharedFileData = z.infer<typeof SharedFileDataSchema>;
 /**
  * Artemis's data parts: `data-entity`, an entity attached to a person's message; `data-wait`
  * (its id the wait's), what an answer being written waits for; `data-title`, streamed only;
- * `data-steer`, what the person sent while the answer was written; `data-file`, a file of the
- * sandbox the answer shows.
+ * `data-queued`, what the person sent that waits for the answer's step to end; `data-steer`, the
+ * same once the answer took it in; `data-file`, a file of the sandbox the answer shows.
  */
 export type ArtemisDataParts = {
   entity: z.infer<typeof MessageEntitySchema>;
   wait: WaitData;
   title: z.infer<typeof TitleDataSchema>;
+  queued: SteerData;
   steer: SteerData;
   file: SharedFileData;
 };
@@ -157,6 +160,7 @@ const NamedPartSchema = z.discriminatedUnion('type', [
     data: MessageEntitySchema,
   }),
   z.object({ type: z.literal('data-wait'), id: z.string().optional(), data: WaitDataSchema }),
+  z.object({ type: z.literal('data-queued'), id: z.string().optional(), data: SteerDataSchema }),
   z.object({ type: z.literal('data-steer'), id: z.string().optional(), data: SteerDataSchema }),
   z.object({ type: z.literal('data-file'), id: z.string().optional(), data: SharedFileDataSchema }),
 ]);

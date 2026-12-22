@@ -4,7 +4,7 @@ import { ArtemisLayout } from './features/layout/artemis-layout';
 import { SettingsLayout } from './features/settings/settings-layout';
 import { AdminSettingsPage } from './pages/admin-settings.page';
 import { ConversationPage } from './pages/conversation.page';
-import { ConversationsSettingsPage } from './pages/conversations-settings.page';
+import { DangerSettingsPage } from './pages/danger-settings.page';
 import { EmbedPage } from './pages/embed.page';
 import { EmbedSignedInPage } from './pages/embed-signed-in.page';
 import { ErrorPage } from './pages/error.page';
@@ -29,7 +29,7 @@ export const appRoutes: RouteObject[] = [
           { index: true, element: <Navigate to={ARTEMIS_WEB_PATHS.memorySettings} replace /> },
           { path: ARTEMIS_WEB_PATHS.memorySettings, Component: MemorySettingsPage },
           { path: ARTEMIS_WEB_PATHS.skillsSettings, Component: SkillsSettingsPage },
-          { path: ARTEMIS_WEB_PATHS.conversationsSettings, Component: ConversationsSettingsPage },
+          { path: ARTEMIS_WEB_PATHS.dangerSettings, Component: DangerSettingsPage },
           { path: ARTEMIS_WEB_PATHS.adminSettings, Component: AdminSettingsPage },
         ],
       },

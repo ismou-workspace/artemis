@@ -12,7 +12,7 @@ import {
  */
 export type AnswerItem =
   | { kind: 'reply'; key: string; bubble: AnswerBubble | null }
-  | { kind: 'steer'; key: string; text: string };
+  | { kind: 'steer'; key: string; id: string; text: string };
 
 /**
  * The answer's segments as the chat shows them. A text followed by another segment (a step, a
@@ -26,7 +26,9 @@ export function answerItemsOf(segments: readonly Segment[], running: boolean): A
     if (segment.kind === 'activity') return [];
     if (segment.kind === 'steer') {
       const text = segment.data.text.trim();
-      return text === '' ? [] : [{ kind: 'steer', key: `steer-${segment.start}`, text }];
+      return text === ''
+        ? []
+        : [{ kind: 'steer', key: `steer-${segment.start}`, id: segment.data.id, text }];
     }
     const followed = index < last;
     return answerBubbles(segment.text)

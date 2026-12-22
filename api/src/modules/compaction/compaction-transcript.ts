@@ -1,4 +1,5 @@
 import type { ContentBlock } from '@anthropic-ai/sdk/resources/messages';
+import { attachmentPath } from '../sandbox/sandbox.service';
 import type { Turn } from './compaction-policy';
 
 /** How much of a tool result the summarizer reads: the rest is dropped, its size said. */
@@ -36,7 +37,10 @@ export function renderTurn(turn: Turn, ordinal: number, resultLength: number): s
   if (person.content.context) lines.push(person.content.context);
   lines.push('<person_message>');
   for (const attachment of person.content.attachments) {
-    lines.push(`<attachment name="${attachment.name}"/>`);
+    const path = person.content.sent?.computer
+      ? ` path="${attachmentPath(attachment.name, attachment.fileId)}"`
+      : '';
+    lines.push(`<attachment name="${attachment.name}"${path}/>`);
   }
   lines.push(person.content.text, '</person_message>', '<answer>');
   for (const step of answer.content.steps) {

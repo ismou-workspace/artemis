@@ -12,8 +12,8 @@ export const ARTEMIS_WEB_PATHS = {
   memorySettings: '/settings/memory',
   /** The settings: the account's locally stored skills. */
   skillsSettings: '/settings/skills',
-  /** The settings: the account's conversations, all of them at once. */
-  conversationsSettings: '/settings/conversations',
+  /** The settings: what can't be undone (every conversation deleted, the memory forgotten). */
+  dangerSettings: '/settings/danger',
   /** The settings: the outside services, for administrators of the platform's apps. */
   adminSettings: '/settings/admin',
   /** Artemis as the platform's assistant, framed by every app's dock (`assistant.embed`). */

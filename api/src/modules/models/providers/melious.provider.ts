@@ -1,7 +1,7 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
-import type { ModelPrice } from '@ismou-workspace/artemis-contracts';
+import type { ModelPrice, ReasoningLevel } from '@ismou-workspace/artemis-contracts';
 import { MELIOUS_API_URL } from '../../melious/melious.gateway';
-import { type KnownModel, ModelProvider, type Thinking } from '../model-provider';
+import { type KnownModel, ModelProvider } from '../model-provider';
 
 /** Melious: European hosting of open models, spoken to with the Anthropic Messages protocol. */
 export class MeliousProvider extends ModelProvider {
@@ -12,11 +12,17 @@ export class MeliousProvider extends ModelProvider {
   protected readonly modelsUrl = `${MELIOUS_API_URL}/v1/models?include_meta=true`;
   /** Its list gives the prices: none on record. */
   protected readonly known: readonly KnownModel[] = [
-    { id: 'glm-5.3-flash', name: 'GLM 5.3 Flash', role: 'chat', price: null },
+    {
+      id: 'glm-5.3-flash',
+      name: 'GLM 5.3 Flash',
+      role: 'chat',
+      reasoningLevels: ['low', 'high', 'max'],
+      price: null,
+    },
   ];
 
   /** Melious's models decide how long to reason (adaptive), at the effort asked. */
-  override thinking(level: Thinking) {
+  override thinking(level: ReasoningLevel) {
     return {
       providerOptions: {
         anthropic:

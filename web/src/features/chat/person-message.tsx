@@ -22,11 +22,13 @@ import {
   useCopy,
 } from '@ismou-workspace/ui';
 import { appPath } from '@ismou-workspace/web-kit';
-import { CheckIcon, CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
+import { CheckIcon, CodeIcon, CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { memo, useState } from 'react';
 import { useMessages } from '../../translations';
+import { useDeveloperMode } from '../settings/developer-mode';
 import { MessageMenu } from './message-menu';
 import { versionsAction } from './message-versions';
+import { RawMessageDialog } from './raw-message-dialog';
 
 /** Its files' small pictures: an image's own. */
 function thumbnailOf(file: FilePart): string | undefined {
@@ -111,6 +113,7 @@ function SeenCaption({ label }: { label: string }) {
 const CRAMPED_TEXT_LENGTH = 10;
 
 export interface PersonMessageViewProps {
+  conversationId: string;
   message: ArtemisUIMessage;
   /** Opened from the search: marked for a moment. */
   focused?: boolean;
@@ -132,6 +135,7 @@ export interface PersonMessageViewProps {
  * neither moves anything.
  */
 export const PersonMessageView = memo(function PersonMessageView({
+  conversationId,
   message,
   focused = false,
   arriving = false,
@@ -143,6 +147,8 @@ export const PersonMessageView = memo(function PersonMessageView({
   const t = useMessages().chat;
   const { copied, copy } = useCopy();
   const [editing, setEditing] = useState(false);
+  const developer = useDeveloperMode();
+  const [raw, setRaw] = useState(false);
   const text = textOf(message.parts);
   const cramped =
     Boolean(reaction) && text.trim().length > 0 && text.trim().length < CRAMPED_TEXT_LENGTH;
@@ -170,6 +176,10 @@ export const PersonMessageView = memo(function PersonMessageView({
       onSelect: () => setEditing(true),
     },
     ...(versions ? [{ ...versions, disabled: busy }] : []),
+    // Once the server holds it, under the id it gave it.
+    ...(developer && !message.id.startsWith('sent-')
+      ? [{ id: 'raw', label: t.seeRaw, icon: <CodeIcon />, onSelect: () => setRaw(true) }]
+      : []),
   ];
 
   return (
@@ -234,6 +244,14 @@ export const PersonMessageView = memo(function PersonMessageView({
             )}
           </div>
         )
+      )}
+      {developer && (
+        <RawMessageDialog
+          conversationId={conversationId}
+          messageId={message.id}
+          open={raw}
+          onOpenChange={setRaw}
+        />
       )}
     </ChatMessage>
   );

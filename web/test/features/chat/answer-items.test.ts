@@ -8,7 +8,7 @@ const text = (value: string) => ({ type: 'text', text: value }) as ArtemisUIMess
 const steer = (value: string) =>
   ({
     type: 'data-steer',
-    data: { text: value, fileIds: [], entities: [], at: '2026-12-17T10:00:00.000Z' },
+    data: { id: value, text: value, fileIds: [], entities: [], at: '2026-12-17T10:00:00.000Z' },
   }) as ArtemisUIMessagePart;
 
 const step = {

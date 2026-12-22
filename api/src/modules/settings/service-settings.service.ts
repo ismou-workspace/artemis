@@ -48,6 +48,7 @@ const PROVIDER_NAMES: Readonly<Record<FeatureProvider, string>> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic',
   dormice: 'Dormice',
+  typesafe: 'TypeSafe AI',
 };
 
 /** The legacy services names removed during startup. */

@@ -1,3 +1,5 @@
+import { MAX_SANDBOX_FILE_BYTES } from '../../src/modules/sandbox/dormice.gateway';
+
 /** A file of a fake sandbox, by its absolute path. */
 type Files = Map<string, Uint8Array>;
 
@@ -9,8 +11,9 @@ const word = (command: string, after: string) => {
 };
 
 /**
- * The fake Dormice: sandboxes kept in memory. It knows the commands Artemis runs itself (memory's
- * listing and removals); any other gives what the test says (`output`).
+ * The fake Dormice: sandboxes kept in memory, refusing files over what Dormice takes at once. It
+ * knows the commands Artemis runs itself (listings, removals, which files are there, the pieces of
+ * a large file); any other gives what the test says (`output`).
  */
 export function createFakeDormice() {
   const sandboxes = new Map<string, Files>();
@@ -40,6 +43,34 @@ export function createFakeDormice() {
   const run = (files: Files, command: string) => {
     state.commands.push(command);
     const done = { stdout: '', stderr: '', exitCode: 0 };
+    const quoted = [...command.matchAll(/'([^']*)'/g)].map((found) => found[1] ?? '');
+    if (command.startsWith('for f in ')) {
+      // The last quoted word is `printf`'s format.
+      const found = quoted.slice(0, -1).filter((path) => files.has(path));
+      return { ...done, stdout: found.join('\n') };
+    }
+    if (command.startsWith('stat ')) {
+      return { ...done, stdout: `${files.get(word(command, '--'))?.byteLength ?? 0}\n` };
+    }
+    if (command.includes(' && split -b ')) {
+      const [, source = '', prefix = ''] = quoted;
+      const bytes = files.get(source) ?? new Uint8Array();
+      const size = Number(/split -b (\d+)/.exec(command)?.[1]);
+      for (let index = 0; index * size < bytes.byteLength; index++) {
+        const part = `${prefix}${String(index).padStart(4, '0')}`;
+        files.set(part, bytes.slice(index * size, (index + 1) * size));
+      }
+      return done;
+    }
+    if (command.includes(' && cat -- ')) {
+      const [, folder = '', target = ''] = quoted;
+      const parts = [...files]
+        .filter(([path]) => path.startsWith(`${folder}/part-`))
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([, bytes]) => bytes);
+      files.set(target, new Uint8Array(Buffer.concat(parts)));
+      return done;
+    }
     if (command.startsWith('mkdir -p ')) {
       const folder = word(command, 'find');
       const lines = [...files]
@@ -77,12 +108,16 @@ export function createFakeDormice() {
       const result = run(files, body.command);
       return Response.json({ ...result, stdoutTruncated: false, stderrTruncated: false });
     }
+    const tooLarge = () => Response.json({ message: 'File too large.' }, { status: 413 });
     if (verb === 'writeFile') {
-      files.set(body.path, new Uint8Array(Buffer.from(body.contentBase64, 'base64')));
+      const written = new Uint8Array(Buffer.from(body.contentBase64, 'base64'));
+      if (written.byteLength > MAX_SANDBOX_FILE_BYTES) return tooLarge();
+      files.set(body.path, written);
       return Response.json({ path: body.path });
     }
     const bytes = files.get(body.path);
     if (!bytes) return Response.json({ message: `No file at ${body.path}.` }, { status: 404 });
+    if (bytes.byteLength > MAX_SANDBOX_FILE_BYTES) return tooLarge();
     return Response.json({
       path: body.path,
       contentBase64: Buffer.from(bytes).toString('base64'),
