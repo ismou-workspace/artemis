@@ -18,7 +18,7 @@ export interface ArtemisChatProps {
 }
 
 /**
- * Artemis's mascot, and over the foot of its body a bubble naming it. While Artemis works, the
+ * Artemis's mascot, standing on a bubble naming it. While Artemis works, the
  * bubble grows to hold what it does, under the name. The room under the mascot is always that of
  * the grown bubble: the thread never moves when the status comes and goes.
  */
@@ -34,8 +34,9 @@ function ArtemisHeader({
   const status = useDwellLabel(running ? label : undefined);
   return (
     <div className="flex flex-col items-center text-center">
-      <ArtemisMascot size={72} thinking={running} />
-      <div className="relative -mt-2.5 flex h-11 w-full justify-center">
+      {/* Over the bubble, its foot just on it. */}
+      <ArtemisMascot size={72} thinking={running} className="relative z-10" />
+      <div className="relative -mt-3.5 flex h-11 w-full justify-center">
         <div className="pointer-events-auto flex h-fit max-w-64 flex-col items-center rounded-2xl border border-border bg-panel px-3 py-0.5 shadow-sm">
           <span className="max-w-full truncate font-semibold text-xs leading-5">{title}</span>
           <div
