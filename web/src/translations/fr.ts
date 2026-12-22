@@ -216,6 +216,9 @@ export const fr: Translation<ArtemisMessages> = {
       empty: 'Aucun souvenir pour l’instant',
       emptyDescription: 'Artemis retient ce qui en vaut la peine au fil de vos échanges.',
       updated: (date: string) => `Modifié le ${date}`,
+      open: 'Ouvrir',
+      delete: 'Oublier',
+      actionsFor: (name: string) => `Actions pour ${name}`,
       forget: (name: string) => `Oublier ${name}`,
       forgetFailed: 'Le souvenir n’a pas pu être supprimé',
       fileDescription:
@@ -237,6 +240,10 @@ export const fr: Translation<ArtemisMessages> = {
       emptyDescription:
         'Ajoutez-en une pour montrer à Artemis comment vous souhaitez qu’une tâche soit réalisée.',
       off: 'Désactivée',
+      enable: 'Activer',
+      disable: 'Désactiver',
+      delete: 'Supprimer',
+      actionsFor: (name: string) => `Actions pour ${name}`,
       turnOn: (name: string) => `Activer ${name}`,
       turnOff: (name: string) => `Désactiver ${name}`,
       remove: (name: string) => `Supprimer ${name}`,

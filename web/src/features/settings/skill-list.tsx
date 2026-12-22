@@ -8,9 +8,15 @@ import {
   Badge,
   Button,
   EmptyState,
+  EntityMenu,
+  type EntityMenuAction,
+  EntityMenuButton,
   ErrorAlert,
+  IconMark,
   Identity,
   RowAction,
+  RowCell,
+  RowColumns,
   RowList,
   RowListItem,
   RowListSkeleton,
@@ -29,40 +35,56 @@ interface SkillRowProps {
 function SkillRow({ skill, toggling, removing, onToggle, onRemove }: SkillRowProps) {
   const t = useMessages().settings.skills;
   const toggle = skill.enabled ? t.turnOff(skill.name) : t.turnOn(skill.name);
+  const actions: EntityMenuAction[] = [
+    {
+      id: 'toggle',
+      label: skill.enabled ? t.disable : t.enable,
+      icon: skill.enabled ? <ToggleLeftIcon /> : <ToggleRightIcon />,
+      disabled: toggling,
+      onSelect: onToggle,
+    },
+    {
+      id: 'remove',
+      label: t.delete,
+      icon: <TrashIcon />,
+      destructive: true,
+      disabled: removing,
+      onSelect: onRemove,
+    },
+  ];
 
   return (
-    <RowListItem>
-      <Identity
-        size="sm"
-        media={<PuzzlePieceIcon />}
-        title={skill.name}
-        badge={skill.enabled ? undefined : <Badge variant="subtle">{t.off}</Badge>}
-        description={skill.description}
-      />
-      <RowAction>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={toggle}
-          title={toggle}
-          aria-pressed={skill.enabled}
-          loading={toggling}
-          onClick={onToggle}
-        >
-          {skill.enabled ? <ToggleRightIcon /> : <ToggleLeftIcon />}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t.remove(skill.name)}
-          title={t.remove(skill.name)}
-          loading={removing}
-          onClick={onRemove}
-        >
-          <TrashIcon />
-        </Button>
-      </RowAction>
-    </RowListItem>
+    <EntityMenu label={t.actionsFor(skill.name)} actions={actions}>
+      <RowListItem>
+        <RowColumns>
+          <RowCell>
+            <Identity
+              media={
+                <IconMark>
+                  <PuzzlePieceIcon />
+                </IconMark>
+              }
+              title={skill.name}
+              badge={skill.enabled ? undefined : <Badge variant="subtle">{t.off}</Badge>}
+              description={skill.description}
+            />
+          </RowCell>
+        </RowColumns>
+        <RowAction>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={toggle}
+            loading={toggling || removing}
+            onClick={onToggle}
+          >
+            {skill.enabled ? <ToggleLeftIcon /> : <ToggleRightIcon />}
+            {skill.enabled ? t.disable : t.enable}
+          </Button>
+          <EntityMenuButton />
+        </RowAction>
+      </RowListItem>
+    </EntityMenu>
   );
 }
 

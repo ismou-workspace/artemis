@@ -16,9 +16,12 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
   EmptyState,
+  EntityMenu,
+  type EntityMenuAction,
+  EntityMenuButton,
   ErrorAlert,
   Identity,
-  MenuButton,
+  RowAction,
   RowCell,
   RowColumns,
   RowList,
@@ -98,54 +101,56 @@ function ProviderRow({
   const selectRegion = useSelectRegion();
   const { service, keys, limit, region } = setting;
   const several = keys.length > 1;
+  const actions: EntityMenuAction[] = [
+    ...(limit === 1
+      ? [{ id: 'replace', label: t.replaceKey, icon: <KeyIcon />, onSelect: onKey }]
+      : keys.length < limit
+        ? [{ id: 'add', label: t.addKey, icon: <PlusIcon />, onSelect: onKey }]
+        : []),
+    ...(several
+      ? keys.map((key) => ({
+          id: key.id,
+          label: t.removeKey(key.keyHint),
+          icon: <KeyIcon />,
+          onSelect: () => onRemoveKey(key.id),
+        }))
+      : []),
+    { id: 'remove', label: t.remove, icon: <TrashIcon />, destructive: true, onSelect: onRemove },
+  ];
   return (
-    <RowListItem>
-      <RowColumns>
-        <RowCell>
-          <Identity
-            media={<ProviderMark service={service} />}
-            title={t.names[service]}
-            description={`${featuresOfProvider(service)} · ${keys
-              .map((key) => `••••${key.keyHint}`)
-              .join(' ')}`}
-          />
-        </RowCell>
-        {REGIONAL_SERVICES.includes(service) && (
-          <RowCell size="content">
-            <RegionSelect
-              name={t.names[service]}
-              region={region}
-              disabled={selectRegion.isPending}
-              onChange={(next) =>
-                selectRegion.mutate(
-                  { service, region: next },
-                  { onError: (error) => toast.error(error.message) },
-                )
-              }
+    <EntityMenu label={t.options(t.names[service])} actions={actions}>
+      <RowListItem>
+        <RowColumns>
+          <RowCell>
+            <Identity
+              media={<ProviderMark service={service} />}
+              title={t.names[service]}
+              description={`${featuresOfProvider(service)} · ${keys
+                .map((key) => `••••${key.keyHint}`)
+                .join(' ')}`}
             />
           </RowCell>
-        )}
-      </RowColumns>
-      <MenuButton
-        label={t.options(t.names[service])}
-        items={[
-          ...(limit === 1
-            ? [{ id: 'replace', label: t.replaceKey, icon: <KeyIcon />, onSelect: onKey }]
-            : keys.length < limit
-              ? [{ id: 'add', label: t.addKey, icon: <PlusIcon />, onSelect: onKey }]
-              : []),
-          ...(several
-            ? keys.map((key) => ({
-                id: key.id,
-                label: t.removeKey(key.keyHint),
-                icon: <KeyIcon />,
-                onSelect: () => onRemoveKey(key.id),
-              }))
-            : []),
-          { id: 'remove', label: t.remove, icon: <TrashIcon />, onSelect: onRemove },
-        ]}
-      />
-    </RowListItem>
+          {REGIONAL_SERVICES.includes(service) && (
+            <RowCell size="content">
+              <RegionSelect
+                name={t.names[service]}
+                region={region}
+                disabled={selectRegion.isPending}
+                onChange={(next) =>
+                  selectRegion.mutate(
+                    { service, region: next },
+                    { onError: (error) => toast.error(error.message) },
+                  )
+                }
+              />
+            </RowCell>
+          )}
+        </RowColumns>
+        <RowAction>
+          <EntityMenuButton />
+        </RowAction>
+      </RowListItem>
+    </EntityMenu>
   );
 }
 

@@ -35,6 +35,12 @@ function renderList() {
   return render(<SkillList />, { wrapper });
 }
 
+/** Removes a skill from its menu. */
+async function removeFromMenu(name: string) {
+  fireEvent.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+}
+
 describe('the skills list', () => {
   it('lists the account’s skills, the ones turned off marked', async () => {
     stubSkills([skillOf('invoices', true), skillOf('letters', false)]);
@@ -65,7 +71,7 @@ describe('the skills list', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Turn invoices off' }));
     await waitFor(() => expect(changed).toEqual([{ enabled: false }]));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove invoices' }));
+    await removeFromMenu('invoices');
     await waitFor(() => expect(removed).toBe(true));
   });
 
@@ -76,7 +82,7 @@ describe('the skills list', () => {
     });
     renderList();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove invoices' }));
+    await removeFromMenu('invoices');
     expect(await screen.findByText('The skill could not be removed')).toBeTruthy();
   });
 

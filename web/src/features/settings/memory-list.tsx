@@ -6,8 +6,10 @@ import {
 } from '@ismou-workspace/artemis-contracts/client';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
-  Button,
   EmptyState,
+  EntityMenu,
+  type EntityMenuAction,
+  EntityMenuButton,
   ErrorAlert,
   FileTypeIcon,
   Identity,
@@ -17,7 +19,7 @@ import {
   RowListSkeleton,
   RowTarget,
 } from '@ismou-workspace/ui';
-import { BrainIcon, TrashIcon } from '@phosphor-icons/react';
+import { BrainIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useMessages } from '../../translations';
 import { MemoryFileDialog } from './memory-file-dialog';
@@ -36,29 +38,32 @@ function MemoryRow({ file, forgetting, onOpen, onForget }: MemoryRowProps) {
   const updated = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
     new Date(file.updatedAt),
   );
+  const actions: EntityMenuAction[] = [
+    { id: 'open', label: t.open, icon: <PencilSimpleIcon />, onSelect: onOpen },
+    {
+      id: 'forget',
+      label: t.delete,
+      icon: <TrashIcon />,
+      destructive: true,
+      disabled: forgetting,
+      onSelect: onForget,
+    },
+  ];
   return (
-    <RowListItem>
-      <RowTarget onClick={onOpen}>
-        <Identity
-          size="sm"
-          media={<FileTypeIcon kind="file" size="sm" contentType="text/markdown" name={name} />}
-          title={name}
-          description={t.updated(updated)}
-        />
-      </RowTarget>
-      <RowAction>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t.forget(name)}
-          title={t.forget(name)}
-          loading={forgetting}
-          onClick={onForget}
-        >
-          <TrashIcon />
-        </Button>
-      </RowAction>
-    </RowListItem>
+    <EntityMenu label={t.actionsFor(name)} actions={actions}>
+      <RowListItem>
+        <RowTarget onClick={onOpen}>
+          <Identity
+            media={<FileTypeIcon kind="file" contentType="text/markdown" name={name} />}
+            title={name}
+            description={t.updated(updated)}
+          />
+        </RowTarget>
+        <RowAction>
+          <EntityMenuButton />
+        </RowAction>
+      </RowListItem>
+    </EntityMenu>
   );
 }
 
