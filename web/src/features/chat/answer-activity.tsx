@@ -4,7 +4,6 @@ import type {
   Source,
 } from '@ismou-workspace/artemis-contracts';
 import {
-  type ActivityPart,
   reachesEntities,
   type Segment,
   useTypePlurals,
@@ -19,12 +18,13 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Text,
 } from '@ismou-workspace/ui';
 import { Markdown } from '@ismou-workspace/ui/markdown';
-import { ChatTextIcon, LightbulbIcon, UserIcon } from '@phosphor-icons/react';
+import { ChatTextIcon, HourglassMediumIcon, LightbulbIcon, UserIcon } from '@phosphor-icons/react';
 import { useMessages } from '../../translations';
 import { AnswerMarkdown } from './answer-markdown';
-import { type Span, spanOf, textSpanOf } from './step-times';
+import { timelineOf } from './step-times';
 import { ToolStep } from './tool-step';
 
 export interface AnswerSegmentsProps {
@@ -44,8 +44,8 @@ export interface AnswerSegmentsProps {
 /**
  * The answer, segment by segment, in order, on a timeline: its steps (each thought with its text,
  * each tool with what came of it), between its texts (bubbles) and what the person sent meanwhile
- * (their bubbles). Each shows when it began since the message was sent, and what it took; what the
- * person sent, how long it waited for the answer to take it.
+ * (their bubbles). Each shows when it began since the message was sent, and what it took, the waits
+ * between them included (`timelineOf`).
  */
 export function AnswerSegments({
   segments,
@@ -67,71 +67,64 @@ export function AnswerSegments({
     unit: 'millisecond',
     maximumFractionDigits: 0,
   });
-  // Never below zero: a message's creation and its first step are told apart by a few instants.
-  const milliseconds = (from: number | undefined, to: number | undefined) =>
-    from === undefined || to === undefined ? undefined : format.format(Math.max(0, to - from));
-  const origin = sentAt ? Date.parse(sentAt) : undefined;
-  const timesOf = ({ startedAt, endedAt }: Span) => ({
-    at: milliseconds(origin, startedAt),
-    duration: milliseconds(startedAt, endedAt),
-  });
-  // The latest end so far: what the person sent waited until then.
-  let ended: number | undefined;
-  const follow = (span: Span) => {
-    if (span.endedAt !== undefined) ended = Math.max(ended ?? span.endedAt, span.endedAt);
-    return timesOf(span);
-  };
+  const milliseconds = (value: number | undefined) =>
+    value === undefined ? undefined : format.format(value);
 
   return (
     <ChatActivity>
-      {segments.map((segment, position) => {
-        if (segment.kind === 'text') {
-          const span = textSpanOf(parts, segment.start, segments[position + 1]?.start);
+      {timelineOf(segments, parts, sentAt).map((row) => {
+        const at = milliseconds(row.at);
+        const duration = milliseconds(row.took);
+        if (row.kind === 'wait') {
           return (
             <ChatActivityStep
-              key={`text-${segment.start}`}
-              icon={<ChatTextIcon />}
-              {...follow(span)}
-            >
+              key={row.key}
+              icon={<HourglassMediumIcon />}
+              title={
+                <Text asChild muted>
+                  <span>{t.waiting}</span>
+                </Text>
+              }
+              at={at}
+              duration={duration}
+            />
+          );
+        }
+        if (row.kind === 'text') {
+          return (
+            <ChatActivityStep key={row.key} icon={<ChatTextIcon />} at={at} duration={duration}>
               <ChatReply>
-                <AnswerMarkdown text={segment.text} sources={sources} files={files} />
+                <AnswerMarkdown text={row.text} sources={sources} files={files} />
               </ChatReply>
             </ChatActivityStep>
           );
         }
-        if (segment.kind === 'steer') {
-          const sent = Date.parse(segment.data.at);
-          const waited =
-            ended !== undefined && ended > sent ? milliseconds(sent, ended) : undefined;
+        if (row.kind === 'steer') {
           return (
             <ChatActivityStep
-              key={`steer-${segment.start}`}
+              key={row.key}
               icon={<UserIcon />}
-              at={milliseconds(origin, sent)}
-              duration={waited && t.waited(waited)}
+              at={at}
+              duration={duration && t.waited(duration)}
             >
-              <ChatBubble className="self-start">{segment.data.text}</ChatBubble>
+              <ChatBubble className="self-start">{row.text}</ChatBubble>
             </ChatActivityStep>
           );
         }
-        return segment.parts.map((part: ActivityPart, index) => {
-          const times = follow(spanOf(part));
-          return part.type === 'reasoning' ? (
-            // Thoughts have no id: their place in the answer is theirs for good.
-            <ChatActivityStep
-              key={`${segment.start}:${index}`}
-              icon={<LightbulbIcon />}
-              title={
-                active && part === lastStep && times.duration === undefined ? t.thinking : t.thought
-              }
-              {...times}
-            >
-              <Markdown>{part.text}</Markdown>
-            </ChatActivityStep>
-          ) : (
-            <ToolStep key={part.toolCallId} part={part} plural={plural} {...times} />
-          );
-        });
+        const { part } = row;
+        return part.type === 'reasoning' ? (
+          <ChatActivityStep
+            key={row.key}
+            icon={<LightbulbIcon />}
+            title={active && part === lastStep && row.took === undefined ? t.thinking : t.thought}
+            at={at}
+            duration={duration}
+          >
+            <Markdown>{part.text}</Markdown>
+          </ChatActivityStep>
+        ) : (
+          <ToolStep key={row.key} part={part} plural={plural} at={at} duration={duration} />
+        );
       })}
     </ChatActivity>
   );

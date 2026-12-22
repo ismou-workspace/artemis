@@ -322,6 +322,7 @@ export function createAnswerWriter({
           // A tool call shows its whole input once the model has written it.
           const call = block?.type === 'tool_use';
           if (!call && time) time.endedAt = Date.now();
+          else if (time) time.writtenAt = Date.now();
           const part =
             block && partOfBlock(block, call ? outputs[block.id] : undefined, true, time);
           if (part && index !== undefined) replace(index, part);
@@ -380,6 +381,9 @@ export function createAnswerWriter({
     step: AnswerStep,
   ): Promise<void> {
     for (const call of calls) {
+      // It ran once the calls before it had: that wait is theirs.
+      const time = step.times[step.blocks.indexOf(call)];
+      if (time?.writtenAt !== undefined) time.queuedMs = Date.now() - time.writtenAt;
       const outcome = await untilAborted(
         tools.run(call.name, call.input, handle.signal, call.id),
         handle.signal,
@@ -393,7 +397,6 @@ export function createAnswerWriter({
       step.results.push(result);
       if (outcome.fileIds?.length) step.fileIds = [...(step.fileIds ?? []), ...outcome.fileIds];
       step.outputs[call.id] = outcome.output;
-      const time = step.times[step.blocks.indexOf(call)];
       if (time) time.endedAt = Date.now();
       const index = parts.findIndex((part) => part.kind === 'tool' && part.id === call.id);
       const part = partOfBlock(call, outcome.output, true, time);

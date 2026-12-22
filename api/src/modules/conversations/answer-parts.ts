@@ -12,6 +12,8 @@ export type ToolStatus = 'running' | 'waiting' | 'done' | 'failed';
 interface PartTimes {
   startedAt: string | null;
   endedAt: string | null;
+  /** A tool's: how long it waited behind the other calls of its request before it ran. */
+  queuedMs?: number;
 }
 
 /**
@@ -83,7 +85,11 @@ export function partOfBlock(
   running: boolean,
   time: BlockTime | null | undefined,
 ): AssistantPart | undefined {
-  const timing = { startedAt: isoOf(time?.startedAt), endedAt: isoOf(time?.endedAt) };
+  const timing = {
+    startedAt: isoOf(time?.startedAt),
+    endedAt: isoOf(time?.endedAt),
+    ...(time?.queuedMs !== undefined && { queuedMs: time.queuedMs }),
+  };
   switch (block.type) {
     case 'thinking':
       return { kind: 'thinking', text: block.thinking, ...timing };

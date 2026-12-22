@@ -16,8 +16,13 @@ import type { AnswerRecord, PersonMessageRecord } from './message.repository';
 export const NO_TOOL_RESULT = 'The answer ended before this tool gave its result.';
 
 /** A part's times, as its provider metadata carries them (see `PartTimingSchema`). */
-export function timingMetadata(startedAt: string | null, endedAt: string | null) {
-  return { [ARTEMIS_METADATA_KEY]: { startedAt, endedAt } };
+export function timingMetadata(
+  startedAt: string | null,
+  endedAt: string | null,
+  queuedMs?: number,
+) {
+  const timing = { startedAt, endedAt, ...(queuedMs !== undefined && { queuedMs }) };
+  return { [ARTEMIS_METADATA_KEY]: timing };
 }
 
 type ToolAssistantPart = Extract<AssistantPart, { kind: 'tool' }>;
@@ -34,7 +39,7 @@ function toolPart(part: ToolAssistantPart): ArtemisUIMessagePart {
   if (part.status === 'running' || part.status === 'waiting') {
     return { ...base, state: 'input-available' };
   }
-  const resultProviderMetadata = timingMetadata(null, part.endedAt);
+  const resultProviderMetadata = timingMetadata(null, part.endedAt, part.queuedMs);
   if (part.result?.error === null) {
     return { ...base, state: 'output-available', output: part.result, resultProviderMetadata };
   }

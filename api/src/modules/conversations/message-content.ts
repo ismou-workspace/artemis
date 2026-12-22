@@ -104,6 +104,10 @@ export interface PersonContent {
 export interface BlockTime {
   startedAt: number;
   endedAt: number | null;
+  /** A call of Artemis's tools: when the model was done writing it, before it ran. */
+  writtenAt?: number;
+  /** How long it then waited behind the other calls before it ran. */
+  queuedMs?: number;
 }
 
 /**

@@ -80,9 +80,12 @@ describe('the steps of an answer', () => {
     );
 
     const dialog = screen.getByRole('dialog', { name: 'Steps' });
-    const [first, second] = within(dialog).getAllByRole('listitem');
-    expect(first?.textContent).toContain('1,000 msThought4,000 ms');
-    expect(second?.textContent).toContain('5,000 msSearched “Analytical Engine”87,000 ms');
+    const rows = within(dialog).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('0 msWaiting1,000 ms'),
+      expect.stringContaining('1,000 msThought4,000 ms'),
+      expect.stringContaining('5,000 msSearched “Analytical Engine”87,000 ms'),
+    ]);
   });
 
   it('shows the texts and what was sent meanwhile between the steps, in order', () => {
@@ -121,7 +124,8 @@ describe('the steps of an answer', () => {
     expect(within(dialog).getByText('waited 82,000 ms')).toBeTruthy();
     const order = within(dialog)
       .getAllByRole('listitem')
-      .map((step) => step.textContent);
+      .map((step) => step.textContent)
+      .filter((text) => !text?.includes('Waiting'));
     expect(order).toEqual(
       [
         'Which engine?',
@@ -132,6 +136,43 @@ describe('the steps of an answer', () => {
         'Here is the answer.',
       ].map((text) => expect.stringContaining(text)),
     );
+  });
+
+  it('counts every moment once: what a call waited behind another is not its own', () => {
+    const first = search(1, 6);
+    // Written from 2s to 3s while the first one waited to run; it ran once that one ended, at 6s.
+    const second = search(2, 9);
+    if (second.type !== 'reasoning' && second.state === 'output-available') {
+      second.resultProviderMetadata = {
+        [ARTEMIS_METADATA_KEY]: { startedAt: null, endedAt: at(9), queuedMs: 3000 },
+      };
+    }
+    // The first one's own writing took 1s, then it waited 1s for the second one to be written.
+    if (first.type !== 'reasoning' && first.state === 'output-available') {
+      first.resultProviderMetadata = {
+        [ARTEMIS_METADATA_KEY]: { startedAt: null, endedAt: at(6), queuedMs: 1000 },
+      };
+    }
+    render(
+      <StepsDialog
+        open
+        onOpenChange={() => {}}
+        segments={[steps(first, second, thought(12, 13))]}
+        parts={[]}
+        sentAt={at(1)}
+        sources={noSources}
+        files={noFiles}
+        active={false}
+      />,
+    );
+
+    const rows = within(screen.getByRole('dialog')).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('0 msSearched “Analytical Engine”4,000 ms'),
+      expect.stringContaining('1,000 msSearched “Analytical Engine”4,000 ms'),
+      expect.stringContaining('8,000 msWaiting3,000 ms'),
+      expect.stringContaining('11,000 msThought1,000 ms'),
+    ]);
   });
 
   it('shows nothing while closed', () => {

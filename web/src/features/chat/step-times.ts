@@ -1,37 +1,107 @@
 import type { ArtemisUIMessagePart } from '@ismou-workspace/artemis-contracts';
 import { isToolPart, partTiming } from '@ismou-workspace/artemis-contracts';
+import type { ActivityPart, Segment } from '@ismou-workspace/artemis-contracts/client';
 
-/** When something of an answer began and ended, in milliseconds since the epoch. */
-export interface Span {
-  startedAt?: number;
-  endedAt?: number;
-}
+/** A gap shorter than this between two steps counts in the one before: no row for it. */
+const MIN_WAIT_MS = 100;
 
 const timeOf = (instant: string | null | undefined) => (instant ? Date.parse(instant) : undefined);
 
-/** When one part was written: a thought, a text or a tool. */
-export function spanOf(part: ArtemisUIMessagePart): Span {
-  const { startedAt, endedAt } = partTiming(part);
-  return { startedAt: timeOf(startedAt), endedAt: timeOf(endedAt) };
+/** When something of an answer began and ended, and what it took, in milliseconds. */
+interface Span {
+  startedAt?: number;
+  endedAt?: number;
+  took?: number;
 }
 
 /**
- * When a text of the answer was written, its parts from `start` to `end` (excluded): from the
- * first one begun to the last one ended, none while one of them goes on.
+ * When one part was written (a thought, a text) or ran (a tool), and what it took: a tool's time
+ * spent waiting behind the other calls of its request is theirs, not its own.
  */
-export function textSpanOf(
-  parts: readonly ArtemisUIMessagePart[],
-  start: number,
-  end = parts.length,
-): Span {
-  const spans = parts
-    .slice(start, end)
-    .filter((part) => part.type === 'text' || isToolPart(part))
-    .map(spanOf);
+function spanOf(part: ArtemisUIMessagePart): Span {
+  const timing = partTiming(part);
+  const startedAt = timeOf(timing.startedAt);
+  const endedAt = timeOf(timing.endedAt);
+  if (startedAt === undefined || endedAt === undefined) return { startedAt, endedAt };
+  return { startedAt, endedAt, took: Math.max(0, endedAt - startedAt - (timing.queuedMs ?? 0)) };
+}
+
+/** A text of the answer, from its parts: none of its times while one of them goes on. */
+function textSpanOf(parts: readonly ArtemisUIMessagePart[]): Span {
+  const spans = parts.filter((part) => part.type === 'text' || isToolPart(part)).map(spanOf);
   const starts = spans.flatMap((span) => span.startedAt ?? []);
-  const ends = spans.flatMap((span) => span.endedAt ?? []);
+  const startedAt = starts.length > 0 ? Math.min(...starts) : undefined;
+  if (spans.length === 0 || spans.some((span) => span.took === undefined)) return { startedAt };
   return {
-    startedAt: starts.length > 0 ? Math.min(...starts) : undefined,
-    endedAt: ends.length > 0 && ends.length === spans.length ? Math.max(...ends) : undefined,
+    startedAt,
+    endedAt: Math.max(...spans.map((span) => span.endedAt ?? 0)),
+    took: spans.reduce((sum, span) => sum + (span.took ?? 0), 0),
   };
+}
+
+/** One row of the timeline. `at` counts from the message sent; `took` is what it lasted. */
+export type TimelineRow = { key: string; at?: number; took?: number } & (
+  | { kind: 'wait' }
+  | { kind: 'text'; text: string }
+  | { kind: 'steer'; text: string }
+  | { kind: 'step'; part: ActivityPart }
+);
+
+/**
+ * The answer's segments as the rows of a timeline, in order. Every moment between the message and
+ * the last row is counted once: what no step took is a `wait` row (or, when too short to show,
+ * counts in the step before), so each row begins at the sum of what the ones before took. A
+ * message the person sent meanwhile runs beside the steps: its `took` is how long it waited.
+ */
+export function timelineOf(
+  segments: readonly Segment[],
+  parts: readonly ArtemisUIMessagePart[],
+  sentAt: string | undefined,
+): TimelineRow[] {
+  const origin = timeOf(sentAt);
+  const rows: TimelineRow[] = [];
+  // Counted up to here.
+  let until = origin;
+  let previous: TimelineRow | undefined;
+  const since = (instant: number | undefined) =>
+    origin === undefined || instant === undefined ? undefined : Math.max(0, instant - origin);
+
+  const add = (row: TimelineRow, { startedAt, endedAt, took }: Span) => {
+    if (until !== undefined && startedAt !== undefined && startedAt > until) {
+      const gap = startedAt - until;
+      if (previous?.took !== undefined && gap < MIN_WAIT_MS) previous.took += gap;
+      else rows.push({ kind: 'wait', key: `wait-${row.key}`, at: since(until), took: gap });
+    }
+    const added = { ...row, at: since(startedAt), took };
+    rows.push(added);
+    previous = added;
+    const reached = endedAt ?? startedAt;
+    if (reached !== undefined) until = Math.max(until ?? reached, reached);
+  };
+
+  segments.forEach((segment, position) => {
+    if (segment.kind === 'text') {
+      const end = segments[position + 1]?.start;
+      add(
+        { kind: 'text', key: `text-${segment.start}`, text: segment.text },
+        textSpanOf(parts.slice(segment.start, end)),
+      );
+    } else if (segment.kind === 'steer') {
+      const sent = Date.parse(segment.data.at);
+      rows.push({
+        kind: 'steer',
+        key: `steer-${segment.start}`,
+        text: segment.data.text,
+        at: since(sent),
+        took: until !== undefined && until > sent ? until - sent : undefined,
+      });
+    } else {
+      segment.parts.forEach((part, index) => {
+        // Thoughts have no id: their place in the answer is theirs for good.
+        const key = part.type === 'reasoning' ? `${segment.start}:${index}` : part.toolCallId;
+        add({ kind: 'step', key, part }, spanOf(part));
+      });
+    }
+  });
+  return rows;
 }

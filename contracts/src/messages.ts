@@ -27,6 +27,8 @@ export const ARTEMIS_METADATA_KEY = 'artemis';
 export const PartTimingSchema = z.object({
   startedAt: z.iso.datetime().nullable().optional(),
   endedAt: z.iso.datetime().nullable().optional(),
+  /** A tool's: how long it waited behind the other calls of its request before it ran. */
+  queuedMs: z.number().int().nonnegative().optional(),
 });
 
 export type PartTiming = z.infer<typeof PartTimingSchema>;
@@ -214,7 +216,11 @@ export function partTiming(part: ArtemisUIMessagePart): PartTiming {
   if (isToolPart(part)) {
     const started = of(part.callProviderMetadata);
     const ended = 'resultProviderMetadata' in part ? of(part.resultProviderMetadata) : {};
-    return { startedAt: started.startedAt ?? null, endedAt: ended.endedAt ?? null };
+    return {
+      startedAt: started.startedAt ?? null,
+      endedAt: ended.endedAt ?? null,
+      ...(ended.queuedMs !== undefined && { queuedMs: ended.queuedMs }),
+    };
   }
   if (part.type === 'text' || part.type === 'reasoning') return of(part.providerMetadata);
   return {};

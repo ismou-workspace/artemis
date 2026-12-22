@@ -92,7 +92,7 @@ export function createUIChunkWriter(messageId: string, metadata: MessageMetadata
         });
       }
       if (current.status === 'done' || current.status === 'failed') {
-        const providerMetadata = timingMetadata(null, current.endedAt);
+        const providerMetadata = timingMetadata(null, current.endedAt, current.queuedMs);
         const output = JSON.stringify(current.result);
         if (output !== sent.output) {
           sent.output = output;
