@@ -1,5 +1,5 @@
 import type { Conversation } from '@ismou-workspace/artemis-contracts';
-import { ChatStatus, Stack } from '@ismou-workspace/ui';
+import { ChatStatus } from '@ismou-workspace/ui';
 import { useMessages } from '../../translations';
 import { ArtemisMascot } from '../assistant/artemis-mascot';
 import { ChatIntro } from './chat-intro';
@@ -18,8 +18,9 @@ export interface ArtemisChatProps {
 }
 
 /**
- * Artemis's name, and what it is doing right under it. The line has its room whether Artemis works
- * or not (the thread under it never moves when it comes and goes), and it fades rather than cuts.
+ * Artemis's mascot, and over the foot of its body a bubble naming it. While Artemis works, the
+ * bubble grows to hold what it does, under the name. The room under the mascot is always that of
+ * the grown bubble: the thread never moves when the status comes and goes.
  */
 function ArtemisHeader({
   title,
@@ -32,22 +33,27 @@ function ArtemisHeader({
 }) {
   const status = useDwellLabel(running ? label : undefined);
   return (
-    <Stack gap="xs" align="center" className="text-center">
-      <ArtemisMascot size={56} thinking={running} />
-      <Stack gap="none" align="center">
-        <span className="font-semibold text-base leading-6">{title}</span>
-        <div className="h-5">
-          <ChatStatus
-            aria-live="off"
-            className={`text-muted-foreground leading-5 transition-opacity duration-300 ${
-              status.visible ? 'opacity-100' : 'opacity-0'
+    <div className="flex flex-col items-center text-center">
+      <ArtemisMascot size={72} thinking={running} />
+      <div className="relative -mt-2.5 flex h-11 w-full justify-center">
+        <div className="pointer-events-auto flex h-fit max-w-64 flex-col items-center rounded-2xl border border-border bg-panel px-3 py-0.5 shadow-sm">
+          <span className="max-w-full truncate font-semibold text-xs leading-5">{title}</span>
+          <div
+            className={`grid max-w-full transition-all duration-300 motion-reduce:transition-none ${
+              status.visible
+                ? 'grid-cols-[1fr] grid-rows-[1fr] opacity-100'
+                : 'grid-cols-[0fr] grid-rows-[0fr] opacity-0'
             }`}
           >
-            {status.label}
-          </ChatStatus>
+            <div className="min-h-0 min-w-0 overflow-hidden">
+              <ChatStatus aria-live="off" className="text-muted-foreground text-xs leading-4">
+                {status.label}
+              </ChatStatus>
+            </div>
+          </div>
         </div>
-      </Stack>
-    </Stack>
+      </div>
+    </div>
   );
 }
 
