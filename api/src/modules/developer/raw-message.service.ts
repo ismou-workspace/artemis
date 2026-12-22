@@ -44,7 +44,7 @@ export function createRawMessageService({ messages, files, settings }: RawMessag
           return rawTextOf(userMessageBlocks({ ...content, context }, local, onComputer(local)));
         }
         for (const step of message.content.steps) {
-          const steer = step.steers?.find(({ id }) => id === messageId);
+          const steer = step.steers?.find(({ id, at }) => (id ?? at) === messageId);
           if (!steer) continue;
           const local = await localFiles(steer.fileIds);
           return rawTextOf(steerBlocks(steer, local, onComputer(local)));

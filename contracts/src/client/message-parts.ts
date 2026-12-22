@@ -110,6 +110,8 @@ export function segmentsOf(parts: readonly ArtemisUIMessagePart[]): Segment[] {
 function citationsAfter(parts: readonly ArtemisUIMessagePart[], index: number): string[] {
   const urls: string[] = [];
   for (const part of parts.slice(index + 1)) {
+    // What the person sent meanwhile may land between a text and its sources.
+    if (part.type === 'data-queued') continue;
     if (part.type !== 'source-url') break;
     urls.push(part.url);
   }

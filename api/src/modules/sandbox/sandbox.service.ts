@@ -191,7 +191,7 @@ export function createSandboxService({ dormice, settings }: SandboxServiceOption
 
       /** A file larger than Dormice reads at once: split on the computer, read piece by piece. */
       async function readInChunks(found: DormiceAccess, path: string, signal?: AbortSignal) {
-        const size = Number(await succeed(`stat -c %s -- ${shellQuote(path)}`, signal));
+        const size = Number(await succeed(`stat -L -c %s -- ${shellQuote(path)}`, signal));
         if (!(size <= MAX_TRANSFER_BYTES)) {
           throw new SandboxError(
             `The file is over ${MAX_TRANSFER_BYTES / (1024 * 1024)} MB: it can't be read.`,

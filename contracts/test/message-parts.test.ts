@@ -91,6 +91,17 @@ describe('an answer’s parts, as the chat shows them', () => {
     expect(textOf(parts)).toBe('Babbage designed it.\n\n\n Lovelace wrote for it.');
   });
 
+  it('keeps a text’s sources when a message is queued between them', () => {
+    const parts: ArtemisUIMessagePart[] = [
+      { type: 'text', text: 'Babbage designed it.' },
+      { type: 'data-queued', data: { id: 'q', text: 'And?', fileIds: [], entities: [], at: '' } },
+      { type: 'source-url', sourceId: BABBAGE, url: BABBAGE, title: 'Charles Babbage' },
+    ];
+    expect(segmentsOf(parts)).toEqual([
+      { kind: 'text', start: 0, text: `Babbage designed it. [source](<${BABBAGE}>)` },
+    ]);
+  });
+
   it('shows what the person sent meanwhile as a segment of its own, between the texts', () => {
     const steer = {
       id: 'steer-1',

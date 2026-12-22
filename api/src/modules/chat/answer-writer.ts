@@ -217,17 +217,21 @@ export function createAnswerWriter({
   ): Promise<AnswerMessage> {
     const { conversation } = job;
     const { path, system } = view;
-    const conversationFileIds = new Set(
-      path.flatMap((message) =>
+    // What every message of the path carries: what was attached, what answers' tools gave, and
+    // what was sent into them.
+    const fileIdsOf = (of: readonly AnswerStep[]) =>
+      of.flatMap((step) => [
+        ...(step.fileIds ?? []),
+        ...(step.steers ?? []).flatMap((steer) => steer.fileIds),
+      ]);
+    const conversationFileIds = new Set([
+      ...path.flatMap((message) =>
         message.author === 'person'
-          ? [...message.content.attachments.map(({ fileId }) => fileId)]
-          : [],
+          ? message.content.attachments.map(({ fileId }) => fileId)
+          : fileIdsOf(message.content.steps),
       ),
-    );
-    const steered = steps.flatMap((step) => (step.steers ?? []).flatMap((steer) => steer.fileIds));
-    for (const fileId of [...steps.flatMap((step) => step.fileIds ?? []), ...steered]) {
-      conversationFileIds.add(fileId);
-    }
+      ...fileIdsOf(steps),
+    ]);
     const localFiles = new Map<string, LocalMessageFile>();
     const conversationFiles = files.findMany([...conversationFileIds]);
     for (const file of conversationFiles) {
@@ -548,7 +552,7 @@ export function createAnswerWriter({
 
       // What the person sent and the answer never wrote in (it ended first) stays in it, as a last
       // step: the next answer of the conversation is given it.
-      const unwritten = handle.drainSteers();
+      const unwritten = handle.closeSteers();
       if (unwritten.length > 0) {
         const last: AnswerStep = { blocks: [], results: [], outputs: {}, times: [] };
         joinSteers(last, unwritten, parts, handle);

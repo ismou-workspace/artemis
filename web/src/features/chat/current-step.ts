@@ -18,7 +18,8 @@ const FILE_TOOLS = new Set<string>([TOOL_NAMES.read, TOOL_NAMES.write, TOOL_NAME
  * yet, reads as "working".
  */
 export function currentStepLabel(parts: readonly ArtemisUIMessagePart[], t: StepMessages): string {
-  const lastPart = parts.at(-1);
+  // What waits to join the answer (`data-queued`) is nothing the assistant does.
+  const lastPart = parts.findLast((part) => part.type !== 'data-queued');
   if (lastPart?.type === 'text' && lastPart.state === 'streaming') return t.writing;
   const last = parts.findLast((part) => part.type === 'reasoning' || isToolPart(part));
   if (last?.type === 'reasoning') return last.state === 'streaming' ? t.thinking : t.working;

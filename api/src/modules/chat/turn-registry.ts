@@ -54,6 +54,8 @@ export interface TurnHandle {
    * writes them in at its next step boundary, or at its end.
    */
   drainSteers(): Steer[];
+  /** The last drain: what is sent afterwards is refused, as with no answer being written. */
+  closeSteers(): Steer[];
 }
 
 export interface TurnIdentity {
@@ -116,6 +118,8 @@ interface RunningTurn extends TurnIdentity {
   endStatus: TurnEnding['status'];
   /** What was sent while it runs, not yet written into the answer. */
   inbox: Steer[];
+  /** The answer took its last steers: none can join it anymore. */
+  closedToSteers: boolean;
   emit(event: TurnEvent): void;
 }
 
@@ -198,6 +202,7 @@ export function createTurnRegistry({ onEnd }: TurnRegistryOptions = {}) {
         followedAtEnd: false,
         endStatus: undefined,
         inbox: [],
+        closedToSteers: false,
         emit: (event) => emit(event),
       };
       const emit = (event: TurnEvent) => {
@@ -241,8 +246,18 @@ export function createTurnRegistry({ onEnd }: TurnRegistryOptions = {}) {
         });
       };
       const drainSteers = () => turn.inbox.splice(0);
+      const closeSteers = () => {
+        turn.closedToSteers = true;
+        return drainSteers();
+      };
       turns.set(identity.conversationId, turn);
-      turn.finished = run({ signal: controller.signal, emit, wait, drainSteers }).finally(() => {
+      turn.finished = run({
+        signal: controller.signal,
+        emit,
+        wait,
+        drainSteers,
+        closeSteers,
+      }).finally(() => {
         turns.delete(identity.conversationId);
         onEnd?.(identity, { followed: turn.followedAtEnd, status: turn.endStatus });
       });
@@ -270,7 +285,7 @@ export function createTurnRegistry({ onEnd }: TurnRegistryOptions = {}) {
      */
     steer(conversationId: string, steer: Steer): boolean {
       const turn = turns.get(conversationId);
-      if (!turn || turn.controller.signal.aborted) return false;
+      if (!turn || turn.closedToSteers || turn.controller.signal.aborted) return false;
       turn.inbox.push(steer);
       // Told to every page following the answer, a reloaded one included: it waits there.
       turn.emit({ type: 'queued', steer });
