@@ -201,11 +201,11 @@ describe('the assistant’s entities', () => {
       content: expect.stringContaining('Not found: No such entity.'),
     });
 
-    // Signed out of the core: the types are unknown, and the tool says so.
+    // Signed out of the core: the types last read are still told, and the tool says so.
     test.entities.state.refuse = { status: 401, message: 'Sign in again.' };
     scriptCall(test, TOOL_NAMES.findEntities, { type: 'calendar.event' });
     await test.send(ada, { kind: 'message', parentId: null, text: 'Find them.' });
-    expect(firstTextOf(test.melious.requests[2])).toContain('<entity_types status="unavailable"/>');
+    expect(firstTextOf(test.melious.requests[2])).toContain('<type id="calendar.event"');
     expect(toolResultsOf(test.melious.requests[3])[0]).toMatchObject({
       is_error: true,
       content: expect.stringContaining('signed out'),
@@ -224,6 +224,25 @@ describe('the assistant’s entities', () => {
       is_error: true,
       content: expect.stringContaining('No type `contacts.contact` now'),
     });
+  });
+
+  it('tells the types last read, and reads them again for the next message', async () => {
+    const test = createArtemisTest();
+    const ada = await test.signedIn(ADA, false, [...READ_EVENTS]);
+    const ask = async (text: string) => {
+      await test.send(ada, { kind: 'message', parentId: null, text });
+      return firstTextOf(test.melious.requests.at(-1));
+    };
+
+    test.entities.state.refuse = { status: 503, message: 'Later.' };
+    expect(await ask('One')).toContain('<entity_types status="unavailable"/>');
+
+    test.entities.state.refuse = undefined;
+    expect(await ask('Two')).toContain('<type id="calendar.event"');
+
+    test.entities.state.types = [];
+    expect(await ask('Three')).toContain('<type id="calendar.event"');
+    expect(await ask('Four')).not.toContain('<type id="calendar.event"');
   });
 
   it('changes an entity once the person allows it, and refuses a second answer', async () => {

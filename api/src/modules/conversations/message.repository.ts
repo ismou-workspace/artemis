@@ -162,6 +162,18 @@ export function createMessageRepository(database: ArtemisDatabase) {
         .map(toRecord);
     },
 
+    /** Where each message hangs, without its content: enough for the tree of its versions. */
+    nodesByConversation(
+      conversationId: string,
+    ): Pick<MessageRecord, 'id' | 'parentId' | 'visitedAt'>[] {
+      return database
+        .select({ id: messages.id, parentId: messages.parentId, visitedAt: messages.visitedAt })
+        .from(messages)
+        .where(eq(messages.conversationId, conversationId))
+        .orderBy(asc(messages.createdAt))
+        .all();
+    },
+
     /** The version shown goes through these messages now. */
     markVisited(messageIds: readonly string[], at = new Date()): void {
       if (messageIds.length === 0) return;

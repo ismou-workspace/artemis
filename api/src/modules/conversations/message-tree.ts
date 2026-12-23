@@ -52,6 +52,16 @@ export function createMessageTree<Node extends TreeNode>(nodes: readonly Node[])
     },
 
     /**
+     * The messages of the path to `leafId` that have other versions: the only ones `leafFrom`
+     * chooses between, so the only ones to mark as shown.
+     */
+    choicesTo(leafId: string): string[] {
+      return this.pathTo(leafId)
+        .filter((node) => (children.get(node.parentId)?.length ?? 0) > 1)
+        .map((node) => node.id);
+    },
+
+    /**
      * Where the conversation goes on from `id`: by the version shown last of each message after
      * it (the latest one, of those never shown), all the way down.
      */

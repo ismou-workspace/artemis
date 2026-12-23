@@ -140,7 +140,7 @@ An update reads the entity first and sends its data whole, the fields given repl
 
 The system context of each message (`<system_context_{secret}>`, see [Turns](#turns)) carries:
 
-- `<entity_types>`: the types having a provider the person consented to and whose `read` they granted, each with its names, parent, the operations granted and its providers; `status="unavailable"` when the core can't tell. It is sent when it changes.
+- `<entity_types>`: the types having a provider the person consented to and whose `read` they granted, each with its names, parent, the operations granted and its providers; `status="unavailable"` when the core can't tell. It is sent when it changes. The types and providers are kept per account as last read (`modules/entities/entity-catalog.ts`): a message is told them at once and they are read again behind it, so a change reaches the message after; only an account with none yet (a restart) waits for the core. The entity tools always ask the core.
 - `<page>`: in the dock, the page the message came from (its app, title, description, entities), with its actions when the conversation has `page_action`. It is sent with every message.
 
 The entities attached with the `+` menu come in the person's message, in `<user_message>`, each as an `<attachment type="entity">` (`TurnInput.entities`, 10 at most). Each is read as the message goes (one out of reach refuses it, `422`) and kept as it was (20,000 characters of JSON at most). A file entity (its type's `file`) is fetched through its operation (25 MB at most, `MAX_ATTACHMENT_BYTES`), kept as a file of the conversation, and follows the attachments' way; past the cap, its data alone goes, with a note. The message shows each as a chip (`MessageEntity`).

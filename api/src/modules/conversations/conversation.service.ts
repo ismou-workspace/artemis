@@ -140,7 +140,7 @@ export function createConversationService({
       const leaf = tree.leafFrom(messageId);
       if (!leaf) throw new HTTPException(404, { message: 'Message not found.' });
       conversations.update(record.id, { activeLeafId: leaf.id });
-      messages.markVisited(tree.pathTo(leaf.id).map((message) => message.id));
+      messages.markVisited(tree.choicesTo(leaf.id));
       return view({ ...record, activeLeafId: leaf.id });
     },
 

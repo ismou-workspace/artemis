@@ -2,7 +2,7 @@ import type { ConversationRecord } from '../conversations/conversation.repositor
 import type { MessageRepository, PersonMessageRecord } from '../conversations/message.repository';
 import type { Attachment, PersonContent } from '../conversations/message-content';
 import { createMessageTree } from '../conversations/message-tree';
-import { EntityCallError, type EntityGateway } from '../entities/entity.gateway';
+import type { EntityCatalogService } from '../entities/entity-catalog';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MemoryService } from '../memory/memory.service';
 import type { Sandbox } from '../sandbox/sandbox.service';
@@ -23,7 +23,7 @@ export interface TurnPreparationOptions {
   files: Pick<ConversationFileService, 'findMany' | 'content' | 'keep' | 'freeName'>;
   memory: Pick<MemoryService, 'current'>;
   skills: Pick<SkillService, 'current'>;
-  entities: EntityGateway;
+  catalog: Pick<EntityCatalogService, 'current'>;
 }
 
 /**
@@ -58,25 +58,20 @@ export function createTurnPreparation({
   files,
   memory,
   skills,
-  entities,
+  catalog,
 }: TurnPreparationOptions) {
-  /**
-   * The entity types the person reaches: `'unavailable'` when the core does not answer.
-   */
+  /** The entity types the person reaches, with what their session grants now. */
   async function entityTypesOf(job: Job): Promise<EntityTypeEntry[] | 'unavailable'> {
-    const { session, granted } = job.asker;
-    return Promise.all([entities.types(session), entities.providers(session)])
-      .then(([types, providers]) => entityTypeEntries(types, providers, granted))
-      .catch((error: unknown): 'unavailable' => {
-        if (!(error instanceof EntityCallError)) throw error;
-        return 'unavailable';
-      });
+    const { accountId, session, granted } = job.asker;
+    const known = await catalog.current(accountId, session);
+    if (known === 'unavailable') return known;
+    return entityTypeEntries(known.types, known.providers, granted);
   }
 
   return {
     /**
-     * Writes the file descriptors and context once. The memory, the skills and the core are read at once,
-     * while the conversation's setup is still being made.
+     * Writes the file descriptors and context once. The memory, the skills and the entity types are
+     * read at once, while the conversation's setup is still being made.
      */
     async prepare(
       job: Job,
@@ -89,7 +84,7 @@ export function createTurnPreparation({
         (message) => message.content.sent,
       )?.content.sent;
       const { accountId } = conversation;
-      // The memory, the skills, the core and the setup don't wait for each other.
+      // The memory, the skills, the entity types and the setup don't wait for each other.
       const read = Promise.all([
         memory.current(accountId, previous?.memory),
         computer && skills.current(accountId, computer, signal),

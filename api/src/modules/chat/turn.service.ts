@@ -8,6 +8,7 @@ import type { MessageRepository } from '../conversations/message.repository';
 import { createMessageTree } from '../conversations/message-tree';
 import { answerMetadata } from '../conversations/ui-messages';
 import type { EntityGateway } from '../entities/entity.gateway';
+import type { EntityCatalogService } from '../entities/entity-catalog';
 import type { ConversationFileService } from '../files/conversation-file.service';
 import type { MeliousGateway } from '../melious/melious.gateway';
 import type { MemoryService } from '../memory/memory.service';
@@ -78,6 +79,8 @@ export interface TurnServiceOptions {
   turns: TurnRegistry;
   /** The core's entities, for the person asking. */
   entities: EntityGateway;
+  /** What the assistant is told of them. */
+  catalog: Pick<EntityCatalogService, 'current'>;
   logger: Logger;
 }
 
@@ -145,11 +148,8 @@ export function createTurnService(options: TurnServiceOptions) {
         activeLeafId: answer.id,
         updatedAt: now,
       });
-      const tree = createMessageTree(messages.listByConversation(conversation.id));
-      messages.markVisited(
-        tree.pathTo(answer.id).map((message) => message.id),
-        now,
-      );
+      const tree = createMessageTree(messages.nodesByConversation(conversation.id));
+      messages.markVisited(tree.choicesTo(answer.id), now);
       const job: Job = {
         meliousApiKey: settings.find('melious')?.key,
         conversation,

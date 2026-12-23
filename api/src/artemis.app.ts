@@ -31,6 +31,7 @@ import { createRawMessageService } from './modules/developer/raw-message.service
 import { createDictationRoutes } from './modules/dictation/dictation.routes';
 import { createDictationService } from './modules/dictation/dictation.service';
 import { createEntityGateway } from './modules/entities/entity.gateway';
+import { createEntityCatalogService } from './modules/entities/entity-catalog';
 import { createConversationFileRepository } from './modules/files/conversation-file.repository';
 import { createConversationFileRoutes } from './modules/files/conversation-file.routes';
 import { createConversationFileService } from './modules/files/conversation-file.service';
@@ -178,6 +179,7 @@ export function createArtemisApp({
       await conversationService.deleteOwnedBy(accountId);
       await fileService.deleteOwnedBy(accountId);
       preferencesService.forget(accountId);
+      entityCatalog.forget(accountId);
       await memoryService.forgetAll(accountId);
       // Their skills go with their computer.
       skillService.forget(accountId);
@@ -278,6 +280,8 @@ export function createArtemisApp({
     turns,
     compaction,
   });
+  const entities = createEntityGateway({ core: platform.core });
+  const entityCatalog = createEntityCatalogService({ entities, logger: log });
   const turnService = createTurnService({
     conversations,
     messages,
@@ -297,7 +301,8 @@ export function createArtemisApp({
     meliousGateway,
     starter: conversationStarter,
     turns,
-    entities: createEntityGateway({ core: platform.core }),
+    entities,
+    catalog: entityCatalog,
     logger: log,
   });
   const visualsService = createVisualsService({
