@@ -118,6 +118,7 @@ export function AnswerSegments({
           );
         }
         if (row.kind === 'effort') {
+          const shown = row.beside && duration ? t.meanwhile(duration) : duration;
           return (
             <ChatActivityStep
               key={row.key}
@@ -125,7 +126,7 @@ export function AnswerSegments({
               title={row.level ? t.effortChosen(levels[row.level]) : t.effortUnchosen}
               status={row.level ? 'done' : 'failed'}
               at={at}
-              duration={duration}
+              duration={shown}
             />
           );
         }

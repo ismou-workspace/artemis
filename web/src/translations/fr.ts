@@ -154,6 +154,8 @@ export const fr: Translation<ArtemisMessages> = {
       effortUnchosen: 'Jev n’a pas répondu : raisonnement par défaut',
       /** A time between two steps that none of them took. */
       waiting: 'Attente',
+      /** What something done while the step before ran took. */
+      meanwhile: (time: string) => `${time} en parallèle`,
       /** How long a message sent meanwhile waited for the answer to take it. */
       waited: (time: string) => `a attendu ${time}`,
     },

@@ -83,14 +83,25 @@ export function createTurnPreparation({
   }
 
   return {
-    /** Writes the file descriptors and context once. */
+    /**
+     * Writes the file descriptors and context once. The computer and the core are read at once,
+     * while the conversation's setup is still being made.
+     */
     async prepare(
       job: Job,
-      setup: ConversationSetup,
+      setup: Promise<Pick<ConversationSetup, 'secret'>>,
       computer: Sandbox | undefined,
       signal: AbortSignal,
     ): Promise<PersonContent> {
       const { person, conversation } = job;
+      // The computer, the core and the setup don't wait for each other.
+      const read = Promise.all([
+        computer && computerOf(computer, signal),
+        entityTypesOf(job),
+        setup,
+      ]);
+      // Awaited below, once the attachments are: its failure is heard there.
+      read.catch(() => undefined);
       const found = new Map(
         files
           .findMany(person.content.attachments.map((attachment) => attachment.fileId))
@@ -106,13 +117,9 @@ export function createTurnPreparation({
       }
 
       const earlier = earlierPersons(messages, conversation, person);
-      // The computer and the core don't wait for each other.
-      const [held, entityTypes] = await Promise.all([
-        computer && computerOf(computer, signal),
-        entityTypesOf(job),
-      ]);
+      const [held, entityTypes, { secret }] = await read;
       const { context, sent } = systemContextFor({
-        secret: setup.secret,
+        secret,
         now: new Date(),
         user: {
           name: job.asker.name,

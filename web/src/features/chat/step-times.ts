@@ -47,7 +47,8 @@ function textSpanOf(parts: readonly ArtemisUIMessagePart[]): Span {
 export type TimelineRow = { key: string; at?: number; took?: number } & (
   | { kind: 'wait' }
   | { kind: 'preparation'; computer: boolean }
-  | { kind: 'effort'; level: EffortChoice['level'] }
+  /** `beside`: chosen while the row before ran: what it took is not in the sum. */
+  | { kind: 'effort'; level: EffortChoice['level']; beside?: boolean }
   | { kind: 'text'; text: string }
   | { kind: 'steer'; text: string }
   | { kind: 'step'; part: ActivityPart }
@@ -56,8 +57,9 @@ export type TimelineRow = { key: string; at?: number; took?: number } & (
 /**
  * The answer's segments as the rows of a timeline, in order. Every moment between the message and
  * the last row is counted once: what no step took is a `wait` row (or, when too short to show,
- * counts in the step before), so each row begins at the sum of what the ones before took. A
- * message the person sent meanwhile runs beside the steps: its `took` is how long it waited.
+ * counts in the step before), so each row begins at the sum of what the ones before took. Two
+ * things run beside the steps, out of that sum: the level of reasoning, chosen while the context
+ * is read, and a message the person sent meanwhile, whose `took` is how long it waited.
  */
 export function timelineOf(
   segments: readonly Segment[],
@@ -97,7 +99,15 @@ export function timelineOf(
     add({ kind: 'preparation', key: 'preparation', computer }, spanBetween(preparation));
   }
   if (effort) {
-    add({ kind: 'effort', key: 'effort', level: effort.level }, spanBetween(effort));
+    const row = { kind: 'effort', key: 'effort', level: effort.level } as const;
+    const { startedAt, took } = spanBetween(effort);
+    // Chosen while the context was read: a row beside it. What it takes past the context's end
+    // is a wait of the next step.
+    if (preparation && until !== undefined && startedAt !== undefined && startedAt < until) {
+      rows.push({ ...row, beside: true, at: since(startedAt), took });
+    } else {
+      add(row, spanBetween(effort));
+    }
   }
 
   segments.forEach((segment, position) => {

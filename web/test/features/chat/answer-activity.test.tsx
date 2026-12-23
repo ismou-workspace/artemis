@@ -200,6 +200,31 @@ describe('the steps of an answer', () => {
     ]);
   });
 
+  it('keeps out of the sum the level chosen while the context was read', () => {
+    render(
+      <StepsDialog
+        open
+        onOpenChange={() => {}}
+        segments={[steps(thought(3, 4))]}
+        parts={[]}
+        sentAt={at(0)}
+        preparation={{ computer: true, startedAt: at(0), endedAt: at(2) }}
+        effort={{ level: 'low', startedAt: at(0), endedAt: at(1) }}
+        sources={noSources}
+        files={noFiles}
+        active={false}
+      />,
+    );
+
+    const rows = within(screen.getByRole('dialog')).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('0 msRead memory, skills and context2,000 ms'),
+      expect.stringContaining('0 msJev chose the reasoning: Low1,000 ms in parallel'),
+      expect.stringContaining('2,000 msWaiting1,000 ms'),
+      expect.stringContaining('3,000 msThought1,000 ms'),
+    ]);
+  });
+
   it('shows nothing while closed', () => {
     render(
       <StepsDialog

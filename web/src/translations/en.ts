@@ -159,6 +159,8 @@ export const en = {
       effortUnchosen: 'Jev didn’t answer: default reasoning',
       /** A time between two steps that none of them took. */
       waiting: 'Waiting',
+      /** What something done while the step before ran took. */
+      meanwhile: (time: string) => `${time} in parallel`,
       /** How long a message sent meanwhile waited for the answer to take it. */
       waited: (time: string) => `waited ${time}`,
     },

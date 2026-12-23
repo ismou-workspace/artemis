@@ -445,22 +445,40 @@ export function createAnswerWriter({
       let running: AnswerStep | undefined;
 
       try {
-        const setup = await untilAborted(setupOf(conversation), handle.signal);
+        const sandboxed = settings.capabilities().sandbox;
         // One handle for the whole answer: the computer is acquired once.
-        const computer = setup.sandbox ? sandbox.of(conversation.accountId) : undefined;
-        if (needsPreparation(job.person.content, setup.sandbox)) {
+        const computer = sandboxed ? sandbox.of(conversation.accountId) : undefined;
+        // What the first request needs is got at once, none waiting for another: the setup, the
+        // message's context, and the level of reasoning.
+        const setupReady = setupOf(conversation);
+        const prepare = async () => {
+          if (!needsPreparation(job.person.content, sandboxed)) return;
           const startedAt = new Date().toISOString();
-          await untilAborted(
-            preparation.prepare(job, setup, computer, handle.signal),
-            handle.signal,
-          );
+          await preparation.prepare(job, setupReady, computer, handle.signal);
           content.preparation = {
-            computer: setup.sandbox,
+            computer: sandboxed,
             startedAt,
             endedAt: new Date().toISOString(),
           };
           handle.emit({ type: 'preparation', preparation: content.preparation });
-        }
+        };
+        // Left to the decision model, the level is chosen once, from the message answered.
+        const chooseReasoning = async () => {
+          const choice = await reasoning.choose(
+            conversation.model,
+            job.person.content.text,
+            handle.signal,
+          );
+          if (choice) {
+            content.effortChoice = choice;
+            handle.emit({ type: 'effort', choice });
+          }
+          return choice;
+        };
+        const [setup, , choice] = await untilAborted(
+          Promise.all([setupReady, prepare(), chooseReasoning()]),
+          handle.signal,
+        );
         end = { status: 'failed', error: 'The answer took too many steps: ask again to go on.' };
         // The view is read once, as the turn starts: a chunk written meanwhile never changes the
         // context of this turn's later requests. The next turn sees it.
@@ -482,15 +500,6 @@ export function createAnswerWriter({
           entities: entityToolsFor(job, computer, parts, handle),
           compaction: () => view.scope,
         });
-        // Left to the decision model, the level is chosen once, from the message answered.
-        const choice = await untilAborted(
-          reasoning.choose(conversation.model, job.person.content.text, handle.signal),
-          handle.signal,
-        );
-        if (choice) {
-          content.effortChoice = choice;
-          handle.emit({ type: 'effort', choice });
-        }
         const level = choice?.level ?? undefined;
         for (let count = 0; count < MAX_REQUESTS_PER_ANSWER; count++) {
           streaming = { times: [], outputs: {}, partial: { blocks: [], times: [] } };
