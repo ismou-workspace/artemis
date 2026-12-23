@@ -72,13 +72,14 @@ describe('the title of a step', () => {
   });
 
   it('tells what was remembered and recalled, by the memory file’s name', () => {
-    const file = { path: '/home/user/memory/profile.md' };
+    const file = { file: 'profile.md' };
 
-    expect(described(TOOL_NAMES.read, file)).toEqual({
+    expect(described(TOOL_NAMES.memoryRead, file)).toEqual({
       icon: 'memory',
       title: 'Recalled profile.md',
     });
-    expect(described(TOOL_NAMES.write, file).title).toBe('Remembered in profile.md');
+    expect(described(TOOL_NAMES.memoryAppend, file).title).toBe('Remembered in profile.md');
+    expect(described(TOOL_NAMES.memoryDelete, file).title).toBe('Forgot profile.md');
   });
 
   it('names a picture by the file kept, else by the name asked for', () => {

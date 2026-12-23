@@ -71,7 +71,7 @@ describe("the person's computer", () => {
     };
     const { started, conversation } = await test.send(administrator, hello);
     expect(request().tools).not.toContain(TOOL_NAMES.bash);
-    expect(request().system).not.toContain('## Memory');
+    expect(request().system).not.toContain('# Skills');
 
     await test.call('PUT', '/api/settings/services/dormice', administrator, {
       key: 'dormice-test-token',
@@ -84,8 +84,8 @@ describe("the person's computer", () => {
     );
 
     expect(request().tools).toContain(TOOL_NAMES.bash);
-    expect(request().system).toContain('## Memory');
-    expect(JSON.stringify(test.melious.requests.at(-1)?.messages)).toContain('<memory_profile');
+    expect(request().system).toContain('# Skills');
+    expect(JSON.stringify(test.melious.requests.at(-1)?.messages)).toContain('<skills');
   });
 
   it('gets the files people attach', async () => {
@@ -154,7 +154,7 @@ describe("the person's computer", () => {
       await test.call('GET', ARTEMIS_API_PATHS.mainConversation, ada)
     ).json()) as Conversation;
     expect(reread).toBeDefined();
-    expect(test.storage.size).toBe(1);
+    expect(test.storage.size).toBe(2);
   });
 
   it('finds the links of an answer and of the messages it sent', () => {

@@ -1,9 +1,5 @@
 import type { MemoryFile } from '@ismou-workspace/artemis-contracts';
-import {
-  memoryFileName,
-  useForgetMemoryFile,
-  useMemoryFiles,
-} from '@ismou-workspace/artemis-contracts/client';
+import { useForgetMemoryFile, useMemoryFiles } from '@ismou-workspace/artemis-contracts/client';
 import { useLocale } from '@ismou-workspace/translations/react';
 import {
   EmptyState,
@@ -34,7 +30,7 @@ interface MemoryRowProps {
 function MemoryRow({ file, forgetting, onOpen, onForget }: MemoryRowProps) {
   const t = useMessages().settings.memory;
   const locale = useLocale();
-  const name = memoryFileName(file.path);
+  const { name } = file;
   const updated = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
     new Date(file.updatedAt),
   );
@@ -92,14 +88,14 @@ export function MemoryList() {
         <RowList aria-label={t.title}>
           {files.data.map((file) => (
             <MemoryRow
-              key={file.id}
+              key={file.name}
               file={file}
-              forgetting={forget.isPending && forget.variables === file.id}
+              forgetting={forget.isPending && forget.variables === file.name}
               onOpen={() => {
                 setOpened(file);
                 setOpen(true);
               }}
-              onForget={() => forget.mutate(file.id)}
+              onForget={() => forget.mutate(file.name)}
             />
           ))}
         </RowList>

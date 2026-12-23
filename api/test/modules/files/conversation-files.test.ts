@@ -65,7 +65,7 @@ describe('attachments', () => {
 
     // A retry reads the same locally stored attachments.
     await test.send(ada, { kind: 'retry', messageId: started.messageId }, started.conversationId);
-    expect(test.storage.size).toBe(2);
+    expect(test.storage.size).toBe(3);
     expect(test.melious.requests[1]?.messages).toEqual(test.melious.requests[0]?.messages);
   });
 
@@ -133,14 +133,14 @@ describe('attachments', () => {
       text: 'Keep it.',
       fileIds: [pixel.id],
     });
-    expect(test.storage.size).toBe(1);
+    expect(test.storage.size).toBe(2);
 
     const path = fillPath(ARTEMIS_API_PATHS.conversation, {
       conversationId: started.conversationId,
     });
     expect((await test.call('DELETE', path, ada)).status).toBe(204);
 
-    expect(test.storage.size).toBe(0);
+    expect(test.storage.size).toBe(1);
     expect((await test.call('GET', contentPath(pixel.id), ada)).status).toBe(404);
     expect((await test.call('GET', path, ada)).status).toBe(404);
   });

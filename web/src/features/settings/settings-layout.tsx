@@ -23,7 +23,7 @@ function SettingsTab({ to, children }: { to: string; children: ReactNode }) {
 export function SettingsLayout() {
   const t = useMessages().settings;
   const { administrator } = useAppSession();
-  // Memory and skills live on the person's computer: without computers, there are none.
+  // Skills live on the person's computer: without computers, there are none.
   const computer = useCapabilities().data?.sandbox ?? false;
   // The tabs in their order: a tab to the right of the one shown enters from the right, one to its
   // left from the left. The tab bar itself stays still.
@@ -47,11 +47,9 @@ export function SettingsLayout() {
         <Stack gap="lg">
           <PageHeader title={t.title} description={t.description} />
           <TabNav label={t.title}>
+            <SettingsTab to={ARTEMIS_WEB_PATHS.memorySettings}>{t.tabs.memory}</SettingsTab>
             {computer && (
-              <>
-                <SettingsTab to={ARTEMIS_WEB_PATHS.memorySettings}>{t.tabs.memory}</SettingsTab>
-                <SettingsTab to={ARTEMIS_WEB_PATHS.skillsSettings}>{t.tabs.skills}</SettingsTab>
-              </>
+              <SettingsTab to={ARTEMIS_WEB_PATHS.skillsSettings}>{t.tabs.skills}</SettingsTab>
             )}
             <SettingsTab to={ARTEMIS_WEB_PATHS.dangerSettings}>{t.tabs.danger}</SettingsTab>
             {administrator && (

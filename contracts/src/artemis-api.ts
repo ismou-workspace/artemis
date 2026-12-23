@@ -79,15 +79,15 @@ export const ARTEMIS_API_PATHS = {
   /** GET → `Preferences`; PUT `Preferences` → `Preferences`: the account's own. */
   preferences: '/api/preferences',
   /**
-   * GET → `MemoryFile[]`, by path; DELETE → 204: forgets everything about the account. Memory lies
-   * in the account's sandbox: 503 without one.
+   * GET → `MemoryFile[]`, by name; DELETE → 204: forgets everything about the account. Memory
+   * files are kept on the core storage.
    */
   memoryFiles: '/api/memory-files',
   /**
    * GET → `MemoryFileContent`; PUT `MemoryFileInput` → `MemoryFile`; DELETE → 204: one file of
    * the assistant's memory.
    */
-  memoryFile: '/api/memory-files/:fileId',
+  memoryFile: '/api/memory-files/:name',
   /**
    * GET → `Skill[]`, the account's skills by name; POST multipart (`file`: a `.zip` of the skill's
    * folder, or its `SKILL.md` alone) → `Skill`, in place of the account's skill of the same name.
@@ -139,7 +139,7 @@ export const CapabilitiesSchema = z.object({
   assistant: z.boolean(),
   /**
    * Dormice is set: each account has a computer of its own (a sandbox) Artemis runs commands and
-   * keeps files and its memory on.
+   * keeps files and skills on.
    */
   sandbox: z.boolean(),
   /** Brave Search is set: Artemis shows pictures and products. */
@@ -243,6 +243,12 @@ export const TOOL_NAMES = {
   read: 'read',
   write: 'write',
   edit: 'edit',
+  /** A file of the assistant's memory read, written whole, changed, added to or deleted. */
+  memoryRead: 'memory_read',
+  memoryWrite: 'memory_write',
+  memoryReplace: 'memory_replace',
+  memoryAppend: 'memory_append',
+  memoryDelete: 'memory_delete',
   /** A picture drawn, or edited, by OpenAI's GPT Image. */
   generateImage: 'generate_image',
   /** A message sent to the person while the answer goes on: shown as a message of its own. */
@@ -552,34 +558,38 @@ export const ATTACHMENTS_FOLDER = `${SANDBOX_HOME}/attachments`;
 /** The folder of the sandbox holding the account's skills: a folder each, with its `SKILL.md`. */
 export const SKILLS_FOLDER = `${SANDBOX_HOME}/skills`;
 
-/** The folder of the sandbox holding the assistant's memory of the account. */
-export const MEMORY_FOLDER = `${SANDBOX_HOME}/memory`;
-
 /** The longest file of the assistant's memory, in characters. */
 export const MAX_MEMORY_FILE_LENGTH = 100_000;
 
+/** The most files the assistant's memory of an account holds. */
+export const MAX_MEMORY_FILES = 500;
+
 /**
- * The file of memory that says who the person is and how they like answers: the model is given it
- * whole in the system context, and sent again as its diff when it changes; the others are read
- * when they help.
+ * The file of memory that says who the person is and how they like answers: the system context
+ * gives it whole, again each time it changes; the others are read when they help.
  */
-export const MEMORY_PROFILE_PATH = `${MEMORY_FOLDER}/profile.md`;
+export const MEMORY_PROFILE_FILE = 'profile.md';
 
 /**
  * The file of memory that holds the assistant's persona for the account: who it is and how it
- * answers. Until the file exists, the assistant has its default persona. Given whole in the system
- * context, and sent again whole when it changes.
+ * answers. It starts as the default persona. Given whole in the system context, like the profile.
  */
-export const MEMORY_PERSONA_PATH = `${MEMORY_FOLDER}/persona.md`;
+export const MEMORY_PERSONA_FILE = 'persona.md';
+
+/** A file of memory's name: one name, no folder. */
+export const MemoryFileNameSchema = z
+  .string()
+  .normalize()
+  .regex(/^[\p{L}\p{N}_][\p{L}\p{N}._-]{0,99}$/u);
 
 /**
- * A file of the assistant's memory of an account, in the account's sandbox (`MEMORY_FOLDER` and
- * below): the assistant writes there what it learns of the person, with its file tools.
+ * A file of the assistant's memory of an account: the assistant writes there what it learns of the
+ * person, with its memory tools.
  */
 export const MemoryFileSchema = z.object({
-  id: z.string(),
-  /** Where it lies: `/home/user/memory/preferences.md`. */
-  path: z.string(),
+  name: z.string(),
+  /** How many times it was written. */
+  revision: z.number().int().positive(),
   /** In characters. */
   size: z.number().int().nonnegative(),
   updatedAt: z.iso.datetime(),

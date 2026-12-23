@@ -1,6 +1,6 @@
 # Artemis
 
-Artemis answers with the model administrators choose among those their keys give (GLM 5.3 Flash through Melious, Mistral 5 Flash and Nano, OpenAI's GPT-5.6 Luna, Anthropic's Claude). Each person has a permanent computer (a [Dormice](https://github.com/BitMiracle-AI/Dormice) sandbox) it works on, where its memory of them lives. It searches and reads the web (the model's own search, Brave or Exa), shows pictures and products from Brave Search, and draws pictures with OpenAI. Its skills live on that computer too. Each outside service it reaches is a provider administrators add with its key, which stays in Artemis; they choose who does each feature (`FEATURE_PROVIDERS`). It is the platform's assistant: it reads and changes the person's entities of every app through the core, and every other app shows it in a dock. It knows no other app by name.
+Artemis answers with the model administrators choose among those their keys give (GLM 5.3 Flash through Melious, Mistral 5 Flash and Nano, OpenAI's GPT-5.6 Luna, Anthropic's Claude). It keeps a memory of each person, files on the core storage. Each person has a permanent computer (a [Dormice](https://github.com/BitMiracle-AI/Dormice) sandbox) it works on. It searches and reads the web (the model's own search, Brave or Exa), shows pictures and products from Brave Search, and draws pictures with OpenAI. Its skills live on that computer too. Each outside service it reaches is a provider administrators add with its key, which stays in Artemis; they choose who does each feature (`FEATURE_PROVIDERS`). It is the platform's assistant: it reads and changes the person's entities of every app through the core, and every other app shows it in a dock. It knows no other app by name.
 
 ## What it declares
 
@@ -18,9 +18,9 @@ Messages are served as the AI SDK's UI messages (`ArtemisUIMessage`, `contracts/
 
 The first message names the conversation: Melious writes a title of six words at most, or the message's start names it when Melious gives none. People rename and delete Artemis conversations from the search history's menu (`PATCH` with a `title`, `DELETE`), deleting one with its local files. The main conversation is renamed and deleted the same way; deleted, it is created empty again at its next read.
 
-A conversation keeps no system prompt or tools of its own: each answer's are built from what is set up then (`conversation-setup.ts`), so a service connected or removed reaches every conversation at its next answer. They stay word for word the same while nothing changes, which the prompt cache rests on. Each message is written after a system context, `<system_context_{secret}>` (the secret is random, kept with the conversation): the time, the person (`<user>`: name and email, with `admin` for an administrator of the platform's apps; written with every message), the persona (`<persona>`), the entity types the person's apps offer (`<entity_types>`), with a computer the memory profile (`<memory_profile>`: the whole profile first, then the `- `/`+ ` lines changed), the other memory files (`<memory_files>`) and the skills turned on (`<skills>`: name, description and path), and the page the person is on (`<page>`, every message). Each of the persona, entity types, memory and skills blocks carries a revision and is written only when it changed; the message keeps what it sent (`sent`). Gaining or losing a computer writes them all again, and without one the stored blocks of memory and skills are left out of the history. A compacted conversation's first message kept is given these blocks again in full (`fullContextOf`). The person's message follows in `<user_message>`: its entities and attachments, then its `<content>`.
+A conversation keeps no system prompt or tools of its own: each answer's are built from what is set up then (`conversation-setup.ts`), so a service connected or removed reaches every conversation at its next answer. They stay word for word the same while nothing changes, which the prompt cache rests on. Each message is written after a system context, `<system_context_{secret}>` (the secret is random, kept with the conversation): the time, the person (`<user>`: name and email, with `admin` for an administrator of the platform's apps; written with every message), its memory (`<memory>`, see [Memory](#memory)), the entity types the person's apps offer (`<entity_types>`), with a computer the skills turned on (`<skills>`: name, description and path), and the page the person is on (`<page>`, every message). Each of the entity types and skills blocks carries a revision and is written only when it changed, as is each file of memory; the message keeps what it sent (`sent`). Gaining or losing a computer writes the skills again, and without one the stored skills blocks are left out of the history. A compacted conversation's first message kept is given these blocks again in full (`fullContextOf`). The person's message follows in `<user_message>`: its entities and attachments, then its `<content>`.
 
-The system prompt (`systemPromptFor`, its text in `api/src/modules/chat/prompts/`) is made of the base prompt, then what this answer has: `main-chat.md` or `side-chat.md` (which chat it is in, and that it doesn't see the others), `web.md`; with a computer `sandbox.md`, `memory.md` and `skills.md` (all shared by every chat of the person), without one `attachments.md`; `visuals.md` when pictures and products are set up, `image-generation.md` when OpenAI is. It holds no persona: that comes in the system context.
+The system prompt (`systemPromptFor`, its text in `api/src/modules/chat/prompts/`) is made of the base prompt, then what this answer has: `main-chat.md` or `side-chat.md` (which chat it is in, and that it doesn't see the others), `web.md`, `memory.md`; with a computer `sandbox.md` and `skills.md` (memory, computer and skills are shared by every chat of the person), without one `attachments.md`; `visuals.md` when pictures and products are set up, `image-generation.md` when OpenAI is. It holds no persona: that comes in the system context.
 
 The prompt is Markdown with placeholders (`{{model}}`, `{{conversation.secret}}`, `{{visual.*}}`, the computer's folders) filled in for each answer; an unknown placeholder throws instead of rendering empty. The person's name is not in it: it is in the memory profile. The build copies the `prompts/` folder to `dist/prompts/`, next to the bundle that reads it.
 
@@ -36,7 +36,7 @@ A message sent while an answer is written is a steer: `POST /api/conversations/:
 
 Each account has one main conversation (`conversations.is_main`, one per account by a partial unique index): the home of the Artemis app. `GET /api/conversations/main` (`ARTEMIS_API_PATHS.mainConversation`) returns it, created empty at its first read (`ensureMain`). Its web tools are chosen first, so the read answers `503` while no model is set. Every other conversation is a side conversation: its client names it (a UUID), and its first message posted to `turns` under that id starts it. Until then, `GET` of that id answers 404, which a client shows as a chat not started yet.
 
-The persona is the assistant's personality: a Markdown file of its memory, `/home/user/memory/persona.md` (`MEMORY_PERSONA_PATH`), edited in Artemis › Settings › Memory like any other file. Until the account writes its own, the default one stands (`api/src/modules/memory/persona.md`, copied next to the bundle): it is written to the sandbox the first time its memory is used; erased, it comes back as the default one. An empty file is no persona. Without sandboxes, the default persona always stands. It is written whole in the system context (`<persona>`), with a revision that goes up when its text changes.
+The persona is the assistant's personality: the `persona.md` file of its memory (`MEMORY_PERSONA_FILE`), edited in Artemis › Settings › Memory like any other file. Until the account writes its own, the default one stands (`api/src/modules/memory/persona.md`, copied next to the bundle): it is written to the memory the first time that is used; erased, it comes back as the default one. An empty file is no persona. While the memory can't be read and nothing was sent before, the default persona is given.
 
 ## Search
 
@@ -169,6 +169,8 @@ The full page's composer `+` offers "Upload files", then one item per type a con
 
 A skill is a folder of `/home/user/skills` on the person's computer with a `SKILL.md`, and whatever scripts and files it needs beside it: without a computer there are none. The model is told each enabled one (`<skills>`: name, description, path) and reads its `SKILL.md` when a request matches it; it writes and fixes skills of its own the same way.
 
+So that a message never waits for the computer, what the model is told of them is kept in `skill_lists`. It is read on the computer again when the person looks at or changes their skills in the settings, when a conversation is compacted, and after the assistant writes a file of the skills folder with `write` or `edit` (not one `bash` made).
+
 People see them in Artemis › Settings › Skills (`ARTEMIS_API_PATHS.skills`), add one (a `.zip` of the skill's folder, or its `SKILL.md` alone, 30 MB at most, `MAX_SKILL_BYTES`; one of the same name is replaced), turn one off and on (a `.disabled` file in its folder) or remove it; 64 at most (`MAX_SKILLS`). A `SKILL.md` starts with YAML front matter naming it (`name`: lowercase letters, digits and hyphens, 64 characters at most) and saying when to use it (`description`, 1,024 characters at most, no XML tags).
 
 ## Visuals
@@ -189,9 +191,11 @@ Brave Search takes up to three keys (`SERVICE_KEY_LIMITS`, the keys in `service_
 
 ## Memory
 
-Memory is the folder `/home/user/memory` of the account's [computer](#computer): Markdown files the model reads and writes like any other. Without Dormice there is no memory. Two files are written in the system context: `persona.md` (`<persona>`), and `profile.md` (`MEMORY_PROFILE_PATH`: who the person is, how they like answers; `<memory_profile>`), whole in a conversation's first message, then as the lines changed since the message before, with the paths of the other files. While the computer can't be reached, the blocks sent before stand.
+Memory is a flat set of Markdown files per account (`MEMORY_PERSONA_FILE`, `MEMORY_PROFILE_FILE` and others by subject; 500 files of 100 000 characters at most). Their content is a private file of Artemis on the core storage, and `memory_files` keeps each one's name, size and revision, which goes up at every write. It needs no computer. The assistant reaches it with `memory_read`, `memory_write` (creates or replaces), `memory_replace` (changes or removes a text), `memory_append` and `memory_delete`; what is done to one account's memory is done one at a time.
 
-People see their memory in Artemis › Settings › Memory (`ARTEMIS_API_PATHS.memoryFiles`), shown when sandboxes are set up: they read and change each file, forget one or all of them.
+The system context names the files in `<memory>`, each a `<part name revision>`: `persona.md` and `profile.md` are `loaded` (given whole), the others only `updated`, for the assistant to read when they help. A conversation's first message names them all; the next ones only those written since (at their new revision) or `deleted`. Telling what changed is one query of the database: the storage is read only for a loaded file whose revision moved. After a compaction the first message kept is given the whole `<memory>` again (`fullContextOf`).
+
+People see their memory in Artemis › Settings › Memory (`ARTEMIS_API_PATHS.memoryFiles`): they read and change each file, forget one or all of them.
 
 ## Dictation
 
@@ -208,7 +212,7 @@ People attach up to 10 files of 25 MB at most to a message (`POST /api/files`, `
 
 ## Settings
 
-Artemis › Settings has, with a computer, a tab for the person's memory (Memory, opened first) and one for their skills (Skills); a danger zone (deleting all their conversations, the main one included, and forgetting the memory); and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the providers (Administration: a list, empty until a provider is added from a dialog, `ARTEMIS_API_PATHS.services`, kept in `service_keys`, one row per key; and under it who does each feature, `ARTEMIS_API_PATHS.features`). Its entry sits at the bottom of the sidebar, above the account. Self-hosted services (Dormice) also take their address. Each service takes its keys (`SERVICE_KEY_LIMITS`: Brave Search three, the others one): a key is added with `PUT ARTEMIS_API_PATHS.service` (for a one-key service it replaces the key), removed by its id with `DELETE ARTEMIS_API_PATHS.serviceKey`, and every key goes with `DELETE` on the service. Each key is kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters.
+Artemis › Settings has a tab for the person's memory (Memory, opened first) and, with a computer, one for their skills (Skills); a danger zone (deleting all their conversations, the main one included, and forgetting the memory); and, for administrators of the platform's apps (`ismou_app_administrator`, `requireAdministrator`), one for the providers (Administration: a list, empty until a provider is added from a dialog, `ARTEMIS_API_PATHS.services`, kept in `service_keys`, one row per key; and under it who does each feature, `ARTEMIS_API_PATHS.features`). Its entry sits at the bottom of the sidebar, above the account. Self-hosted services (Dormice) also take their address. Each service takes its keys (`SERVICE_KEY_LIMITS`: Brave Search three, the others one): a key is added with `PUT ARTEMIS_API_PATHS.service` (for a one-key service it replaces the key), removed by its id with `DELETE ARTEMIS_API_PATHS.serviceKey`, and every key goes with `DELETE` on the service. Each key is kept sealed in Artemis's database ([Credentials](https://github.com/ismou-workspace/sdk/blob/main/docs/conventions/credentials.md)); saved, it never comes back: administrators see its last 4 characters.
 
 | Service      | Makes Artemis                                                   |
 | ------------ | --------------------------------------------------------------- |
@@ -227,7 +231,7 @@ Developer mode is in the Administration tab, for administrators only, and off by
 
 ## Deleting an account
 
-When the core announces an account's deletion, Artemis deletes its conversations (the main one included, with their compacted spans), its files, its preferences and its computer, memory and skills included.
+When the core announces an account's deletion, Artemis deletes its conversations (the main one included, with their compacted spans), its files, its preferences, its memory and its computer, skills included.
 
 ## Upgrading to the single assistant
 
@@ -238,6 +242,10 @@ Migration `0011_one_assistant` is not reversible and changes data on first start
 - no main conversation is written: it is created empty at the account's first read of `GET /api/conversations/main`.
 
 The assistant's personality is the persona in the account's memory, the default one until the account writes its own.
+
+## Upgrading to 0.24
+
+Migration `0018` creates `memory_files` and `skill_lists`. Memory is now on the core storage: the files of a computer's `/home/user/memory` are not moved, and the assistant can copy them over (`read`, then `memory_write`) when asked.
 
 ## Upgrading to 0.23
 

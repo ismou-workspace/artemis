@@ -1,20 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { MEMORY_PERSONA_PATH, MEMORY_PROFILE_PATH } from '@ismou-workspace/artemis-contracts';
-import { diffLines } from 'diff';
-import type { SentBlock, SentContext } from '../conversations/message-content';
-import type { MemoryState } from '../memory/memory.service';
+import { MEMORY_PERSONA_FILE } from '@ismou-workspace/artemis-contracts';
+import type { SentBlock, SentContext, SentMemoryFile } from '../conversations/message-content';
+import type { MemoryPart, MemoryState } from '../memory/memory.service';
 import { DEFAULT_PERSONA } from '../memory/persona';
 import type { SkillEntry } from '../skills/skill.service';
 import type { EntityTypeEntry, PageEntry } from './entity-context';
 import { attributesOf, escapeBody } from './xml';
-
-/** The message before, as far as the system context goes. */
-export interface PreviousContext {
-  /** What the message before sent. */
-  sent: SentContext | undefined;
-  /** The profile as it was last sent, when some message sent it. */
-  profileText: string | undefined;
-}
 
 /** The person who writes the message. */
 export interface UserEntry {
@@ -28,22 +19,19 @@ export interface SystemContextOptions {
   secret: string;
   now: Date;
   user: UserEntry;
+  /** The files of their memory; `'unavailable'` when they can't be read. */
+  memory: MemoryState | 'unavailable';
   /**
-   * What the person's computer holds; `undefined` when they have none (the default persona
-   * stands, and there is neither memory nor skills).
+   * The skills of their computer, `'unavailable'` when it did not answer; `undefined` when they
+   * have no computer.
    */
-  computer: ComputerState | undefined;
+  skills: SkillEntry[] | 'unavailable' | undefined;
   /** The entity types the person reaches; `'unavailable'` when the core did not answer; `undefined` without entity tools. */
   entityTypes: EntityTypeEntry[] | 'unavailable' | undefined;
   /** The page the message comes from, in the assistant's dock. */
   page: PageEntry | undefined;
-  previous: PreviousContext;
-}
-
-/** The memory and the skills of a computer, each `'unavailable'` when it did not answer. */
-export interface ComputerState {
-  memory: MemoryState | 'unavailable';
-  skills: SkillEntry[] | 'unavailable';
+  /** What the message before sent. */
+  previous: SentContext | undefined;
 }
 
 export interface SystemContext {
@@ -62,26 +50,6 @@ export function newSecret(): string {
 const fingerprint = (value: unknown): string =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 
-/** A text whose last line ends like the others, so a line without a newline is a line too. */
-const withNewline = (text: string) => (text === '' || text.endsWith('\n') ? text : `${text}\n`);
-
-/**
- * A profile's change, as git writes it: `- ` for each line removed and `+ ` for each added, in
- * order, without the lines kept.
- */
-export function profileDiff(before: string, after: string): string {
-  return diffLines(withNewline(before), withNewline(after))
-    .flatMap((change) => {
-      if ((!change.added && !change.removed) || change.value === '') return [];
-      const marker = change.added ? '+ ' : '- ';
-      return change.value
-        .replace(/\n$/, '')
-        .split('\n')
-        .map((line) => `${marker}${line}`);
-    })
-    .join('\n');
-}
-
 function typeElement(entry: EntityTypeEntry): string {
   return `<type${attributesOf({
     id: entry.id,
@@ -99,13 +67,6 @@ function entityTypesElement(revision: number, types: readonly string[]): string 
   return types.length === 0 ? `${open}/>` : `${open}>\n${types.join('\n')}\n</entity_types>`;
 }
 
-function memoryFilesElement(revision: number, paths: readonly string[]): string {
-  const open = `<memory_files${attributesOf({ revision: String(revision) })}`;
-  return paths.length === 0
-    ? `${open}/>`
-    : `${open}>\n${escapeBody(paths.join('\n'))}\n</memory_files>`;
-}
-
 function skillsElement(revision: number, skills: readonly string[]): string {
   const open = `<skills${attributesOf({ revision: String(revision) })}`;
   return skills.length === 0 ? `${open}/>` : `${open}>\n${skills.join('\n')}\n</skills>`;
@@ -114,17 +75,62 @@ function skillsElement(revision: number, skills: readonly string[]): string {
 const skillElement = ({ name, description, path }: SkillEntry) =>
   `<skill${attributesOf({ name, path })}>${escapeBody(description)}</skill>`;
 
-function personaElement(revision: number, persona: string, path: string | undefined): string {
-  const attributes = attributesOf({ path, revision: String(revision) });
-  return `<persona${attributes}>\n${escapeBody(persona)}\n</persona>`;
+/** A file of memory as named to the model: whole when it is given, else as changed. */
+function partElement({ name, revision, content }: MemoryPart): string {
+  const open = `<part${attributesOf({ name, revision: String(revision) })}`;
+  if (content === undefined) return `${open} updated/>`;
+  return `${open} loaded>\n${escapeBody(content)}\n</part>`;
 }
 
-function profileElement(revision: number, body: string): string {
-  const attributes = attributesOf({ path: MEMORY_PROFILE_PATH, revision: String(revision) });
-  return `<memory_profile${attributes}>\n${escapeBody(body)}\n</memory_profile>`;
-}
+const deletedPart = (name: string) => `<part${attributesOf({ name })} deleted/>`;
 
-const NO_PROFILE = 'No profile yet.';
+const memoryElement = (parts: readonly string[]) => `<memory>\n${parts.join('\n')}\n</memory>`;
+
+/** The persona while the memory has never been read. */
+const fallbackMemory = () =>
+  memoryElement([
+    `<part${attributesOf({ name: MEMORY_PERSONA_FILE })} loaded>\n${escapeBody(DEFAULT_PERSONA)}\n</part>`,
+  ]);
+
+/** A file kept from the message before: its element is stored only by the message that sent it. */
+const unchanged = ({ revision, stamp }: SentMemoryFile): SentMemoryFile => ({ revision, stamp });
+
+/**
+ * The memory block of a message: the files that changed since the message before, and those gone;
+ * none when nothing did. A memory that can't be read leaves what was known.
+ */
+function memoryBlock(
+  memory: MemoryState | 'unavailable',
+  before: SentContext['memory'],
+): { sent: SentContext['memory']; block: string | undefined } {
+  if (memory === 'unavailable') {
+    if (!before) return { sent: undefined, block: fallbackMemory() };
+    const sent = Object.fromEntries(
+      Object.entries(before).map(([name, file]) => [name, unchanged(file)]),
+    );
+    return { sent, block: undefined };
+  }
+  const sent = new Map<string, SentMemoryFile>();
+  const changed: string[] = [];
+  for (const part of memory.parts) {
+    const { name, revision, stamp } = part;
+    const known = before?.[name];
+    if (known?.stamp === stamp) {
+      sent.set(name, unchanged(known));
+      continue;
+    }
+    const element = partElement(part);
+    sent.set(name, { revision, stamp, element });
+    changed.push(element);
+  }
+  for (const name of Object.keys(before ?? {})) {
+    if (!sent.has(name)) changed.push(deletedPart(name));
+  }
+  return {
+    sent: Object.fromEntries(sent),
+    block: changed.length > 0 ? memoryElement(changed) : undefined,
+  };
+}
 
 /**
  * A block sent only when it changed since the message before: `source` tells whether it did, and
@@ -147,22 +153,21 @@ const kept = (before: SentBlock | undefined) =>
 
 /**
  * The system context of a message, written before its text in the same user turn. The person and
- * the page are written with every message; each other block carries its revision and is written
- * only when it changed since the message before (`previous`). One that didn't is left out, and the
- * message keeps its entry (`sent`). Gaining or losing a computer writes them all again.
+ * the page are written with every message; each other block is written only when it changed since
+ * the message before (`previous`). One that didn't is left out, and the message keeps its entry
+ * (`sent`). Gaining or losing a computer writes the skills again.
  */
 export function systemContextFor({
   secret,
   now,
   user,
-  computer,
+  memory,
+  skills,
   entityTypes,
   page,
   previous,
 }: SystemContextOptions): SystemContext {
-  const hasComputer = computer !== undefined;
-  const before = previous.sent;
-  const base = before && before.computer === hasComputer ? before : undefined;
+  const hasComputer = skills !== undefined;
   const sent: SentContext = { computer: hasComputer };
   const blocks: string[] = [];
   const add = (entry: SentBlock | undefined) => {
@@ -174,67 +179,31 @@ export function systemContextFor({
   const administrator = user.administrator ? ' admin' : '';
   blocks.push(`<user${attributesOf({ name: user.name, email: user.email })}${administrator}/>`);
 
-  // The persona is written whole when it changes: there is no diff of an instruction. Without a
-  // computer it is the default one, in no file.
-  const memory = computer?.memory;
-  if (memory === 'unavailable' && base?.persona) {
-    sent.persona = kept(base.persona);
-  } else {
-    const persona = typeof memory === 'object' ? memory.persona : DEFAULT_PERSONA;
-    const path = typeof memory === 'object' ? MEMORY_PERSONA_PATH : undefined;
-    sent.persona = add(
-      changedBlock(base?.persona, persona, (revision) => personaElement(revision, persona, path)),
-    );
-  }
+  const held = memoryBlock(memory, previous?.memory);
+  if (held.sent) sent.memory = held.sent;
+  if (held.block) blocks.push(held.block);
 
   // Unknown now (the core did not answer): what was known stays, and nothing is known yet otherwise.
   if (entityTypes === 'unavailable') {
-    if (before?.entityTypes) sent.entityTypes = kept(before.entityTypes);
+    if (previous?.entityTypes) sent.entityTypes = kept(previous.entityTypes);
     else blocks.push('<entity_types status="unavailable"/>');
   } else if (entityTypes) {
     const rendered = entityTypes.map(typeElement);
-    // Entity types don't depend on the computer: its coming or going sends them again all the same,
-    // since what a compaction or a removed block leaves must be whole.
     sent.entityTypes = add(
-      changedBlock(base?.entityTypes, rendered, (revision) =>
+      changedBlock(previous?.entityTypes, rendered, (revision) =>
         entityTypesElement(revision, rendered),
       ),
     );
   }
 
-  // The profile is sent whole the first time, then as its diff. Without an answer from the
-  // computer, what was known stays.
-  if (memory === 'unavailable') {
-    if (base?.profile) {
-      sent.profile = { revision: base.profile.revision, fingerprint: base.profile.fingerprint };
-    }
-    sent.memoryFiles = kept(base?.memoryFiles);
-  } else if (memory) {
-    const profile = memory.profile ?? '';
-    const print = fingerprint(profile);
-    if (base?.profile?.fingerprint === print) {
-      sent.profile = { revision: base.profile.revision, fingerprint: print };
-    } else {
-      const revision = (base?.profile?.revision ?? 0) + 1;
-      sent.profile = { revision, fingerprint: print, text: profile };
-      const body = base?.profile
-        ? profileDiff(previous.profileText ?? '', profile)
-        : (memory.profile ?? NO_PROFILE);
-      blocks.push(profileElement(revision, body));
-    }
-    const paths = [...memory.paths].sort();
-    sent.memoryFiles = add(
-      changedBlock(base?.memoryFiles, paths, (revision) => memoryFilesElement(revision, paths)),
-    );
-  }
-
-  const skills = computer?.skills;
+  // A computer gained or lost: what the history gives of the skills no longer stands.
+  const before = previous?.computer === hasComputer ? previous.skills : undefined;
   if (skills === 'unavailable') {
-    sent.skills = kept(base?.skills);
+    sent.skills = kept(before);
   } else if (skills) {
     const rendered = skills.map(skillElement);
     sent.skills = add(
-      changedBlock(base?.skills, rendered, (revision) => skillsElement(revision, rendered)),
+      changedBlock(before, rendered, (revision) => skillsElement(revision, rendered)),
     );
   }
 
@@ -271,24 +240,28 @@ export function fullContextOf(context: string, sent: readonly SentContext[]): st
   const lines = context.split('\n');
   const latest = (of: (entry: SentContext) => string | undefined) => {
     for (const entry of sent) {
-      // Blocks sent before the computer came or went no longer stand.
-      if (entry.computer !== own.computer) return undefined;
       const found = of(entry);
       if (found !== undefined) return found;
     }
     return undefined;
   };
-  const profileText = latest((entry) => entry.profile?.text);
+  // Skills sent before the computer came or went no longer stand.
+  const changedAt = sent.findIndex((entry) => entry.computer !== own.computer);
+  const sinceThen = changedAt === -1 ? sent : sent.slice(0, changedAt);
+  const skills = sinceThen.map((entry) => entry.skills?.block).find(Boolean);
+  const parts = Object.entries(own.memory ?? {}).flatMap(
+    ([name, { stamp }]) =>
+      latest((entry) => {
+        const file = entry.memory?.[name];
+        return file?.stamp === stamp ? file.element : undefined;
+      }) ?? [],
+  );
   return [
     lines[0],
     elementOf(context, 'user'),
-    latest((entry) => entry.persona?.block),
+    parts.length > 0 ? memoryElement(parts) : elementOf(context, 'memory'),
     latest((entry) => entry.entityTypes?.block) ?? elementOf(context, 'entity_types'),
-    own.profile && profileText !== undefined
-      ? profileElement(own.profile.revision, profileText || NO_PROFILE)
-      : undefined,
-    latest((entry) => entry.memoryFiles?.block),
-    latest((entry) => entry.skills?.block),
+    skills,
     elementOf(context, 'page'),
     lines.at(-1),
   ]
@@ -299,7 +272,6 @@ export function fullContextOf(context: string, sent: readonly SentContext[]): st
 /** A stored context without what only a computer gives: for a conversation that has none now. */
 export function withoutComputerBlocks(context: string): string {
   return context
-    .replace(/\n<persona path=[\s\S]*?<\/persona>/g, '')
-    .replace(/\n<(memory_profile|memory_files|skills)(?: [^\n]*)?\/>/g, '')
-    .replace(/\n<(memory_profile|memory_files|skills)[ >][\s\S]*?<\/\1>/g, '');
+    .replace(/\n<skills(?: [^\n]*)?\/>/g, '')
+    .replace(/\n<skills[ >][\s\S]*?<\/skills>/g, '');
 }

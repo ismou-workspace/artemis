@@ -46,6 +46,8 @@ export interface CompactionServiceOptions {
   /** The conversations' running turns: a conversation with one is not compacted. */
   turns: Pick<TurnRegistry, 'isRunning'>;
   logger: Logger;
+  /** Called once a conversation is compacted; its failure never fails the compaction. */
+  onCompacted?: (conversationId: string) => Promise<void>;
   /** The clock: a test moves it past the breaker's pause. */
   now?: () => number;
 }
@@ -144,6 +146,7 @@ export function createCompactionService({
   summarizer,
   turns,
   logger,
+  onCompacted,
   now = Date.now,
 }: CompactionServiceOptions) {
   /** The compaction running per conversation: one at a time. */
@@ -226,6 +229,9 @@ export function createCompactionService({
       { conversationId: state.conversationId, chunk: chunk.shortId, turns: cut.length },
       'A conversation was compacted.',
     );
+    await onCompacted?.(state.conversationId).catch((error: unknown) => {
+      logger.warn({ err: error }, 'What follows a compaction failed.');
+    });
   }
 
   function recordFailure(conversationId: string, error: unknown): void {

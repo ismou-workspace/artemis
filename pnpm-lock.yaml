@@ -18,15 +18,6 @@ catalogs:
     '@anthropic-ai/sdk':
       specifier: 1.17.0
       version: 1.17.0
-    '@biomejs/biome':
-      specifier: 2.6.9
-      version: 2.6.9
-    '@ismou-workspace/app-client':
-      specifier: ^0.1.1
-      version: 0.1.1
-    '@ismou-workspace/app-react':
-      specifier: ^0.6.2
-      version: 0.6.2
     '@ismou-workspace/app-server':
       specifier: ^0.6.5
       version: 0.6.5
@@ -36,51 +27,21 @@ catalogs:
     '@ismou-workspace/server-kit':
       specifier: ^0.6.6
       version: 0.6.6
-    '@ismou-workspace/translations':
-      specifier: ^0.5.14
-      version: 0.5.14
     '@ismou-workspace/tsconfig':
       specifier: ^0.5.0
       version: 0.5.0
     '@ismou-workspace/ui':
       specifier: ^0.9.9
       version: 0.9.9
-    '@ismou-workspace/web-kit':
-      specifier: ^0.5.5
-      version: 0.5.5
-    '@phosphor-icons/react':
-      specifier: 2.1.10
-      version: 2.1.10
-    '@tailwindcss/vite':
-      specifier: 4.3.5
-      version: 4.3.5
-    '@tanstack/react-query':
-      specifier: 5.108.4
-      version: 5.108.4
-    '@testing-library/react':
-      specifier: 16.3.3
-      version: 16.3.3
     '@types/node':
       specifier: 26.6.11
       version: 26.6.11
-    '@types/react':
-      specifier: 19.3.3
-      version: 19.3.3
-    '@types/react-dom':
-      specifier: 19.3.0
-      version: 19.3.0
-    '@vitejs/plugin-react':
-      specifier: 6.3.1
-      version: 6.3.1
     ai:
       specifier: 7.1.1
       version: 7.1.1
     better-sqlite3:
       specifier: 13.2.0
       version: 13.2.0
-    diff:
-      specifier: 9.0.0
-      version: 9.0.0
     drizzle-kit:
       specifier: 0.31.11
       version: 0.31.11
@@ -96,27 +57,12 @@ catalogs:
     ipaddr.js:
       specifier: 2.5.0
       version: 2.5.0
-    jsdom:
-      specifier: 31.0.1
-      version: 31.0.1
     node-html-parser:
       specifier: 9.0.7
       version: 9.0.7
     pino-pretty:
       specifier: 13.2.0
       version: 13.2.0
-    react:
-      specifier: 19.3.1
-      version: 19.3.1
-    react-dom:
-      specifier: 19.3.1
-      version: 19.3.1
-    react-router:
-      specifier: 8.5.3
-      version: 8.5.3
-    tailwindcss:
-      specifier: 4.3.5
-      version: 4.3.5
     tsx:
       specifier: 4.23.15
       version: 4.23.15
@@ -126,12 +72,6 @@ catalogs:
     undici:
       specifier: 8.14.1
       version: 8.14.1
-    use-debounce:
-      specifier: 10.1.1
-      version: 10.1.1
-    vite:
-      specifier: 8.4.1
-      version: 8.4.1
     vitest:
       specifier: 5.1.2
       version: 5.1.2
@@ -188,9 +128,6 @@ importers:
       better-sqlite3:
         specifier: 'catalog:'
         version: 13.2.0
-      diff:
-        specifier: 'catalog:'
-        version: 9.0.0
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.4(@opentelemetry/api@1.10.0)(better-sqlite3@13.2.0)
@@ -2937,10 +2874,6 @@ packages:
 
   devlop@1.1.0:
     resolution: {integrity: sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA==}
-
-  diff@9.0.0:
-    resolution: {integrity: sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw==}
-    engines: {node: '>=0.3.1'}
 
   dom-accessibility-api@0.5.16:
     resolution: {integrity: sha512-X7BJ2yElsnOJ30pZF4uIIDfBEVgF4XEBxL9Bxhy6dnrm5hkzqmsWHGTiHqRiITNhMyFLyAiWndIJP7Z1NTteDg==}
@@ -6491,8 +6424,6 @@ snapshots:
   devlop@1.1.0:
     dependencies:
       dequal: 2.0.3
-
-  diff@9.0.0: {}
 
   dom-accessibility-api@0.5.16: {}
 

@@ -64,10 +64,10 @@ export interface TurnServiceOptions {
   >;
   preferences: Pick<PreferencesService, 'get'>;
   settings: Pick<ServiceSettingsService, 'get' | 'find' | 'capabilities'>;
-  memory: Pick<MemoryService, 'current'>;
+  memory: Pick<MemoryService, 'current' | 'get' | 'write' | 'replace' | 'append' | 'forget'>;
   sandbox: Pick<SandboxService, 'of'>;
   web: WebService;
-  skills: Pick<SkillService, 'current'>;
+  skills: Pick<SkillService, 'current' | 'forget'>;
   starter: ConversationStarter;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   engine: LanguageEngine;

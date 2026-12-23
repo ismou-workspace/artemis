@@ -109,6 +109,11 @@ describe('turns', () => {
     expect(tools.map(({ type, name }) => type ?? name)).toEqual([
       TOOL_NAMES.webSearch,
       TOOL_NAMES.webFetch,
+      TOOL_NAMES.memoryRead,
+      TOOL_NAMES.memoryWrite,
+      TOOL_NAMES.memoryReplace,
+      TOOL_NAMES.memoryAppend,
+      TOOL_NAMES.memoryDelete,
       TOOL_NAMES.sendMessage,
       TOOL_NAMES.react,
       TOOL_NAMES.staySilent,

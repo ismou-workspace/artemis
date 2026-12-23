@@ -151,6 +151,46 @@ describe('skills', () => {
     expect(given()).toContain('<skills revision=\\"2\\"/>');
   });
 
+  it('tells the list kept, without reading the computer, until it changes here', async () => {
+    const { test, ada, upload, list, given } = setup();
+    await upload(new File([skillFile('meeting-notes')], 'SKILL.md'));
+    const folder = '/home/user/skills/by-hand';
+    test.dormice.filesOf(ADA.id).set(`${folder}/SKILL.md`, Buffer.from(skillFile('by-hand')));
+
+    const commands = test.dormice.commands.length;
+    await test.send(ada, { kind: 'message', parentId: null, text: 'Hello.' });
+    expect(test.dormice.commands).toHaveLength(commands);
+    expect(given()).not.toContain('skills/by-hand');
+
+    await list();
+    await test.send(ada, { kind: 'message', parentId: null, text: 'Again.' });
+    expect(given()).toContain('skills/by-hand/SKILL.md');
+  });
+
+  it('reads the list again after the assistant writes a skill', async () => {
+    const { test, ada, given } = setup();
+    await test.send(ada, { kind: 'message', parentId: null, text: 'Hello.' });
+    test.melious.script.push(
+      {
+        blocks: [
+          {
+            type: 'tool_use',
+            id: 'toolu_skill',
+            name: 'write',
+            input: { path: 'skills/haiku/SKILL.md', content: skillFile('haiku') },
+          },
+        ],
+        stopReason: 'tool_use',
+      },
+      { blocks: [{ type: 'text', text: 'Saved.' }] },
+    );
+    await test.send(ada, { kind: 'message', parentId: null, text: 'Make a skill.' });
+
+    await test.send(ada, { kind: 'message', parentId: null, text: 'Use it.' });
+
+    expect(given()).toContain('skills/haiku/SKILL.md');
+  });
+
   it('has none without computers', async () => {
     const test = createArtemisTest();
     const response = await test.call('GET', ARTEMIS_API_PATHS.skills, test.signedIn());

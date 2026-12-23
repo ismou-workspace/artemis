@@ -10,6 +10,7 @@ import {
 
 import { IMAGE_QUALITIES, IMAGE_SIZES, MAX_IMAGE_SOURCES } from '../openai/openai.gateway';
 import { entityTools } from './entity-tools';
+import { memoryTools } from './memory-tools';
 import { sandboxTools } from './sandbox-tools';
 
 /**
@@ -117,8 +118,8 @@ export interface ChatToolsOptions {
 }
 
 /**
- * The tools an answer is given: the web's (`WebService.toolsFor`), the person's computer's, and
- * Artemis's.
+ * The tools an answer is given: the web's (`WebService.toolsFor`), the person's computer's, the
+ * memory's and Artemis's.
  */
 export function chatTools(
   { images, sandbox }: ChatToolsOptions,
@@ -127,6 +128,7 @@ export function chatTools(
   return [
     ...web,
     ...(sandbox ? sandboxTools() : []),
+    ...memoryTools(),
     artemisTool(
       TOOL_NAMES.sendMessage,
       'Sends a message to the person now, in a bubble of its own, while you keep working: before a long task, or between its steps, say what you are doing. Your final answer is still written as your reply, after the messages you sent.',

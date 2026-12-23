@@ -3,11 +3,7 @@ import {
   type MemoryFile,
   MemoryFileInputSchema,
 } from '@ismou-workspace/artemis-contracts';
-import {
-  memoryFileName,
-  useMemoryFile,
-  useWriteMemoryFile,
-} from '@ismou-workspace/artemis-contracts/client';
+import { useMemoryFile, useWriteMemoryFile } from '@ismou-workspace/artemis-contracts/client';
 import {
   Button,
   Dialog,
@@ -52,7 +48,7 @@ function MemoryFileForm({ file, content, onSaved }: MemoryFileFormProps) {
       return;
     }
     setError(undefined);
-    write.mutate({ fileId: file.id, content: result.data.content }, { onSuccess: onSaved });
+    write.mutate({ name: file.name, content: result.data.content }, { onSuccess: onSaved });
   }
 
   return (
@@ -91,12 +87,12 @@ export interface MemoryFileDialogProps {
 /** A file of memory, read and rewritten by the person it is about. */
 export function MemoryFileDialog({ file, open, onOpenChange }: MemoryFileDialogProps) {
   const t = useMessages().settings.memory;
-  const opened = useMemoryFile(open ? file?.id : undefined);
+  const opened = useMemoryFile(open ? file?.name : undefined);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{file ? memoryFileName(file.path) : ''}</DialogTitle>
+          <DialogTitle>{file?.name}</DialogTitle>
           <DialogDescription>{t.fileDescription}</DialogDescription>
         </DialogHeader>
         <ErrorAlert title={t.loadFailed} error={opened.error} />
@@ -104,7 +100,7 @@ export function MemoryFileDialog({ file, open, onOpenChange }: MemoryFileDialogP
         {/* Remounted for each file as loaded, so it starts from the file as it is. */}
         {file && opened.data && (
           <MemoryFileForm
-            key={`${file.id}-${opened.dataUpdatedAt}`}
+            key={`${file.name}-${opened.dataUpdatedAt}`}
             file={file}
             content={opened.data.content}
             onSaved={() => onOpenChange(false)}

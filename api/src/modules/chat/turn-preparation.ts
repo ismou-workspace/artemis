@@ -10,7 +10,7 @@ import type { SkillService } from '../skills/skill.service';
 import type { ConversationSetup } from './conversation-setup';
 import { type EntityTypeEntry, entityTypeEntries, pageEntry } from './entity-context';
 import { asText, attachmentModeOf, type LocalMessageFile } from './file-content';
-import { type ComputerState, systemContextFor } from './system-context';
+import { systemContextFor } from './system-context';
 import type { Job } from './turn-job';
 
 /** A file read from Artemis storage. */
@@ -60,15 +60,6 @@ export function createTurnPreparation({
   skills,
   entities,
 }: TurnPreparationOptions) {
-  /** What the person's computer holds now. */
-  async function computerOf(computer: Sandbox, signal: AbortSignal): Promise<ComputerState> {
-    const [held, known] = await Promise.all([
-      memory.current(computer, signal),
-      skills.current(computer, signal),
-    ]);
-    return { memory: held, skills: known };
-  }
-
   /**
    * The entity types the person reaches: `'unavailable'` when the core does not answer.
    */
@@ -84,7 +75,7 @@ export function createTurnPreparation({
 
   return {
     /**
-     * Writes the file descriptors and context once. The computer and the core are read at once,
+     * Writes the file descriptors and context once. The memory, the skills and the core are read at once,
      * while the conversation's setup is still being made.
      */
     async prepare(
@@ -94,9 +85,14 @@ export function createTurnPreparation({
       signal: AbortSignal,
     ): Promise<PersonContent> {
       const { person, conversation } = job;
-      // The computer, the core and the setup don't wait for each other.
+      const previous = earlierPersons(messages, conversation, person).find(
+        (message) => message.content.sent,
+      )?.content.sent;
+      const { accountId } = conversation;
+      // The memory, the skills, the core and the setup don't wait for each other.
       const read = Promise.all([
-        computer && computerOf(computer, signal),
+        memory.current(accountId, previous?.memory),
+        computer && skills.current(accountId, computer, signal),
         entityTypesOf(job),
         setup,
       ]);
@@ -116,8 +112,7 @@ export function createTurnPreparation({
         attachments.push({ ...attachment, mode: readable ? attachment.mode : 'file' });
       }
 
-      const earlier = earlierPersons(messages, conversation, person);
-      const [held, entityTypes, { secret }] = await read;
+      const [held, known, entityTypes, { secret }] = await read;
       const { context, sent } = systemContextFor({
         secret,
         now: new Date(),
@@ -126,15 +121,11 @@ export function createTurnPreparation({
           email: job.asker.email,
           administrator: job.asker.administrator,
         },
-        computer: held,
+        memory: held,
+        skills: known,
         entityTypes,
         page: job.page && pageEntry(job.page),
-        previous: {
-          sent: earlier.find((message) => message.content.sent)?.content.sent,
-          profileText: earlier
-            .map((message) => message.content.sent?.profile?.text)
-            .find((text) => text !== undefined),
-        },
+        previous,
       });
       const content: PersonContent = { ...person.content, attachments, context, sent };
       messages.updatePerson(person.id, content);

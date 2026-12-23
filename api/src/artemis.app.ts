@@ -37,6 +37,7 @@ import { createConversationFileService } from './modules/files/conversation-file
 import { createMeliousGateway } from './modules/melious/melious.gateway';
 import { createMemoryRoutes } from './modules/memory/memory.routes';
 import { createMemoryService } from './modules/memory/memory.service';
+import { createMemoryFileRepository } from './modules/memory/memory-file.repository';
 import { createLanguageEngine } from './modules/models/language-engine';
 import { createModelRoutes } from './modules/models/model.routes';
 import { createModelCatalog } from './modules/models/model-catalog';
@@ -61,6 +62,7 @@ import { createServiceSettingsRoutes } from './modules/settings/service-settings
 import { createServiceSettingsService } from './modules/settings/service-settings.service';
 import { createSkillRoutes } from './modules/skills/skill.routes';
 import { createSkillService } from './modules/skills/skill.service';
+import { createSkillListRepository } from './modules/skills/skill-list.repository';
 import { createVisualsRoutes } from './modules/visuals/visuals.routes';
 import { createVisualsService } from './modules/visuals/visuals.service';
 import { createWebLookupRepository } from './modules/visuals/web-lookup.repository';
@@ -125,8 +127,8 @@ export function artemisPlatformConfig(
  * Composition root of Artemis: one assistant each account talks with, in its main conversation and in
  * side conversations. Melious answers and runs hosted tools, Artemis runs its own tools (memory,
  * and pictures OpenAI draws), Brave Search finds pictures and products, and OpenAI or Melious
- * writes what people dictate. Conversations, their files and skills are each account's own, the files on the core
- * storage.
+ * writes what people dictate. Conversations, their files, memory and skills are each account's own, the files and the
+ * memory on the core storage.
  *
  * `stop` ends the answers being written (each saves what it wrote) and the background work.
  */
@@ -176,7 +178,9 @@ export function createArtemisApp({
       await conversationService.deleteOwnedBy(accountId);
       await fileService.deleteOwnedBy(accountId);
       preferencesService.forget(accountId);
-      // Their memory and skills go with their computer.
+      await memoryService.forgetAll(accountId);
+      // Their skills go with their computer.
+      skillService.forget(accountId);
       await sandboxService.destroy(accountId);
     },
   });
@@ -205,7 +209,11 @@ export function createArtemisApp({
     dormice: createDormiceGateway({ fetch: dormiceFetch }),
     settings: settingsService,
   });
-  const skillService = createSkillService({ sandbox: sandboxService, logger: log });
+  const skillService = createSkillService({
+    sandbox: sandboxService,
+    lists: createSkillListRepository(database),
+    logger: log,
+  });
   const braveGateway = createBraveGateway({ fetch: braveFetch });
   const braveKeys = createBraveKeys({ settings: settingsService, logger: log });
   const publicWeb = createPublicWebGateway({ fetch: webFetch });
@@ -240,7 +248,11 @@ export function createArtemisApp({
   const preferencesService = createPreferencesService({
     preferences: createAccountPreferenceRepository(database),
   });
-  const memoryService = createMemoryService({ sandbox: sandboxService, logger: log });
+  const memoryService = createMemoryService({
+    files: createMemoryFileRepository(database),
+    storage: storage ?? platform.storage,
+    logger: log,
+  });
   const fileService = createConversationFileService({
     files: createConversationFileRepository(database),
     storage: storage ?? platform.storage,
@@ -253,6 +265,11 @@ export function createArtemisApp({
     summarizer: tasks,
     turns,
     logger: log,
+    // The skills the assistant is told of are read again as the context is written anew.
+    onCompacted: async (conversationId) => {
+      const accountId = conversations.find(conversationId)?.accountId;
+      if (accountId) await skillService.refresh(accountId);
+    },
   });
   const conversationService = createConversationService({
     conversations,

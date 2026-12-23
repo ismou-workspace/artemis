@@ -23,7 +23,6 @@
     "@ismou-workspace/server-kit": "catalog:",
     "ai": "catalog:",
     "better-sqlite3": "catalog:",
-    "diff": "catalog:",
     "drizzle-orm": "catalog:",
     "fflate": "catalog:",
     "hono": "catalog:",

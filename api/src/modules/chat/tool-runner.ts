@@ -19,6 +19,7 @@ import {
   StaySilentInputSchema,
 } from './chat-tools';
 import { createEntityTools, type EntityToolsOptions } from './entity-tool-runner';
+import { createMemoryToolHandlers, type MemoryAccess } from './memory-tools';
 import { createSandboxToolHandlers } from './sandbox-tools';
 import { type ToolHandler, withInput } from './tool-input';
 import { failed, succeeded, type ToolOutcome } from './tool-outcome';
@@ -36,6 +37,9 @@ function pngNameOf(name: string): string {
 export interface ToolRunnerOptions {
   /** The person's computer, when the conversation has it. */
   sandbox?: Sandbox;
+  memory: MemoryAccess;
+  /** A tool wrote in the skills' folder of the computer. */
+  onSkillsWritten: () => void;
   web: Pick<WebService, 'search' | 'read'>;
   files: Pick<ConversationFileService, 'findByName' | 'content' | 'keep' | 'freeName'>;
   settings: Pick<ServiceSettingsService, 'find'>;
@@ -60,6 +64,8 @@ export interface ToolRunnerOptions {
  */
 export function createToolRunner({
   sandbox,
+  memory,
+  onSkillsWritten,
   web,
   files,
   settings,
@@ -148,7 +154,8 @@ export function createToolRunner({
   }
 
   const handlers: Readonly<Record<string, ToolHandler>> = {
-    ...(sandbox && createSandboxToolHandlers(sandbox)),
+    ...(sandbox && createSandboxToolHandlers(sandbox, onSkillsWritten)),
+    ...createMemoryToolHandlers(memory, accountId),
     // Artemis's own web tools (Brave or Exa): Melious's hosted ones run through its API below.
     ...(!tools.some((tool) => tool.name === TOOL_NAMES.webSearch && tool.meliousSlug) &&
       createWebToolHandlers(web)),

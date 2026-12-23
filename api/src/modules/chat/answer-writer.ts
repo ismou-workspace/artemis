@@ -34,6 +34,7 @@ import type { ReasoningRouter } from '../models/reasoning-router';
 import type { OpenAiGateway } from '../openai/openai.gateway';
 import type { Sandbox, SandboxService } from '../sandbox/sandbox.service';
 import type { ServiceSettingsService } from '../settings/service-settings.service';
+import type { SkillService } from '../skills/skill.service';
 import type { WebService } from '../web/web.service';
 import {
   answerable,
@@ -53,6 +54,7 @@ import type { ConversationNaming } from './conversation-naming';
 import type { ConversationSetup, SetupOf } from './conversation-setup';
 import type { EntityToolsOptions } from './entity-tool-runner';
 import type { LocalMessageFile } from './file-content';
+import type { MemoryAccess } from './memory-tools';
 import { serverToolOutcome } from './server-tool-results';
 import { sharedPathsOf, shareFiles } from './shared-files';
 import { fullContextOf } from './system-context';
@@ -152,6 +154,8 @@ export interface AnswerWriterOptions {
   sandbox: Pick<SandboxService, 'of'>;
 
   web: Pick<WebService, 'search' | 'read'>;
+  memory: MemoryAccess;
+  skills: Pick<SkillService, 'forget'>;
   openai: Pick<OpenAiGateway, 'drawImage'>;
   melious: Pick<MeliousGateway, 'executeTool'>;
   engine: LanguageEngine;
@@ -174,6 +178,8 @@ export function createAnswerWriter({
   setupOf,
   sandbox,
   web,
+  memory,
+  skills,
   openai,
   melious,
   engine,
@@ -488,6 +494,9 @@ export function createAnswerWriter({
         const copy = computer && createComputerFiles(computer);
         const tools = createToolRunner({
           sandbox: computer,
+          memory,
+          // A skill it writes is told to the next messages.
+          onSkillsWritten: () => skills.forget(conversation.accountId),
           web,
           files,
           settings,

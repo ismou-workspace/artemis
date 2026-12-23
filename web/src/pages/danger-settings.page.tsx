@@ -1,4 +1,3 @@
-import { useCapabilities } from '@ismou-workspace/artemis-contracts/client';
 import { Button, SettingsSection, Stack } from '@ismou-workspace/ui';
 import { useState } from 'react';
 import { DeleteAllConversationsDialog } from '../features/conversations/delete-all-conversations-dialog';
@@ -7,11 +6,10 @@ import { useMessages } from '../translations';
 
 /**
  * The settings' danger zone: what can't be undone, every conversation deleted at once and the
- * memory forgotten (there is one only with computers).
+ * memory forgotten.
  */
 export function DangerSettingsPage() {
   const t = useMessages().settings;
-  const remembers = useCapabilities().data?.sandbox ?? false;
   const [deleting, setDeleting] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   return (
@@ -26,18 +24,16 @@ export function DangerSettingsPage() {
         </Button>
         <DeleteAllConversationsDialog open={deleting} onOpenChange={setDeleting} />
       </SettingsSection>
-      {remembers && (
-        <SettingsSection
-          tone="danger"
-          title={t.forgetAll.sectionTitle}
-          description={t.forgetAll.sectionDescription}
-        >
-          <Button variant="outline" className="self-start" onClick={() => setForgetting(true)}>
-            {t.forgetAll.open}
-          </Button>
-          <ForgetMemoriesDialog open={forgetting} onOpenChange={setForgetting} />
-        </SettingsSection>
-      )}
+      <SettingsSection
+        tone="danger"
+        title={t.forgetAll.sectionTitle}
+        description={t.forgetAll.sectionDescription}
+      >
+        <Button variant="outline" className="self-start" onClick={() => setForgetting(true)}>
+          {t.forgetAll.open}
+        </Button>
+        <ForgetMemoriesDialog open={forgetting} onOpenChange={setForgetting} />
+      </SettingsSection>
     </Stack>
   );
 }

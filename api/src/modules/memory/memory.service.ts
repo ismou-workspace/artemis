@@ -1,179 +1,240 @@
+import type { CoreStorageClient } from '@ismou-workspace/app-server';
 import {
   MAX_MEMORY_FILE_LENGTH,
-  MEMORY_FOLDER,
-  MEMORY_PERSONA_PATH,
-  MEMORY_PROFILE_PATH,
+  MAX_MEMORY_FILES,
+  MEMORY_PERSONA_FILE,
+  MEMORY_PROFILE_FILE,
   type MemoryFile,
   type MemoryFileContent,
-  sandboxPath,
+  MemoryFileNameSchema,
 } from '@ismou-workspace/artemis-contracts';
 import type { Logger } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
-import { SandboxError } from '../sandbox/dormice.gateway';
-import {
-  type Listing,
-  readFolder,
-  type Sandbox,
-  type SandboxService,
-  shellQuote,
-} from '../sandbox/sandbox.service';
-import { reachingComputer } from '../sandbox/sandbox-routes';
+import { createKeyedQueue } from '../shared/keyed-queue';
+import type { MemoryFileRecord, MemoryFileRepository } from './memory-file.repository';
 import { DEFAULT_PERSONA } from './persona';
 
-/** The most files of memory looked at. */
-const MAX_MEMORY_FILES = 500;
+/** The files the system context gives whole; the others are named, and read when they help. */
+const LOADED_FILES: readonly string[] = [MEMORY_PERSONA_FILE, MEMORY_PROFILE_FILE];
 
-/** What the person's memory holds now, as the system context tells it. */
+const isLoaded = (name: string) => LOADED_FILES.includes(name);
+
+/** A file of memory as the system context names it. */
+export interface MemoryPart {
+  name: string;
+  revision: number;
+  /** Tells a file apart from what was sent before, even one erased and written again. */
+  stamp: string;
+  /** A file given whole, when it is not the one `known` holds. */
+  content?: string;
+}
+
+/** What the person's memory holds now: the persona first, then the profile, then by name. */
 export interface MemoryState {
-  /** The persona (`MEMORY_PERSONA_PATH`), whole: the default one until the account writes its own. */
-  persona: string;
-  /** The profile (`MEMORY_PROFILE_PATH`); none until the assistant writes it. */
-  profile: string | undefined;
-  /** The paths of the other files, by path. */
-  paths: string[];
+  parts: MemoryPart[];
 }
 
 export interface MemoryServiceOptions {
-  sandbox: Pick<SandboxService, 'available' | 'of'>;
+  files: MemoryFileRepository;
+  /** Every file's content is a private file of this app on the core storage. */
+  storage: Pick<CoreStorageClient, 'upload' | 'read' | 'delete'>;
   logger: Logger;
 }
 
 const notFound = () => new HTTPException(404, { message: 'Memory file not found.' });
 
-/** A file's id, as the API names it: its path. */
-const idOf = (path: string) => Buffer.from(path).toString('base64url');
+const refused = (message: string) => new HTTPException(400, { message });
 
-/** The path an id names, when it is a file of memory. */
-function pathOf(id: string): string {
-  const path = Buffer.from(id, 'base64url').toString();
-  if (!path.startsWith(`${MEMORY_FOLDER}/`) || sandboxPath(path) !== path) throw notFound();
-  return path;
-}
+const stampOf = (record: MemoryFileRecord) => `${record.revision}:${record.updatedAt.getTime()}`;
 
-/** A file's text, cut where the memory the assistant is given stops. */
-function textOf(bytes: Uint8Array): string {
-  const text = new TextDecoder().decode(bytes);
-  if (text.length <= MAX_MEMORY_FILE_LENGTH) return text;
-  return `${text.slice(0, MAX_MEMORY_FILE_LENGTH)}\n… (cut: this file is too long)`;
-}
+const toMemoryFile = (record: MemoryFileRecord): MemoryFile => ({
+  name: record.name,
+  revision: record.revision,
+  size: record.size,
+  updatedAt: record.updatedAt.toISOString(),
+});
+
+const rank = (name: string) => {
+  const at = LOADED_FILES.indexOf(name);
+  return at === -1 ? LOADED_FILES.length : at;
+};
 
 /**
- * The files of memory, the default persona written first when there is none, with the content of
- * those `read` names.
+ * The assistant's memory of each account: named Markdown files, their content on the core storage
+ * and their revision in the database. The assistant reads and writes them with its memory tools,
+ * the person reads, changes and erases them in the settings. What is done to an account's memory is
+ * done one at a time, so two tools writing a file don't undo each other.
  */
-async function folderOfMemory(
-  sandbox: Sandbox,
-  { read, signal }: { read?: readonly string[]; signal?: AbortSignal } = {},
-): Promise<Listing> {
-  const list = () =>
-    readFolder(sandbox, MEMORY_FOLDER, {
-      limit: MAX_MEMORY_FILES,
-      // A character takes four bytes at most.
-      read: read && { paths: read, bytes: (MAX_MEMORY_FILE_LENGTH + 1) * 4 },
-      signal,
+export function createMemoryService({ files, storage, logger }: MemoryServiceOptions) {
+  const inTurn = createKeyedQueue();
+
+  const contentOf = async ({ storedFileId }: MemoryFileRecord): Promise<string> =>
+    storedFileId ? (await storage.read(storedFileId)).text() : '';
+
+  /** Drops a content no file holds any more; one that can't be deleted now stays, logged. */
+  async function discard(storedFileId: string | null): Promise<void> {
+    if (!storedFileId) return;
+    await storage.delete(storedFileId).catch((error: unknown) => {
+      logger.warn({ err: error, storedFileId }, 'A stored file could not be deleted.');
     });
+  }
 
-  const found = await list();
-  if (found.files.some((file) => file.path === MEMORY_PERSONA_PATH)) return found;
-  await sandbox.write(MEMORY_PERSONA_PATH, DEFAULT_PERSONA, signal);
-  return list();
-}
+  function nameOf(name: string): string {
+    const parsed = MemoryFileNameSchema.safeParse(name);
+    if (!parsed.success) {
+      throw refused(
+        `“${name}” is not a name of a memory file: a single name of letters, digits, dots, hyphens and underscores (\`work.md\`).`,
+      );
+    }
+    return parsed.data;
+  }
 
-const filesOf = async (sandbox: Sandbox): Promise<MemoryFile[]> =>
-  (await folderOfMemory(sandbox)).files.map(
-    (file): MemoryFile => ({ id: idOf(file.path), ...file }),
-  );
+  function fileOf(accountId: string, name: string): MemoryFileRecord {
+    const record = files.find(accountId, name.normalize());
+    if (!record) throw notFound();
+    return record;
+  }
 
-/**
- * The assistant's memory of each account: the files of one folder of their computer
- * (`MEMORY_FOLDER`), which the assistant reads and writes as any other, and which the person reads,
- * changes and erases themselves. Without computers (Dormice), there is no memory.
- */
-export function createMemoryService({ sandbox, logger }: MemoryServiceOptions) {
-  /** The account's computer, for the routes: their errors are HTTP ones. */
-  const reaching = <Result>(accountId: string, work: (computer: Sandbox) => Promise<Result>) =>
-    reachingComputer(
-      sandbox,
+  async function save(accountId: string, name: string, content: string): Promise<MemoryFileRecord> {
+    if (content.length > MAX_MEMORY_FILE_LENGTH) {
+      throw refused(`A memory file holds ${MAX_MEMORY_FILE_LENGTH} characters at most.`);
+    }
+    const before = files.find(accountId, name);
+    if (!before && files.list(accountId).length >= MAX_MEMORY_FILES) {
+      throw refused(`The memory holds ${MAX_MEMORY_FILES} files at most: delete one first.`);
+    }
+    const stored = content
+      ? await storage.upload({
+          file: new File([content], name, { type: 'text/markdown' }),
+          visibility: 'private',
+        })
+      : undefined;
+    const record: MemoryFileRecord = {
       accountId,
-      {
-        unavailable: 'Artemis has no memory: an administrator sets up Dormice in its settings.',
-        notFound,
-      },
-      work,
-    );
+      name,
+      storedFileId: stored?.id ?? null,
+      revision: (before?.revision ?? 0) + 1,
+      size: content.length,
+      updatedAt: new Date(),
+    };
+    files.save(record);
+    await discard(before?.storedFileId ?? null);
+    return record;
+  }
 
-  async function fileOf(computer: Sandbox, id: string) {
-    const path = pathOf(id);
-    const file = (await filesOf(computer)).find((found) => found.path === path);
-    if (!file) throw notFound();
-    return file;
+  /** The account's files, the default persona written first when there is none. */
+  async function seeded(accountId: string): Promise<MemoryFileRecord[]> {
+    if (!files.find(accountId, MEMORY_PERSONA_FILE)) {
+      await save(accountId, MEMORY_PERSONA_FILE, DEFAULT_PERSONA);
+    }
+    return files.list(accountId);
+  }
+
+  async function erase(record: MemoryFileRecord): Promise<void> {
+    files.delete(record.accountId, record.name);
+    await discard(record.storedFileId);
   }
 
   return {
     /**
-     * What the person's memory holds now, read from their computer; `'unavailable'` when it does
-     * not answer (a message is not refused for it).
+     * What the person's memory holds now, with the content of the files given whole that `known`
+     * (the stamps already sent, by name) does not hold; `'unavailable'` when it can't be read (a
+     * message is not refused for it).
      */
-    async current(computer: Sandbox, signal?: AbortSignal): Promise<MemoryState | 'unavailable'> {
+    async current(
+      accountId: string,
+      known: Readonly<Record<string, { stamp: string }>> = {},
+    ): Promise<MemoryState | 'unavailable'> {
       try {
-        const reserved = [MEMORY_PERSONA_PATH, MEMORY_PROFILE_PATH];
-        const { files, contents } = await folderOfMemory(computer, { read: reserved, signal });
-        const paths = files.map((file) => file.path);
-        const read = async (path: string) =>
-          paths.includes(path)
-            ? textOf(contents.get(path) ?? (await computer.read(path, signal)))
-            : undefined;
-        const [persona, profile] = await Promise.all([
-          read(MEMORY_PERSONA_PATH),
-          read(MEMORY_PROFILE_PATH),
-        ]);
-        return {
-          // An empty persona file is no persona: the default one stands.
-          persona: persona?.trim() || DEFAULT_PERSONA,
-          profile,
-          paths: paths.filter((path) => !reserved.includes(path)),
-        };
+        return await inTurn(accountId, async () => {
+          const records = await seeded(accountId);
+          records.sort((a, b) => rank(a.name) - rank(b.name));
+          const parts = records.map(async (record): Promise<MemoryPart> => {
+            const { name, revision } = record;
+            const part = { name, revision, stamp: stampOf(record) };
+            if (!isLoaded(name) || known[name]?.stamp === part.stamp) return part;
+            const content = await contentOf(record);
+            // An empty persona is no persona: the default one stands.
+            const standing = name === MEMORY_PERSONA_FILE && !content.trim();
+            return { ...part, content: standing ? DEFAULT_PERSONA : content };
+          });
+          return { parts: await Promise.all(parts) };
+        });
       } catch (error) {
-        if (!(error instanceof SandboxError)) throw error;
         logger.warn({ err: error }, 'The memory could not be read.');
         return 'unavailable';
       }
     },
 
-    /** The account's files of memory, by path. */
+    /** The account's files of memory, by name. */
     list(accountId: string): Promise<MemoryFile[]> {
-      return reaching(accountId, (computer) => filesOf(computer));
+      return inTurn(accountId, async () => (await seeded(accountId)).map(toMemoryFile));
     },
 
-    get(accountId: string, fileId: string): Promise<MemoryFileContent> {
-      return reaching(accountId, async (computer) => {
-        const file = await fileOf(computer, fileId);
-        const content = new TextDecoder().decode(await computer.read(file.path));
-        return { ...file, content };
+    get(accountId: string, name: string): Promise<MemoryFileContent> {
+      return inTurn(accountId, async () => {
+        const record = fileOf(accountId, name);
+        return { ...toMemoryFile(record), content: await contentOf(record) };
       });
     },
 
-    /** A file of memory, rewritten by its owner. */
-    write(accountId: string, fileId: string, content: string): Promise<MemoryFile> {
-      return reaching(accountId, async (computer) => {
-        const file = await fileOf(computer, fileId);
-        await computer.write(file.path, content);
-        const size = Buffer.byteLength(content);
-        return { ...file, size, updatedAt: new Date().toISOString() };
+    /** A file of memory written whole, made when there is none. */
+    write(accountId: string, name: string, content: string): Promise<MemoryFile> {
+      return inTurn(accountId, async () =>
+        toMemoryFile(await save(accountId, nameOf(name), content)),
+      );
+    },
+
+    /** An existing file, rewritten by its owner. */
+    rewrite(accountId: string, name: string, content: string): Promise<MemoryFile> {
+      return inTurn(accountId, async () => {
+        const record = fileOf(accountId, name);
+        return toMemoryFile(await save(accountId, record.name, content));
       });
     },
 
-    forget(accountId: string, fileId: string): Promise<void> {
-      return reaching(accountId, async (computer) => {
-        const { path } = await fileOf(computer, fileId);
-        await computer.run(`rm -f -- ${shellQuote(path)}`);
+    /** Adds `content` at the end of a file, on a line of its own; the file is made if need be. */
+    append(accountId: string, name: string, content: string): Promise<MemoryFile> {
+      return inTurn(accountId, async () => {
+        const own = nameOf(name);
+        const record = files.find(accountId, own);
+        const before = record ? await contentOf(record) : '';
+        const joint = before && !before.endsWith('\n') ? '\n' : '';
+        return toMemoryFile(await save(accountId, own, `${before}${joint}${content}`));
       });
+    },
+
+    /** Replaces a text of a file, once unless `every`: replacing by nothing removes it. */
+    replace(
+      accountId: string,
+      name: string,
+      from: string,
+      to: string,
+      every: boolean,
+    ): Promise<MemoryFile & { replaced: number }> {
+      return inTurn(accountId, async () => {
+        const record = fileOf(accountId, name);
+        const parts = (await contentOf(record)).split(from);
+        const replaced = parts.length - 1;
+        if (replaced === 0) throw refused(`The text to replace is not in ${record.name}.`);
+        if (replaced > 1 && !every) {
+          throw refused(
+            `The text to replace is ${replaced} times in ${record.name}: give more of what surrounds it, or set replace_all.`,
+          );
+        }
+        const saved = await save(accountId, record.name, parts.join(to));
+        return { ...toMemoryFile(saved), replaced };
+      });
+    },
+
+    forget(accountId: string, name: string): Promise<void> {
+      return inTurn(accountId, () => erase(fileOf(accountId, name)));
     },
 
     /** Forgets everything about the account, as it asked. */
     forgetAll(accountId: string): Promise<void> {
-      return reaching(accountId, async (computer) => {
-        await computer.run(`rm -rf -- ${shellQuote(MEMORY_FOLDER)}`);
+      return inTurn(accountId, async () => {
+        await Promise.all(files.list(accountId).map(erase));
       });
     },
   };

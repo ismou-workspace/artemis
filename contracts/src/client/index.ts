@@ -36,7 +36,6 @@ export {
   forgetMemoryFile,
   writeMemoryFile,
 } from './memories.api.ts';
-export { memoryFileName } from './memory-file-name.ts';
 export {
   type ActivityPart,
   attachedEntitiesOf,

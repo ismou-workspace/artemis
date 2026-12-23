@@ -3,7 +3,7 @@ import {
   type Conversation,
   type ConversationFile,
   type ConversationSummary,
-  MEMORY_PERSONA_PATH,
+  MEMORY_PERSONA_FILE,
   type MemoryFile,
   type Preferences,
 } from '@ismou-workspace/artemis-contracts';
@@ -67,7 +67,7 @@ describe('account deletion', () => {
       parentId: null,
       text: 'Hello',
     });
-    expect(test.storage.size).toBe(2);
+    expect(test.storage.size).toBe(4);
     expect(JSON.stringify(test.melious.requests[0]?.messages)).toContain('notes');
     expect(test.dormice.sandboxes.size).toBe(2);
 
@@ -81,7 +81,7 @@ describe('account deletion', () => {
     expect((await notice()).status).toBe(202);
     expect((await notice()).status).toBe(202);
 
-    expect(test.storage.size).toBe(0);
+    expect(test.storage.size).toBe(1);
     expect(test.dormice.destroyed).toContain(`artemis-${ADA.id}`);
     expect((await test.call('GET', ARTEMIS_API_PATHS.conversations, ada)).status).toBe(401);
     const adaAgain = test.signedIn();
@@ -94,8 +94,8 @@ describe('account deletion', () => {
         (await (
           await test.call('GET', ARTEMIS_API_PATHS.memoryFiles, adaAgain)
         ).json()) as MemoryFile[]
-      ).map(({ path }) => path),
-    ).toEqual([MEMORY_PERSONA_PATH]);
+      ).map(({ name }) => name),
+    ).toEqual([MEMORY_PERSONA_FILE]);
     expect(
       (await (
         await test.call('GET', ARTEMIS_API_PATHS.preferences, adaAgain)

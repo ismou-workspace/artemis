@@ -1,13 +1,10 @@
 import {
   type ArtemisUIMessagePart,
   isToolPart,
-  MEMORY_FOLDER,
-  sandboxPath,
   TOOL_NAMES,
   type ToolPart,
   toolNameOf,
 } from '../index.ts';
-import { memoryFileName } from './memory-file-name.ts';
 import { toolInputOf, toolResultOf } from './message-parts.ts';
 import type { ToolStepMessages } from './tool-step-messages.ts';
 
@@ -85,21 +82,13 @@ function hostOf(address: string): string {
 /** A file of the sandbox, by its name. */
 const baseName = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
 
-/** What a file tool did: to the memory, said as remembering; else to a file, by its name. */
+/** What a file tool did to a file, by its name. */
 function fileStep(
   tool: typeof TOOL_NAMES.read | typeof TOOL_NAMES.write | typeof TOOL_NAMES.edit,
   part: ToolPart,
   t: ToolStepMessages,
 ): ToolStepDescription {
-  const path = sandboxPath(inputText(part, 'path'));
-  if (path.startsWith(`${MEMORY_FOLDER}/`)) {
-    const name = memoryFileName(path);
-    return {
-      icon: 'memory',
-      title: tool === TOOL_NAMES.read ? t.memoryRead(name) : t.memoryWrote(name),
-    };
-  }
-  const name = baseName(path);
+  const name = baseName(inputText(part, 'path'));
   if (tool === TOOL_NAMES.read) return { icon: 'read', title: t.opened(name) };
   if (tool === TOOL_NAMES.write) return { icon: 'write', title: t.wrote(name) };
   return { icon: 'update', title: t.edited(name) };
@@ -160,6 +149,14 @@ export function describeToolStep(
     case TOOL_NAMES.write:
     case TOOL_NAMES.edit:
       return fileStep(tool, part, t);
+    case TOOL_NAMES.memoryRead:
+      return { icon: 'memory', title: t.memoryRead(inputText(part, 'file')) };
+    case TOOL_NAMES.memoryWrite:
+    case TOOL_NAMES.memoryReplace:
+    case TOOL_NAMES.memoryAppend:
+      return { icon: 'memory', title: t.memoryWrote(inputText(part, 'file')) };
+    case TOOL_NAMES.memoryDelete:
+      return { icon: 'memory', title: t.memoryForgot(inputText(part, 'file')) };
     case TOOL_NAMES.generateImage:
       // The file's name once kept (a name taken gets a number), the one asked for until then.
       return {

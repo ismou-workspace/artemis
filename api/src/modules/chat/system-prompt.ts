@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import {
   ATTACHMENTS_FOLDER,
   MAX_SKILL_DESCRIPTION_LENGTH,
-  MEMORY_FOLDER,
   SKILLS_FOLDER,
   VISUAL_LANGUAGES,
 } from '@ismou-workspace/artemis-contracts';
@@ -36,7 +35,7 @@ export interface SystemPromptOptions {
   provider: string;
   /** Whether it searches the web and reads pages. */
   web: boolean;
-  /** Whether the person has a computer (Dormice): its tools, and the memory and skills kept on it. */
+  /** Whether the person has a computer (Dormice): its tools, and the skills kept on it. */
   sandbox: boolean;
   /** Whether it is the person's main chat, or a side one. */
   main: boolean;
@@ -71,7 +70,6 @@ export function systemPromptFor({
     model,
     provider,
     attachments: ATTACHMENTS_FOLDER,
-    'memory.folder': MEMORY_FOLDER,
     'skills.folder': SKILLS_FOLDER,
     'skills.description': String(MAX_SKILL_DESCRIPTION_LENGTH),
     'conversation.secret': secret,
@@ -85,8 +83,9 @@ export function systemPromptFor({
     BASE_SYSTEM,
     main ? MAIN_CHAT : SIDE_CHAT,
     ...(web ? [WEB] : []),
-    // Without a computer there is neither memory nor skills: nothing speaks of them.
-    ...(sandbox ? [SANDBOX, MEMORY, SKILLS] : [ATTACHMENTS]),
+    MEMORY,
+    // Without a computer there are no skills: nothing speaks of them.
+    ...(sandbox ? [SANDBOX, SKILLS] : [ATTACHMENTS]),
     ...(visuals ? [VISUALS] : []),
     ...(images ? [IMAGE_GENERATION] : []),
   ];

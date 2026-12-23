@@ -18,11 +18,11 @@ export function useMemoryFiles() {
 }
 
 /** One file of memory, with its content: loaded once it is opened. */
-export function useMemoryFile(fileId: string | undefined) {
+export function useMemoryFile(name: string | undefined) {
   return useQuery({
-    queryKey: [...MEMORY_QUERY_KEY, fileId],
-    queryFn: ({ signal }) => fetchMemoryFile(fileId ?? '', signal),
-    enabled: fileId !== undefined,
+    queryKey: [...MEMORY_QUERY_KEY, name],
+    queryFn: ({ signal }) => fetchMemoryFile(name ?? '', signal),
+    enabled: name !== undefined,
   });
 }
 
@@ -34,8 +34,8 @@ function useRefresh() {
 export function useWriteMemoryFile() {
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: ({ fileId, content }: { fileId: string; content: string }) =>
-      writeMemoryFile(fileId, content),
+    mutationFn: ({ name, content }: { name: string; content: string }) =>
+      writeMemoryFile(name, content),
     onSuccess: refresh,
   });
 }

@@ -154,7 +154,7 @@ export const en = {
       thinking: 'Thinking',
       steps: (count: number) => plural(count, '1 step', `${count} steps`),
       memoryRead: 'Read memory, skills and context',
-      contextRead: 'Read the context',
+      contextRead: 'Read memory and context',
       effortChosen: (level: string) => `Jev chose the reasoning: ${level}`,
       effortUnchosen: 'Jev didn’t answer: default reasoning',
       /** A time between two steps that none of them took. */
@@ -326,7 +326,7 @@ export const en = {
         typesafe: 'The reasoning effort is no longer chosen automatically.',
         anthropic: 'Conversations that use a Claude model stop answering until it is set again.',
         dormice:
-          'Computers stop working, and memory with them. The sandboxes stay on the Dormice server.',
+          'Computers stop working, and skills with them. The sandboxes stay on the Dormice server.',
       } satisfies Record<Service, string>,
       keyDescriptions: {
         melious: 'Its API key, from your Melious account.',
@@ -387,7 +387,7 @@ export const en = {
         images: 'Image generation',
         visuals: 'Pictures and products',
         webSearch: 'Web search',
-        sandbox: 'Computer and memory',
+        sandbox: 'Computer and skills',
       } satisfies Record<'chat' | 'reasoning' | Feature, string>,
       descriptions: {
         chat: 'The model of new conversations. A conversation keeps the one it started with.',
@@ -397,7 +397,7 @@ export const en = {
         visuals: 'Pictures and products found on the web.',
         webSearch:
           'Searching and reading the web. Built in: the model’s own, when it has one; else Brave or Exa.',
-        sandbox: 'A permanent sandbox per person, and the memory kept in it.',
+        sandbox: 'A permanent sandbox per person, and the skills kept in it.',
       } satisfies Record<'chat' | 'reasoning' | Feature, string>,
       price: (price: { currency: string; input: number; output: number }) =>
         `${price.input} / ${price.output} ${price.currency} per million tokens (in / out)`,

@@ -1,4 +1,9 @@
-import { SANDBOX_HOME, TOOL_NAMES } from '@ismou-workspace/artemis-contracts';
+import {
+  SANDBOX_HOME,
+  SKILLS_FOLDER,
+  sandboxPath,
+  TOOL_NAMES,
+} from '@ismou-workspace/artemis-contracts';
 import { z } from 'zod';
 import { MAX_COMMAND_SECONDS } from '../sandbox/dormice.gateway';
 import { DEFAULT_COMMAND_SECONDS, type Sandbox } from '../sandbox/sandbox.service';
@@ -118,7 +123,13 @@ function numbered(text: string, offset: number, limit: number): string {
   return `${shown.join('\n')}${note}`;
 }
 
-export function createSandboxToolHandlers(sandbox: Sandbox): Readonly<Record<string, ToolHandler>> {
+export function createSandboxToolHandlers(
+  sandbox: Sandbox,
+  onSkillsWritten: () => void,
+): Readonly<Record<string, ToolHandler>> {
+  const wrote = (path: string) => {
+    if (sandboxPath(path).startsWith(`${SKILLS_FOLDER}/`)) onSkillsWritten();
+  };
   const textOf = async (path: string, signal: AbortSignal) =>
     new TextDecoder().decode(await sandbox.read(path, signal));
 
@@ -164,6 +175,7 @@ export function createSandboxToolHandlers(sandbox: Sandbox): Readonly<Record<str
 
     [TOOL_NAMES.write]: withInput(WriteInputSchema, async ({ path, content }, signal) => {
       await sandbox.write(path, content, signal);
+      wrote(path);
       return succeeded(`Wrote ${path}.`);
     }),
 
@@ -178,6 +190,7 @@ export function createSandboxToolHandlers(sandbox: Sandbox): Readonly<Record<str
         );
       }
       await sandbox.write(path, parts.join(to), signal);
+      wrote(path);
       return succeeded(`Edited ${path} (${found} replaced).`);
     }),
   };

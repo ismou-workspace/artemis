@@ -47,6 +47,7 @@ function fakeSummarizer(text = summary) {
 }
 
 function setup(messages: MessageRecord[], summarizer = fakeSummarizer(), running = false) {
+  const onCompacted = vi.fn(async () => {});
   const chunks = fakeChunks();
   const options: CompactionServiceOptions = {
     chunks,
@@ -54,8 +55,9 @@ function setup(messages: MessageRecord[], summarizer = fakeSummarizer(), running
     summarizer,
     turns: { isRunning: () => running },
     logger,
+    onCompacted,
   };
-  return { service: createCompactionService(options), chunks, summarizer };
+  return { service: createCompactionService(options), chunks, summarizer, onCompacted };
 }
 
 const schedule = (service: ReturnType<typeof createCompactionService>, leafId: string) =>
@@ -86,6 +88,15 @@ describe('scheduling a chunk', () => {
     const state = service.stateOf(CONVERSATION, 'a6');
     expect(state.active?.id).toBe(chunk?.id);
     expect(state.path.slice(state.keptFrom).map((message) => message.id)).toEqual(['p6', 'a6']);
+  });
+
+  it('tells once a conversation is compacted, and keeps its chunk if what follows fails', async () => {
+    const { service, chunks, onCompacted } = setup(linearPath(6, 40_000));
+    onCompacted.mockRejectedValueOnce(new Error('No computer.'));
+    schedule(service, 'a6');
+    await service.idle();
+    expect(onCompacted).toHaveBeenCalledWith(CONVERSATION);
+    expect(chunks.rows).toHaveLength(1);
   });
 
   it('is not scheduled while the conversation has a turn running', async () => {

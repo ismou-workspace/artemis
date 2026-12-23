@@ -10,7 +10,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { MemoryService } from './memory.service';
 
-const MemoryFileParamsSchema = z.object({ fileId: z.string() });
+const MemoryFileParamsSchema = z.object({ name: z.string() });
 
 export interface MemoryRoutesOptions {
   memoryService: MemoryService;
@@ -37,7 +37,7 @@ export function createMemoryRoutes({ memoryService, requirePermissions }: Memory
         context.header('Cache-Control', 'no-store');
         const file = await memoryService.get(
           context.get('current').account.id,
-          context.req.valid('param').fileId,
+          context.req.valid('param').name,
         );
         return context.json(file satisfies MemoryFileContent);
       },
@@ -48,9 +48,9 @@ export function createMemoryRoutes({ memoryService, requirePermissions }: Memory
       validate('param', MemoryFileParamsSchema),
       validate('json', MemoryFileInputSchema),
       async (context) => {
-        const file = await memoryService.write(
+        const file = await memoryService.rewrite(
           context.get('current').account.id,
-          context.req.valid('param').fileId,
+          context.req.valid('param').name,
           context.req.valid('json').content,
         );
         return context.json(file satisfies MemoryFile);
@@ -63,7 +63,7 @@ export function createMemoryRoutes({ memoryService, requirePermissions }: Memory
       async (context) => {
         await memoryService.forget(
           context.get('current').account.id,
-          context.req.valid('param').fileId,
+          context.req.valid('param').name,
         );
         return context.body(null, 204);
       },

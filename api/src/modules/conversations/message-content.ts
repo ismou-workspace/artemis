@@ -61,21 +61,24 @@ interface MessagePage {
  * its entry from the message before.
  */
 export interface SentContext {
-  /** Whether there was a computer then: its gaining or losing one sends every block again. */
+  /** Whether there was a computer then: gaining or losing one sends the skills again. */
   computer?: boolean;
-  /** The persona's block. */
-  persona?: SentBlock;
   /** The entity types' block, as its children were rendered. */
   entityTypes?: SentBlock;
-  /**
-   * The profile's block: `text` (the profile as it was sent) is stored only by a message that
-   * sent the block, so the next diff can be made against it.
-   */
-  profile?: { revision: number; fingerprint: string; text?: string };
-  /** The list of the other files of memory. */
-  memoryFiles?: SentBlock;
+  /** The files of memory as last named to the model, by name, in their order. */
+  memory?: Record<string, SentMemoryFile>;
   /** The list of the skills. */
   skills?: SentBlock;
+}
+
+/**
+ * A file of memory as a message left it: `stamp` tells when it changed, and `element` (a file
+ * given whole, as written) is stored only by a message that sent it.
+ */
+export interface SentMemoryFile {
+  revision: number;
+  stamp: string;
+  element?: string;
 }
 
 /**

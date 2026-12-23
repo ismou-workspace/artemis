@@ -13,6 +13,8 @@ function runnerOf(overrides: Partial<ToolRunnerOptions> = {}) {
   ];
   const runner = createToolRunner({
     web: { search: vi.fn(), read: vi.fn() },
+    memory: {} as ToolRunnerOptions['memory'],
+    onSkillsWritten: vi.fn(),
     files: {} as ToolRunnerOptions['files'],
     settings: { find: () => undefined },
     openai: { drawImage: vi.fn() },

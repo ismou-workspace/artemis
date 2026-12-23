@@ -36,19 +36,20 @@ function toolPart(part: ToolAssistantPart): ArtemisUIMessagePart {
     providerExecuted: part.providerExecuted,
     callProviderMetadata: timingMetadata(part.startedAt, null),
   };
+  // TypeScript can't match a type naming any tool against the union of every tool's part.
+  const as = (state: object) => ({ ...base, ...state }) as unknown as ArtemisUIMessagePart;
   if (part.status === 'running' || part.status === 'waiting') {
-    return { ...base, state: 'input-available' };
+    return as({ state: 'input-available' });
   }
   const resultProviderMetadata = timingMetadata(null, part.endedAt, part.queuedMs);
   if (part.result?.error === null) {
-    return { ...base, state: 'output-available', output: part.result, resultProviderMetadata };
+    return as({ state: 'output-available', output: part.result, resultProviderMetadata });
   }
-  return {
-    ...base,
+  return as({
     state: 'output-error',
     errorText: part.result?.error ?? NO_TOOL_RESULT,
     resultProviderMetadata,
-  };
+  });
 }
 
 /**

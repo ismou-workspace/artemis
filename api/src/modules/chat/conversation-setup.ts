@@ -15,7 +15,7 @@ export interface ConversationSetup {
   secret: string;
   system: string;
   tools: ChatTool[];
-  /** The person has a computer (Dormice): its tools, and the memory and skills kept on it. */
+  /** The person has a computer (Dormice): its tools, and the skills kept on it. */
   sandbox: boolean;
 }
 

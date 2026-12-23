@@ -22,15 +22,14 @@ describe('systemPromptFor', () => {
     expect(prompt).not.toMatch(/\{\{[^}]*\}\}/);
   });
 
-  it('teaches the web and the computer (with its memory) only when the conversation has them', () => {
+  it('teaches the web only when the conversation has it, and the memory always', () => {
     expect(systemPromptFor(options)).toContain('# Web');
-    expect(systemPromptFor(options)).toContain('## Memory');
     const bare = systemPromptFor({ ...options, web: false, sandbox: false });
     expect(bare).not.toContain('# Web');
-    expect(bare).not.toContain('## Memory');
+    expect(bare).toContain('## Memory');
   });
 
-  it('teaches memory and skills with a computer only, attachments by their content without', () => {
+  it('teaches skills with a computer only, attachments by their content without', () => {
     const computer = systemPromptFor(options);
     expect(computer).toContain('# Skills');
     expect(computer).not.toContain('There is no computer');
